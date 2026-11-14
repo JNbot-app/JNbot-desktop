@@ -146,7 +146,11 @@ const getContextualTabItem = (
       return chainData
         ? {
             key: CHAIN_OPTIONS_TAB,
-            label: chainData.creating ? 'New chain' : 'Chain settings',
+            label: chainData.creating
+              ? 'New chain'
+              : chainData.view === 'options'
+                ? 'Chain options'
+                : 'Chain settings',
           }
         : null;
     }

@@ -4,6 +4,8 @@ import type { ProfileScript } from '../../../common/profileScripts';
 import { useSettingsStore, selectJNDataByServer } from '../../redux/settings';
 import { usePanelContext } from './botSideBar/SidePanelContextProvider';
 import { ResolvedProfileScript } from 'main/src/functions/ProfileScripts';
+import { chainIdFromPluginId } from '../../../common/chains';
+import { CHAIN_OPTIONS_TAB, type ChainOptionsPanelData } from './botSideBar/panelTabs';
 
 type OptionErrorPayload = {
   pluginId?: string;
@@ -42,8 +44,8 @@ const resolvePlugin = async (
 };
 
 /**
- * Listens for `option-error` events emitted by scripts/plugins via
- * `script.optionError(...)`. Opens the matching plugin's settings panel
+ * Listens for `option-error` events emitted by scripts/plugins/chains via
+ * `script.optionError(...)`. Opens the matching plugin's (or chain's) settings panel
  * and stores the error so the field can highlight + display the message.
  */
 const OptionErrorListener: React.FC = () => {
@@ -54,6 +56,18 @@ const OptionErrorListener: React.FC = () => {
       'option-error',
       async (payload: OptionErrorPayload) => {
         if (!payload?.field || !payload?.message) return;
+
+        // Chains keep their options under the chain id.
+        const chainId = chainIdFromPluginId(payload.pluginId);
+        if (chainId) {
+          setOptionError(chainId, payload.field, payload.message);
+          setPanel({
+            active: true,
+            tab: CHAIN_OPTIONS_TAB,
+            data: { id: chainId, view: 'options' } satisfies ChainOptionsPanelData,
+          });
+          return;
+        }
 
         const resolved = await resolvePlugin(payload);
         if (!resolved) {

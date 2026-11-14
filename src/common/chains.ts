@@ -140,7 +140,7 @@ export function defaultChainSetup(chain: Pick<Chain, 'chains'>): string {
 // \`chain\` controls this chain and \`bot\` is the alt's bot. Steps are found by name.
 // Remove the // in front of a line to use it.
 // Docs: https://jnbot.netlify.app/docs/plugins/code-based/script#chains
-// \`options\` holds the values of this chain's own options (gear button above).
+// \`options\` holds the values of this chain's own options (options button above).
 
 // Always run a step with some options, whatever the step's own settings say.
 // Use the option ids of the step's plugin:
