@@ -1,4 +1,6 @@
-import type { Chain, ChainNext } from '../../../../../common/chains';
+import { chainPluginId, type Chain, type ChainNext } from '../../../../../common/chains';
+import type { MacroInfo } from '../../../types';
+import { resolvePluginOptions } from '../../bot/plugin/resolvePluginOptions';
 import type { Bot } from '../../workerTypes';
 import workerScript from '../../lib/workerScript';
 import { iterateBots, IterateDirective } from '../iterateAlts';
@@ -22,8 +24,8 @@ const MAX_STEP_RUNS = 500;
  * steps are skipped. Returns undefined to defer to the control buttons if the
  * bot dropped out.
  */
-async function runSteps(bot: Bot, chain: Chain): Promise<AltResult> {
-  const run = new ChainRun(chain, bot);
+async function runSteps(bot: Bot, chain: Chain, chainOptions: Record<string, unknown>): Promise<AltResult> {
+  const run = new ChainRun(chain, bot, chainOptions);
   // Broken setup code would fail on every alt, so stop instead.
   if (!(await run.setup())) return 'stop';
   let index = 0;
@@ -69,6 +71,11 @@ async function runChain(chain: Chain) {
   const alts = workerScript.getAlts({ fullAlts: false });
   const options = chain.options ?? ({} as NonNullable<Chain['options']>);
   const name = options.name ?? chain.name ?? 'chain';
+  // Like a plugin: stops and opens the chain's options when a required one is empty.
+  const chainOptions = resolvePluginOptions(
+    { pluginId: chainPluginId(chain.id), name, config: chain.config } as MacroInfo,
+    options,
+  );
 
   const iterator = iterateBots(alts, options, {
     join: { gamemode: options.gamemode, login: true },
@@ -77,7 +84,7 @@ async function runChain(chain: Chain) {
 
   let result = await iterator.next();
   while (!result.done) {
-    const directive = await runSteps(result.value, chain);
+    const directive = await runSteps(result.value, chain, chainOptions);
     if (directive === 'stop') {
       await iterator.return();
       break;

@@ -306,12 +306,6 @@ const ShareContents: React.FC<{ overview: ShareOverview }> = ({ overview }) => {
   return (
     <Flex vertical gap={token.marginMD}>
       {body}
-      {!!overview.stripped?.length && (
-        <Typography.Text type="secondary">
-          The publisher's own {overview.stripped.join(', ')} were removed before
-          sharing.
-        </Typography.Text>
-      )}
     </Flex>
   );
 };

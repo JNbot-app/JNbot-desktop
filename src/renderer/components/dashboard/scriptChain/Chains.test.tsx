@@ -95,19 +95,12 @@ it('keeps a new chain unsaved until setup is complete and discards cancellation'
   expect(useSettingsStore.getState().settings.scripts.chains).toBeUndefined();
 });
 
-it('creates a named chain with the chosen settings and reuses the settings panel for edits', async () => {
+it('creates a named chain, then auto-saves its options and edits its settings', async () => {
   renderDashboard();
   fireEvent.click(screen.getByRole('button', { name: /New chain/ }));
   fireEvent.change(await screen.findByLabelText('Chain name'), {
     target: { value: ' Daily rewards ' },
   });
-  fireEvent.mouseDown(screen.getByLabelText('Gamemode'));
-  expect(screen.queryByText('any', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
-  fireEvent.click(
-    await screen.findByText('Skyblock', {
-      selector: '.ant-select-item-option-content',
-    }),
-  );
   fireEvent.click(screen.getByRole('button', { name: 'Create chain' }));
   await waitFor(() =>
     expect(
@@ -118,15 +111,26 @@ it('creates a named chain with the chosen settings and reuses the settings panel
     useSettingsStore.getState().settings.scripts.chains,
   )[0];
   expect(chain).toMatchObject({ name: 'Daily rewards', chains: [] });
+
+  // The panel continues on the options, which save without a button.
+  fireEvent.mouseDown(await screen.findByLabelText('Gamemode'));
+  fireEvent.click(
+    await screen.findByText('Skyblock', {
+      selector: '.ant-select-item-option-content',
+    }),
+  );
   expect(useSettingsStore.getState().settings.scripts[chain.id]).toMatchObject({
     name: 'Daily rewards',
     gamemode: 'Skyblock',
   });
   expect(screen.getByText('Skyblock', { selector: '.ant-typography' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Chain settings' }));
-  expect(
-    screen.getByRole('tab', { name: 'Chain settings' }),
-  ).toBeInTheDocument();
+
+  expect(screen.getByRole('tab', { name: 'Chain options' })).toBeInTheDocument();
+
+  // Settings live in the chain's menu.
+  fireEvent.click(screen.getByRole('button', { name: 'More chain actions' }));
+  fireEvent.click(await screen.findByText('Settings'));
+  expect(screen.getByRole('tab', { name: 'Chain settings' })).toBeInTheDocument();
   fireEvent.change(await screen.findByLabelText('Chain name'), {
     target: { value: 'Evening rewards' },
   });
@@ -138,6 +142,7 @@ it('creates a named chain with the chosen settings and reuses the settings panel
     expect(useSettingsStore.getState().settings.scripts[chain.id]).toMatchObject({
       name: 'Evening rewards',
       description: 'Claims every kit',
+      gamemode: 'Skyblock',
     }),
   );
   // Shown in the chain list.

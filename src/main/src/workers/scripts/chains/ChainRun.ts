@@ -5,7 +5,6 @@ import type { MachinePatch } from '../../bot/statemachines/BotMachine';
 import type { Bot } from '../../workerTypes';
 import type { MacroInfo } from '../../../types';
 import { runJS } from '../../compiler/jsRuntime';
-import { resolvePluginOptions } from '../../bot/plugin/resolvePluginOptions';
 import type { IterateDirective } from '../iterateAlts';
 import scriptActionRunner = require('../../compiler/scriptActions');
 
@@ -46,7 +45,12 @@ export default class ChainRun {
   /** Steps running right now; a step can run another one. */
   private readonly running: ChainStep[] = [];
 
-  constructor(private readonly chain: Chain, readonly bot: Bot) {
+  constructor(
+    private readonly chain: Chain,
+    readonly bot: Bot,
+    /** Values of the chain's own options, resolved once per run. */
+    private readonly chainOptions: Record<string, unknown> = {},
+  ) {
     this.steps = [...chain.chains];
     this.data = { alt: bot.username };
     this.api = this.createApi(chain);
@@ -54,16 +58,12 @@ export default class ChainRun {
 
   /**
    * Run the chain's setup code, if any, before the steps. It gets `chain`,
-   * `bot` and the values of the chain's own options (also `script.settings`),
-   * resolved like a plugin's. Resolves false when it throws.
+   * `bot` and the values of the chain's own options (also `script.settings`).
+   * Resolves false when it throws.
    */
   async setup(): Promise<boolean> {
     if (!this.chain.setup?.trim()) return true;
-    // The saved values arrive as the chain's run settings.
-    const options = resolvePluginOptions(
-      { pluginId: this.chain.id, name: this.api.name, config: this.chain.config } as MacroInfo,
-      this.chain.options,
-    );
+    const options = this.chainOptions;
     const scriptInfo = {
       pluginId: chainPluginId(this.chain.id),
       name: `${this.api.name} setup`,
