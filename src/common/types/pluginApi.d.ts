@@ -774,6 +774,11 @@ export interface BotMachine<S extends object = Record<string, unknown>>
   setState(patch: Partial<S>): BotMachine<S>;
   getState(): S;
   setDelay(ms: number): BotMachine<S>;
+  /**
+   * Show progress of the running task in the bot's Activity view, e.g.
+   * `machine.setStatus('Selling 12/64')`. Cleared when another task runs.
+   */
+  setStatus(text?: string): BotMachine<S>;
   resetOnce(): BotMachine<S>;
   start(): BotMachine<S>;
   pause(botId?: number): BotMachine<S>;
@@ -879,7 +884,7 @@ export type Action<S extends object = Record<string, unknown>> = (
 ) => Awaitable<void>;
 
 export interface Task<S extends object = Record<string, unknown>> {
-  /** Optional label, logged (when `debug`) each time the task runs. */
+  /** Label shown in the bot's Activity view and logged (when `debug`) each time the task runs. */
   name?: string;
   /** Task runs only when this returns true AND no earlier task matched. */
   when: Guard<S>;
@@ -887,6 +892,8 @@ export interface Task<S extends object = Record<string, unknown>> {
   run: Action<S>;
   /** Run at most once (re-armed on rejoin when `resetOnceOnRejoin`). */
   once?: boolean;
+  /** Leave the task out of the Activity view and the debug log, e.g. for frequent bookkeeping tasks. */
+  hidden?: boolean;
   /** Internal: set once a `once` task has fired. */
   _done?: boolean;
 }

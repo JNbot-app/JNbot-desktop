@@ -19,6 +19,7 @@ import joinGamemode, {
   type JoinTargets,
 } from './joinGamemode/joinGamemodeBehaviourV3';
 import { gamemodeMatches } from '../gamemode';
+import MachineActivity from './MachineActivity';
 
 export type {
   Action,
@@ -51,6 +52,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
   paused = false;
 
   private readonly tasks: Task<S>[] = [];
+  private readonly activity = new MachineActivity(this.tasks, this);
   private readonly finishListeners: Array<
     (data: { bot: Bot | null; state: S }) => void
   > = [];
@@ -158,6 +160,12 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     return this;
   }
 
+  /** Shows what the current task is doing, e.g. `Selling 12/64`. */
+  setStatus(text?: string): this {
+    this.activity.setStatus(text);
+    return this;
+  }
+
   resetOnce(): this {
     this.tasks.forEach((task) => {
       task._done = false;
@@ -170,6 +178,8 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     this.active = true;
     this.manuallyPaused = false;
     this.syncPaused();
+    this.activity.start();
+    this.activity.attach(this.bot?.messenger);
 
     if (this.sessionClosed) {
       this.finish();
@@ -216,6 +226,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     this.paused = false;
     this.unsubscribeSession?.();
     this.unsubscribeSession = undefined;
+    this.activity.finish();
     const data = { bot: this.bot ?? this.lastBot, state: this.state };
     this.finishListeners.forEach((listener) => listener(data));
     return this;
@@ -357,6 +368,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     this.lastBot = bot;
     this.hasConnectedBot = true;
     this.botId = bot.botId;
+    this.activity.attach(bot.messenger);
     if (this.resetOnceOnRejoin) this.resetOnce();
     if (this.joinConfig?.gamemode) this.resetGamemodeState();
   }
@@ -373,6 +385,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     const paused = this.manuallyPaused || this.sessionPaused;
     if (paused === this.paused) return;
     this.paused = paused;
+    this.activity.touch();
     if (botId) {
       global.send('BOT_STATUS_UPDATE', {
         botId,
@@ -414,17 +427,21 @@ export default class BotMachine<S extends object = Record<string, unknown>>
       try {
         matched = task.when(context);
       } catch (error) {
+        this.activity.fail(task, error);
         this.handleError(error, task, context);
         continue;
       }
       if (!matched) continue;
 
-      if (this.debug && task.name) this.log(task.name);
+      if (this.debug && task.name && !task.hidden) this.log(task.name);
       if (task.once) task._done = true;
 
+      const startedAt = this.activity.begin(task);
       try {
         await task.run(context);
+        this.activity.succeed(task, startedAt);
       } catch (error) {
+        this.activity.fail(task, error);
         this.handleError(error, task, context);
       }
       return true;

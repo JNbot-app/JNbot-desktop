@@ -11,6 +11,7 @@ const mobileRoot = path.resolve(appRoot, '../jnbot-mobile');
 const destination = path.join(mobileRoot, 'src/generated/client-contract');
 const sourceRoot = path.join(appRoot, 'src/common');
 const files = [
+  'botActivity.ts',
   'chains.ts',
   'clientPermissions.ts',
   'cooldowns.ts',

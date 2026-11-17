@@ -1,0 +1,29 @@
+.bot-activity-row {
+  position: relative;
+  overflow: hidden;
+  transition: background-color 0.2s;
+}
+
+/* Fades out after each run; translucent so it tints rather than hides the row. */
+.bot-activity-pulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  animation: bot-activity-pulse 1s ease-out;
+}
+
+@keyframes bot-activity-pulse {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-activity-pulse {
+    animation: none;
+  }
+}
