@@ -613,6 +613,18 @@ describe('the marketplace', () => {
     expect(bob.code('autofarm')).toBe('console.log("v1")');
   });
 
+  test('never overwrites a plugin you edited', async () => {
+    const { id } = await publish('public');
+    await bob.install(id);
+    bob.macros.save('autofarm', { code: 'console.log("my tweak")' });
+    await publishUpdate(id, 'console.log("v2")');
+
+    await bob.refresh();
+    await world.settled(bob);
+    expect(bob.code('autofarm')).toBe('console.log("my tweak")');
+    expect((await bob.shares.preview(id)).plugins[0].state).toBe('conflict');
+  });
+
   test('does not auto-update a share that lost its approval', async () => {
     const { id } = await publish('public');
     await bob.install(id);
@@ -870,17 +882,28 @@ describe('plugins inside chains and triggers', () => {
     expect(bob.settings.getProfileSettings(profile).triggers[0].actions).toEqual([{ type: 'scriptAction', id: 'kitclaim' }]);
   });
 
-  test('your own plugin with the same id is never overwritten or offered as an update', async () => {
+  /** Ids of the library plugins on a device. */
+  const libraryIds = (device: Device) => device.macros.toList().map((plugin: { pluginId: string }) => plugin.pluginId);
+
+  /** The plugin the first action of the installed trigger runs. */
+  const triggerPlugin = (device: Device, profile: string) =>
+    device.settings.getProfileSettings(profile).triggers[0].actions[0].id as string;
+
+  test('your own plugin with the same id is kept, and the share runs a copy of its own version', async () => {
     const { id } = await shareProfilePluginTrigger();
     await bob.writePlugin('kitclaim', 'console.log("mine")');
     const profile = bob.addProfile('other');
 
     const { preview } = await bob.install(id, { profileKey: profile });
-    expect(preview.plugins).toEqual([]);
+    expect(preview.plugins).toEqual([expect.objectContaining({ pluginId: 'kitclaim', state: 'conflict' })]);
     expect(bob.code('kitclaim')).toBe('console.log("mine")');
+    const copy = triggerPlugin(bob, profile);
+    expect(copy).not.toBe('kitclaim');
+    expect(bob.code(copy)).toBe('console.log("official")');
+    expect(bob.macros.findPlugin(copy).name).toMatch(/^kitclaim \(.+\)$/);
   });
 
-  test('a plugin you already got from elsewhere is left alone too', async () => {
+  test('a plugin you got from another publisher is kept, and the other version comes in as a copy', async () => {
     const { id: pluginShare } = await publish();
     await bob.install(pluginShare);
 
@@ -890,9 +913,65 @@ describe('plugins inside chains and triggers', () => {
     carol.settings.updateProfileSettings(source, { path: ['triggers'], value: [trigger('autofarm')] });
     const { id } = await carol.shares.create({ kind: 'trigger', ref: 'rule', profileKey: source });
 
-    const { preview } = await bob.install(id, { profileKey: bob.addProfile('one') });
-    expect(preview.plugins).toEqual([]);
+    const profile = bob.addProfile('one');
+    const { preview } = await bob.install(id, { profileKey: profile });
+    expect(preview.plugins).toEqual([expect.objectContaining({ pluginId: 'autofarm', state: 'conflict' })]);
     expect(bob.code('autofarm')).toBe('console.log("v1")');
+    expect(bob.code(triggerPlugin(bob, profile))).toBe('console.log("carols")');
+    expect(bob.macros.findPlugin(triggerPlugin(bob, profile)).name).toBe('autofarm (Carol)');
+  });
+
+  test('Replace yours overwrites your plugin, and the share keeps using its id', async () => {
+    const { id } = await shareProfilePluginTrigger();
+    await bob.writePlugin('kitclaim', 'console.log("mine")');
+    const profile = bob.addProfile('other');
+    const before = libraryIds(bob).length;
+
+    await bob.install(id, { profileKey: profile, action: 'replace' });
+    expect(bob.code('kitclaim')).toBe('console.log("official")');
+    expect(triggerPlugin(bob, profile)).toBe('kitclaim');
+    expect(libraryIds(bob)).toHaveLength(before);
+  });
+
+  test('Use yours installs nothing and the share runs your plugin', async () => {
+    const { id } = await shareProfilePluginTrigger();
+    await bob.writePlugin('kitclaim', 'console.log("mine")');
+    const profile = bob.addProfile('other');
+    const before = libraryIds(bob).length;
+
+    await bob.install(id, { profileKey: profile, action: 'skip' });
+    expect(bob.code('kitclaim')).toBe('console.log("mine")');
+    expect(triggerPlugin(bob, profile)).toBe('kitclaim');
+    expect(libraryIds(bob)).toHaveLength(before);
+  });
+
+  test('a second install reuses the copy instead of making another one', async () => {
+    const { id } = await shareProfilePluginTrigger();
+    await bob.writePlugin('kitclaim', 'console.log("mine")');
+    const first = bob.addProfile('one');
+    await bob.install(id, { profileKey: first });
+    const count = libraryIds(bob).length;
+
+    const second = bob.addProfile('two');
+    const { preview } = await bob.install(id, { profileKey: second });
+    expect(preview.plugins).toEqual([]);
+    expect(libraryIds(bob)).toHaveLength(count);
+    expect(triggerPlugin(bob, second)).toBe(triggerPlugin(bob, first));
+  });
+
+  test("a profile's outdated script is never replaced; the share gets a copy instead", async () => {
+    const { id, officialId } = await shareProfilePluginTrigger();
+    await bob.install(officialId);
+    const profile = bob.settings.profiles.get('jartexnetwork');
+    const scripts = profile.scripts.map((script: any) => ({ ...script, checksum: 'outdated' }));
+    bob.settings.profiles.upsert({ ...profile, scripts });
+
+    const { preview } = await bob.install(id, { profileKey: 'jartexnetwork', action: 'replace' });
+    expect(preview.plugins).toEqual([expect.objectContaining({ state: 'conflict', inProfile: true })]);
+    expect(bob.settings.profiles.get('jartexnetwork').scripts).toEqual(scripts);
+    const copy = triggerPlugin(bob, 'jartexnetwork');
+    expect(copy).not.toBe('kitclaim');
+    expect(bob.code(copy)).toBe('console.log("official")');
   });
 
   test('installing into a second profile does not install the plugin again', async () => {
@@ -928,7 +1007,7 @@ describe('plugins inside chains and triggers', () => {
       if (visibility === 'public') await reviewer.approve(id);
     }
 
-    test('shows a newer plugin, and keeps yours unless you pick Update', async () => {
+    test('a newer plugin from the same publisher is offered as an update, preselected', async () => {
       const { id } = await publishChain();
       const profile = bob.addProfile('one');
       await bob.install(id, { profileKey: profile });
@@ -940,7 +1019,55 @@ describe('plugins inside chains and triggers', () => {
       expect(previewNeedsCheck(preview)).toBe(true);
 
       await bob.shares.install({ id, profileKey: profile, decisions: decisionsFor(preview) });
+      expect(bob.code('step1')).toBe('console.log("fixed")');
+    });
+
+    test('Keep yours keeps the plugin you have', async () => {
+      const { id } = await publishChain();
+      const profile = bob.addProfile('one');
+      await bob.install(id, { profileKey: profile });
+      await publishPluginFix(id);
+      await bob.shares.checkShare(id);
+
+      await bob.install(id, { profileKey: profile, action: 'skip' });
       expect(bob.code('step1')).toBe('console.log("v1")');
+    });
+
+    test('a plugin you edited is never offered as an update: it conflicts and gets a copy', async () => {
+      const { id } = await publishChain();
+      const profile = bob.addProfile('one');
+      const { localRef } = await bob.install(id, { profileKey: profile });
+      bob.macros.save('step1', { code: 'console.log("my tweak")' });
+      await publishPluginFix(id);
+      await bob.shares.checkShare(id);
+
+      const { preview } = await bob.install(id, { profileKey: profile });
+      expect(preview.plugins).toEqual([expect.objectContaining({ pluginId: 'step1', state: 'conflict' })]);
+      expect(bob.code('step1')).toBe('console.log("my tweak")');
+      const copy = bob.settings.getProfileSettings(profile).scripts.chains[localRef].chains[0].scriptId;
+      expect(copy).not.toBe('step1');
+      expect(bob.code(copy)).toBe('console.log("fixed")');
+    });
+
+    test('updates follow the copy and leave your own plugin alone', async () => {
+      const { id } = await publishChain();
+      await bob.writePlugin('step1', 'console.log("mine")');
+      const profile = bob.addProfile('one');
+      const { localRef } = await bob.install(id, { profileKey: profile });
+      const stepPlugin = () => bob.settings.getProfileSettings(profile).scripts.chains[localRef].chains[0].scriptId;
+      const copy = stepPlugin();
+      expect(copy).not.toBe('step1');
+      const count = bob.macros.toList().length;
+
+      await publishPluginFix(id);
+      await bob.shares.checkShare(id);
+      const { preview } = await bob.install(id, { profileKey: profile });
+      expect(preview.plugins).toEqual([expect.objectContaining({ pluginId: 'step1', state: 'update' })]);
+      expect(stepPlugin()).toBe(copy);
+      expect(bob.code(copy)).toBe('console.log("fixed")');
+      expect(bob.code('step1')).toBe('console.log("mine")');
+      expect(bob.macros.toList()).toHaveLength(count);
+      expect(bob.macros.findPlugin(copy).name).toMatch(/^step1 \(Alice\)$/);
     });
 
     test('Update installs the newer plugin', async () => {
@@ -953,16 +1080,6 @@ describe('plugins inside chains and triggers', () => {
       await bob.install(id, { profileKey: profile, action: 'replace' });
       expect(bob.code('step1')).toBe('console.log("fixed")');
       expect((await bob.shares.preview({ link: id, profileKey: profile })).plugins).toEqual([]);
-    });
-
-    test('an update from someone else than where you got the plugin is not offered', async () => {
-      const { id } = await publishChain();
-      await bob.writePlugin('step1', 'console.log("mine")');
-      await bob.install(id, { profileKey: bob.addProfile('one') });
-      await publishPluginFix(id);
-
-      const { plugins } = await bob.shares.preview({ link: id, profileKey: 'one' });
-      expect(plugins).toEqual([]);
     });
 
     test('with a plugin update a marketplace chain waits for you, instead of updating around it', async () => {

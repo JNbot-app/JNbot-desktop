@@ -1,5 +1,5 @@
 import { Flex, Segmented, Tag, Typography, theme } from 'antd';
-import type { SharePluginAction, SharePluginPreview } from '../../../common/share';
+import { pluginChoices, type SharePluginAction, type SharePluginPreview } from '../../../common/share';
 import CodePreview from './CodePreview';
 
 /** Only problems get a tag; signed code is the normal case. */
@@ -20,6 +20,7 @@ const SharePluginRow: React.FC<{
 }> = ({ plugin, choice, onChoice }) => {
   const { token } = theme.useToken();
   const blocked = plugin.state === 'invalid' || plugin.state === 'unsupported';
+  const choices = pluginChoices(plugin);
 
   return (
     <Flex vertical gap={token.marginXS} style={{ padding: token.paddingSM }}>
@@ -55,31 +56,19 @@ const SharePluginRow: React.FC<{
           Signed by {plugin.publisherName}
         </Typography.Text>
       )}
-      {(plugin.state === 'conflict' || plugin.state === 'update') && onChoice && (
+      {choices && onChoice && (
         <Flex align="center" gap={token.marginXS} wrap>
           <Typography.Text
             type="secondary"
             style={{ fontSize: token.fontSizeSM }}
           >
-            {plugin.state === 'update'
-              ? 'This share has an update for this plugin:'
-              : 'You already have this plugin:'}
+            {choices.title}
           </Typography.Text>
           <Segmented<SharePluginAction>
             size="small"
             value={choice}
             onChange={onChoice}
-            options={
-              plugin.state === 'update'
-                ? [
-                    { label: 'Keep yours', value: 'skip' },
-                    { label: 'Update', value: 'replace' },
-                  ]
-                : [
-                    { label: 'Replace', value: 'replace' },
-                    { label: 'Skip', value: 'skip' },
-                  ]
-            }
+            options={choices.options}
           />
         </Flex>
       )}

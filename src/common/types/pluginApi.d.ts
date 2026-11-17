@@ -1240,7 +1240,7 @@ export type ItemQueryFilter =
       caseSensitive?: boolean;
     };
 
-/** Lazy, chainable item search. Scope methods return the same query; iterate with `for…of`. */
+/** Lazy, chainable item search, read when used. Scope methods return a new query, so a stored query can be narrowed safely; iterate with `for…of`. */
 export interface ItemQuery extends Iterable<Item> {
   /** Container slots, then the player inventory (default). Without a window: only the inventory. */
   any(): ItemQuery;

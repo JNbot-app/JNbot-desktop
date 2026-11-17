@@ -77,6 +77,13 @@ describe('bot.items', () => {
     expect(bot.items('golden apple').first()?.name).toBe('golden_apple');
     expect(bot.items('tripwire').has()).toBe(false); // renamed: only its custom name counts
   });
+
+  it('scope methods return a copy, so a stored query can be reused', () => {
+    const apples = bot.items({ type: 'golden_apple' });
+    expect(apples.container().has()).toBe(false);
+    expect(apples.has()).toBe(true);
+    expect(apples.inventory().count()).toBe(1);
+  });
 });
 
 describe('bot.transfer', () => {
