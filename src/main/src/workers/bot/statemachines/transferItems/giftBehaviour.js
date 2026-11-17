@@ -100,6 +100,7 @@ function createGiftBehaviour({ withKeys = false } = {}) {
           slot = cfg(bot).confirmSlot;
         }
         bot.clickWindow(slot, 0, 0);
+        bot.onceWithTimeout('windowOpen', 20)
       },
     },
     ...(withKeys ? keyTasks : []),

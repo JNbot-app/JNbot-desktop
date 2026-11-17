@@ -1,3 +1,5 @@
+import { BotInfo } from "../../main/src/types";
+
 interface Vec3 {
   x: number;
   y: number;
@@ -437,6 +439,30 @@ interface BotActions {
   runCode(code: string): Promise<void>;
 }
 
+
+interface BotInfo {
+  botId: number;
+  username: string;
+  script: string;
+  id: string;
+  version: string;
+  uuid: string | undefined;
+  UID?: string;
+  host: string;
+  port: number;
+  status: 'queued' | 'joining' | 'connected' | 'failed';
+  /** Expected connection start time while this bot is waiting for join spacing. */
+  joinAt?: number;
+  paused: boolean;
+  /** "worker" = normal JNbot worker bot, "minecraft" = live Minecraft client/session (no worker). */
+  origin?: 'worker' | 'minecraft';
+  /** Run-local messaging identity for normal worker bots. */
+  RUNTIME_PROFILE_ID?: number;
+  RUNTIME_SCRIPT_ID?: number;
+  MESSAGE_ADDRESS?: number;
+}
+
+
 interface MineflayerBot {
   /**
    * Listen to a bot event.
@@ -497,6 +523,7 @@ interface MineflayerBot {
   world: WorldSync;
   _client: Client;
   registry: Registry;
+  alt: BotInfo;
   /**
    * Send a chat message or command.
    *

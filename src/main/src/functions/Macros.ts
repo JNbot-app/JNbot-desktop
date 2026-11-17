@@ -952,7 +952,8 @@ class Macros_ {
 
   async importPortablePlugins(
     packages: (PortablePlugin | string | Record<string, unknown>)[],
-    decisions: PluginImportDecision[],
+    /** `targetPluginId`: replace that plugin (e.g. a copy) instead of the one with the shared id. */
+    decisions: Array<PluginImportDecision & { targetPluginId?: string }>,
     options: PortablePluginOptions = {},
   ): Promise<PluginImportResult> {
     const normalizedPackages = packages
@@ -996,12 +997,20 @@ class Macros_ {
           result.skipped.push({ pluginId: item.source.pluginId, reason: 'Unverified plugin was not confirmed.' });
           continue;
         }
-        const mode = decision.action === 'keep-both' ? 'Keep both' : 'Overwrite';
+        const copy = decision.action === 'keep-both';
         const incomingInfo = structuredClone(item.bundle.info);
+        const target = !copy && decision.targetPluginId ? this.findPlugin(decision.targetPluginId) : undefined;
+        if (copy) {
+          incomingInfo.name = `${incomingInfo.name} (${preview.publisherName ?? 'copy'})`;
+        } else if (target) {
+          // Updating a copy keeps it a copy: same id, and the name you know it by.
+          incomingInfo.pluginId = target.pluginId;
+          incomingInfo.name = target.name;
+        }
         const imported = await this._importPlugin(
           incomingInfo,
           item.bundle.code,
-          mode,
+          copy ? 'Copy' : 'Overwrite',
           item.bundle.signature,
           'allow-unverified',
         );
@@ -1014,22 +1023,22 @@ class Macros_ {
         if (provenance) {
           pluginSecurity().setProvenance(installedPluginId, {
             ...provenance,
+            // A copy no longer carries a valid signature, but it is still this publisher's plugin.
+            fingerprint: provenance.fingerprint ?? preview.fingerprint,
+            publisherName: provenance.publisherName ?? preview.publisherName,
             importSource: {
               ownerId: item.source.ownerId,
               pluginId: item.source.pluginId,
               revision: item.revision,
               importedAt: Date.now(),
+              contentDigest: provenance.contentDigest,
             },
           });
         }
         result.installed.push({
           sourcePluginId: item.source.pluginId,
           installedPluginId,
-          outcome: decision.action === 'keep-both'
-            ? 'duplicated'
-            : preview.state === 'conflict'
-              ? 'replaced'
-              : 'installed',
+          outcome: copy ? 'duplicated' : target || preview.state === 'conflict' ? 'replaced' : 'installed',
         });
       } catch (error) {
         result.failed.push({
@@ -1214,7 +1223,8 @@ class Macros_ {
   async _importPlugin(
     pluginInfo: MacroInfo,
     code: MacroCode,
-    mode: 'auto' | 'Overwrite' | 'Keep both' = 'auto',
+    /** `Copy` always installs under a new id, also when the id is free. */
+    mode: 'auto' | 'Overwrite' | 'Keep both' | 'Copy' = 'auto',
     signature?: string | PluginSignatureV2,
     trustPolicy: PluginTrustPolicy = 'prompt',
   ) {
@@ -1261,7 +1271,9 @@ class Macros_ {
 
     // See if plugin already exists in your list
     const macro = this.findPlugin(pluginInfo.pluginId);
-    if (macro) {
+    if (mode === 'Copy') {
+      pluginInfo.pluginId = this.generatePluginId();
+    } else if (macro) {
       if (mode === 'auto') {
         const response = await showDialog({
           title: macro.name + ' already exists',

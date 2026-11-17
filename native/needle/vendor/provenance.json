@@ -1,6 +1,6 @@
 {
   "source": "needle_jnbot",
   "revision": "ab92c5e8d66ad22de22c2232526a5780aca13104",
-  "localChanges": "np_set_window, np_set_prefix and np_prefix_reused (tool-prefix cache)",
+  "localChanges": "working tree after ab92c5e... see needle_jnbot docs/experiment-log.md (2026-11-16): faster decode attention and kernels, worker pool, threads 0 = automatic, narrow CQ codes",
   "openblasRevision": "993fad6aebbce34a97d3f8c34d6d79d35b64cc48"
 }

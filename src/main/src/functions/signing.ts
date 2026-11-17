@@ -55,6 +55,8 @@ export interface PluginProvenance {
     pluginId: string;
     revision: string;
     importedAt: number;
+    /** Digest of the plugin as it was written; a different digest now means you edited it. */
+    contentDigest?: string;
   };
   ai?: {
     sourceHash: string;
@@ -706,6 +708,11 @@ export class PluginSecurityStore {
       return { ...provenance, status: 'accepted-once' };
     }
     return provenance;
+  }
+
+  /** Every stored provenance record, read once (for lookups across plugins). */
+  listProvenance(): Record<string, PluginProvenance> {
+    return PluginSecurityStore.readJson<Record<string, PluginProvenance>>(this.provenancePath, {});
   }
 
   setProvenance(pluginId: string, provenance: PluginProvenance): void {

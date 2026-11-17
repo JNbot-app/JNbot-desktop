@@ -13,6 +13,7 @@ import {
   SHARE_UPDATE_CHECK_INTERVAL,
   approvalMessage,
   canInstallShare,
+  defaultPluginAction,
   isProfileShareKind,
   isShareKind,
   parseShareId,
@@ -44,8 +45,7 @@ import { canonicalJson, pluginSecurity, publisherFingerprint, type PluginVerific
 import { bannerLink, loadBanner, multipart, packContent, sha256Hex, shareOrigin, shareRequest, unpackContent } from './ShareApi';
 import {
   SHARE_KIND_HANDLERS,
-  pluginOptions,
-  previewRow,
+  previewPlugins,
   type Envelope,
   type ShareContext,
 } from './ShareKinds';
@@ -477,7 +477,7 @@ export default class ShareService {
       publisher: { ...publisherOf(signature.publicKey, signature.publisherName), fingerprint: verification.fingerprint! },
       plugins: handler.preview
         ? handler.preview(envelope, this.ctx, profileKey)
-        : this.ctx.macros.previewPortablePlugins(envelope.plugins, pluginOptions()).map(previewRow),
+        : previewPlugins(envelope, this.ctx),
       details: handler.describe?.(envelope) ?? [],
       visibility: record.visibility,
       status: record.status,
@@ -678,23 +678,25 @@ export default class ShareService {
     for (const share of due) {
       try {
         const { preview, fetched } = await this.load({ link: share.id, profileKey: share.profileKey });
+        // A plugin or bundle update is the plugin update; a chain or trigger
+        // that updates a plugin other things may use waits for you.
+        const pluginShare = preview.kind === 'plugin' || preview.kind === 'bundle';
         const safe = preview.plugins.every(
           (plugin) =>
             plugin.state !== 'unsupported' &&
-            plugin.state !== 'update' &&
+            plugin.state !== 'conflict' &&
             plugin.verification !== 'invalid' &&
-            (plugin.state !== 'conflict' ||
-              pluginSecurity().getProvenance(plugin.pluginId)?.importSource?.ownerId === plugin.ownerId),
+            (plugin.state !== 'update' || pluginShare),
         );
         if (!preview.reviewed || previewBlocked(preview) || !safe) continue;
         await this.installFetched(fetched, {
           id: share.id,
           profileKey: share.profileKey,
-          decisions: preview.plugins.map(({ ownerId, pluginId, revision }) => ({
-            ownerId,
-            pluginId,
-            revision,
-            action: 'replace',
+          decisions: preview.plugins.map((plugin) => ({
+            ownerId: plugin.ownerId,
+            pluginId: plugin.pluginId,
+            revision: plugin.revision,
+            action: defaultPluginAction(plugin),
             acceptUnverified: true,
           })),
         });

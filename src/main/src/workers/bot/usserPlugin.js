@@ -113,42 +113,38 @@ class ItemQuery {
     this._scope = 'any';
   }
 
+  /** A copy with `patch` applied; scope methods never change the query they're called on. */
+  _with(patch) {
+    return Object.assign(Object.create(ItemQuery.prototype), this, patch);
+  }
+
   /** Container first, then the player inventory (default). */
   any() {
-    this._scope = 'any';
-    return this;
+    return this._with({ _scope: 'any' });
   }
   /** Only the top part of the open window; nothing when no window is open. */
   container() {
-    this._scope = 'container';
-    return this;
+    return this._with({ _scope: 'container' });
   }
   /** Only the player inventory (main + hotbar), whether or not a window is open. */
   inventory() {
-    this._scope = 'inventory';
-    return this;
+    return this._with({ _scope: 'inventory' });
   }
   /** Only the 9 hotbar slots. */
   hotbar() {
-    this._scope = 'hotbar';
-    return this;
+    return this._with({ _scope: 'hotbar' });
   }
   /** Container rows (9 slots each, 0-based). Combined with `cols` it keeps their intersection. */
   rows(...rows) {
-    this._rows = new Set(rows.flat());
-    this._scope = 'container';
-    return this;
+    return this._with({ _rows: new Set(rows.flat()), _scope: 'container' });
   }
   /** Container columns (0-8). */
   cols(...cols) {
-    this._cols = new Set(cols.flat());
-    this._scope = 'container';
-    return this;
+    return this._with({ _cols: new Set(cols.flat()), _scope: 'container' });
   }
   /** Exact window slot indexes. */
   slots(...slots) {
-    this._slots = slots.flat();
-    return this;
+    return this._with({ _slots: slots.flat() });
   }
 
   _indexes() {

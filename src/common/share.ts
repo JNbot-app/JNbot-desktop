@@ -266,8 +266,14 @@ export interface SharePluginPreview {
   name: string;
   description?: string;
   scriptType?: string;
-  /** `update`: a chain or trigger carries a newer version of a plugin from the same publisher. */
+  /**
+   * Compared with the copy you have (the plugin itself, or a copy an earlier
+   * install made): `update` is a different version from the same publisher
+   * that you did not edit; `conflict` is any other different version.
+   */
   state: 'new' | 'identical' | 'conflict' | 'update' | 'unsupported' | 'invalid';
+  /** Your version is a script of the target profile, which a share never overwrites. */
+  inProfile?: boolean;
   verification: 'trusted' | 'valid-untrusted' | 'unsigned' | 'invalid';
   publisherName?: string;
   fingerprint?: string;
@@ -309,11 +315,42 @@ export interface SharePreviewInput {
   profileKey?: string;
 }
 
-export type SharePluginAction = 'replace' | 'skip';
+/** `keep-both` installs the shared version as a separate copy and points the share at it. */
+export type SharePluginAction = 'replace' | 'keep-both' | 'skip';
 
-/** What happens to a plugin unless the user chooses: only plugin updates stay opt-in. */
+/**
+ * What happens to a plugin unless the user chooses. A conflict keeps your
+ * version and installs the shared one as a copy, so neither your edits nor
+ * the share break.
+ */
 export const defaultPluginAction = (plugin: Pick<SharePluginPreview, 'state'>): SharePluginAction =>
-  plugin.state === 'update' ? 'skip' : 'replace';
+  plugin.state === 'conflict' ? 'keep-both' : 'replace';
+
+/** The choices the review panel offers for a plugin you already have, or null when there is nothing to choose. */
+export function pluginChoices(
+  plugin: Pick<SharePluginPreview, 'state' | 'inProfile'>,
+): { title: string; options: Array<{ value: SharePluginAction; label: string }> } | null {
+  if (plugin.state === 'update') {
+    return {
+      title: 'This share has a newer version of this plugin:',
+      options: [
+        { value: 'replace', label: 'Update' },
+        { value: 'skip', label: 'Keep yours' },
+      ],
+    };
+  }
+  if (plugin.state !== 'conflict') return null;
+  return {
+    title: plugin.inProfile
+      ? 'This profile has a different version of this plugin:'
+      : 'You have a different version of this plugin:',
+    options: [
+      { value: 'keep-both', label: 'Install as copy' },
+      ...(plugin.inProfile ? [] : [{ value: 'replace' as const, label: 'Replace yours' }]),
+      { value: 'skip', label: 'Use yours' },
+    ],
+  };
+}
 
 export interface ShareInstallInput {
   id: string;
