@@ -1,7 +1,8 @@
 import { workerData } from 'worker_threads';
 import workerScript from '../lib/workerScript';
 import { runJS } from './jsRuntime';
-import { resolvePluginOptions } from '../bot/plugin/resolvePluginOptions';
+import { resolvePluginOptions, type OptionErrorReporter } from '../bot/plugin/resolvePluginOptions';
+import { chainPluginId } from '../../../../common/chains';
 import { withPreset } from '../../../../common/pluginPresets';
 import { startBotAutomation } from '../bot/automation';
 import type { AutomationDocument } from '../../../../common/automation';
@@ -31,6 +32,15 @@ type ActionRequest = {
 };
 
 const cache: Record<string, ScriptActionData> = {};
+
+/** Errors caused by a chain step's overrides open that step's options. */
+function chainStepErrorReporter(context?: RunContext): OptionErrorReporter | undefined {
+  const { chain } = context ?? {};
+  const step = chain?.current;
+  if (!chain || !step) return undefined;
+  const info = { pluginId: chainPluginId(chain.id), name: chain.name } as MacroInfo;
+  return (field, message) => workerScript.optionError({ field, message }, info, String(step.id));
+}
 
 function fetchActionData(
   actionName: string,
@@ -67,8 +77,10 @@ async function scriptActionRunner({ name, bot, args = [], id, optionOverrides = 
 
   // Same calling convention as defaultActionRunner: `main(bot, settings, args)`,
   // with the action's settings parsed & validated against its config.
-  const settings = resolvePluginOptions(action.info, optionOverrides);
-  const explicitOptions = withPreset(optionOverrides);
+  const settings = resolvePluginOptions(action.info, optionOverrides, chainStepErrorReporter(context));
+  // Overrides the action doesn't define pass through; defined ones are resolved
+  // (a dependent override is stored per value of its controlling option).
+  const options = { ...withPreset(optionOverrides), ...settings };
 
   global.send('SCRIPT_ACTION_START', { actionId, name: action.info.name });
   try {
@@ -78,8 +90,7 @@ async function scriptActionRunner({ name, bot, args = [], id, optionOverrides = 
       const spatialMode =
         (optionOverrides.spatialMode as any) || settings.spatialMode || 'absolute';
       const inputs = {
-        ...settings,
-        ...explicitOptions,
+        ...options,
         ...(args?.[0] && typeof args[0] === 'object' ? args[0] : {}),
       };
       const session = startBotAutomation(bot, {
@@ -95,7 +106,6 @@ async function scriptActionRunner({ name, bot, args = [], id, optionOverrides = 
       );
     }
 
-    const options = { ...settings, ...explicitOptions };
     // Awaited so SCRIPT_ACTION_DONE only fires once the action has finished.
     return await runJS({
       code: (action.code as any).code ?? (action.code as any),

@@ -80,12 +80,16 @@ function createGiftBehaviour({ withKeys = false } = {}) {
       name: 'Opening gift window',
       when: ({ bot }) => !bot.currentWindow,
       run: async ({ bot, state, machine }) => {
-        if (withKeys) state.pendingKeys ??= parseKeys(state.keys);
-        const forceKeys = state.forceKeys && keysPending(state);
+        
+        let forceKeys = false;
+        if (withKeys){ state.pendingKeys ??= parseKeys(state.keys);
+          forceKeys = keysPending(state);
+        }
+        
         if (!forceKeys && !hasTransferableItem(bot, state)) return machine.finish();
         await bot.openWindow(fill(cfg(bot).command, state), { timeout: 10_000 });
         if (!bot.currentWindow) {
-          log(`[${bot.username}] Failed to open the gift window`, 'error');
+          global.log(`[${bot.username}] Failed to open the gift window`, 'error');
           machine.finish();
         }
       },

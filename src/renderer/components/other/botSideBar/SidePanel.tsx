@@ -150,7 +150,9 @@ const getContextualTabItem = (
               ? 'New chain'
               : chainData.view === 'options'
                 ? 'Chain options'
-                : 'Chain settings',
+                : chainData.view === 'step'
+                  ? 'Step options'
+                  : 'Chain settings',
           }
         : null;
     }
@@ -282,7 +284,7 @@ const SidePanel: FC<{
       case CHAIN_OPTIONS_TAB: {
         const chainData = panel.data as ChainOptionsPanelData | undefined;
         return chainData ? (
-          <ChainOptions key={chainData.id} {...chainData} />
+          <ChainOptions key={`${chainData.id}/${chainData.stepId ?? ''}`} {...chainData} />
         ) : null;
       }
       case CHANGELOG_TAB:

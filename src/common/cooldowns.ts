@@ -193,16 +193,20 @@ type OptionDefinition = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Option drafts inherit live settings; only the changed field is persisted. */
+/**
+ * The value an option has for a run: its override, else the saved setting,
+ * else its default. An option with `valueByFieldId` is stored per value of
+ * that option (`{ [value]: optionValue }`), so its value is the one for the
+ * run's (possibly overridden) value of that option. The one resolver for both
+ * the override editors and the worker, so what they show is what runs.
+ */
 export function overrideValue(
   option: OptionDefinition,
   definitions: OptionDefinition[],
   saved: Record<string, unknown>,
   overrides: Record<string, unknown>,
 ): unknown {
-  const value = Object.prototype.hasOwnProperty.call(overrides, option.id)
-    ? overrides[option.id]
-    : saved[option.id];
+  const value = overrides[option.id] !== undefined ? overrides[option.id] : saved[option.id];
   if (option.valueByFieldId && isRecord(value)) {
     const parent = definitions.find(
       (field) => field.id === option.valueByFieldId,

@@ -18,12 +18,18 @@ export default function ScheduleOverrides({
   onChange,
   label = 'Script overrides',
   hint = 'Unchanged options use the script’s saved settings when it runs.',
+  errors,
+  onClearError,
 }: {
   plugin: MacroInfo;
   values: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
   label?: string;
   hint?: string;
+  /** Field-keyed errors from `script.optionError(...)`; opens and marks those fields. */
+  errors?: Record<string, string>;
+  /** Called when a field changes, so the caller can drop its error. */
+  onClearError?: (field: string) => void;
 }) {
   const [form] = Form.useForm();
   const stored = useSettingsStore(
@@ -48,12 +54,18 @@ export default function ScheduleOverrides({
       ),
     );
   }, [form, plugin, saved, values]);
+  useEffect(() => {
+    form.setFields(
+      Object.entries(errors ?? {}).map(([name, message]) => ({ name, errors: [message] })),
+    );
+  }, [form, errors]);
   const [search, setSearch] = useState('');
   const [openSections, setOpenSections] = useState<string[] | null>(null);
   if (!fields.length) return null;
 
   const isOverridden = (id: string) =>
     Object.prototype.hasOwnProperty.call(values, id);
+  const hasError = (id: string) => !!errors?.[id];
   const query = search.trim().toLowerCase();
   const sections = (plugin.config ?? [])
     .map((section, index) => ({
@@ -66,14 +78,15 @@ export default function ScheduleOverrides({
       ),
       changed: section.options.filter((option) => isOverridden(option.id))
         .length,
+      errored: section.options.some((option) => hasError(option.id)),
     }))
     .filter((section) => section.options.length);
   const changedCount = fields.filter((option) => isOverridden(option.id)).length;
-  // Sections with changes start open; searching opens every match.
+  // Sections with changes or errors start open; searching opens every match.
   const active = query
     ? sections.map((section) => section.key)
     : (openSections ??
-      sections.filter((s) => s.changed).map((section) => section.key));
+      sections.filter((s) => s.changed || s.errored).map((section) => section.key));
 
   const renderOption = (option: (typeof fields)[number]) => (
     <Flex key={option.id} vertical align="stretch">
@@ -84,9 +97,13 @@ export default function ScheduleOverrides({
             : option
         }
         value={overrideValue(option, fields, saved, values)}
-        onChange={(value) =>
-          onChange(setOverride(option, value, fields, saved, values))
-        }
+        onChange={(value) => {
+          if (hasError(option.id)) {
+            form.setFields([{ name: option.id, errors: [] }]);
+            onClearError?.(option.id);
+          }
+          onChange(setOverride(option, value, fields, saved, values));
+        }}
       />
       {isOverridden(option.id) && (
         <Button
@@ -145,6 +162,7 @@ export default function ScheduleOverrides({
           onChange={(preset) => onChange(withPreset(values, preset))}
         />
         <Collapse
+          defaultActiveKey={errors && Object.keys(errors).length ? ['overrides'] : undefined}
           items={[
             {
               key: 'overrides',
