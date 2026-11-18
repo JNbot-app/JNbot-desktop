@@ -1,4 +1,4 @@
-import type { ChainOptionsPanelData } from 'renderer/components/other/botSideBar/panelTabs';
+import { chainStepErrorKey, type ChainOptionsPanelData } from 'renderer/components/other/botSideBar/panelTabs';
 import { Button, Flex, Form, Input, Space } from 'antd';
 import {
   useSettingsStore,
@@ -6,6 +6,7 @@ import {
   setChainOptions,
 } from '../../../redux/settings';
 import ScriptSettings from '../../general/scriptSettings/ScriptSettings';
+import ScheduleOverrides from '../schedules/ScheduleOverrides';
 import { usePanelContext } from '../../other/botSideBar/SidePanelContextProvider';
 import {
   DEFAULT_CHAIN_OPTIONS,
@@ -71,12 +72,42 @@ function ChainSettingsForm({ id, creating, onCreated }: ChainOptionsPanelData) {
   );
 }
 
-/** A chain's settings, or like a plugin, its auto-saved options. */
+/** A step's option overrides, opened when they leave a required option empty. */
+function ChainStepOptions({ id, stepId = '', plugin }: ChainOptionsPanelData) {
+  const { optionErrors, clearOptionError } = usePanelContext();
+  const chain = useSettingsStore((state) => state.settings.scripts?.chains?.[id]);
+  const step = chain?.chains.find((s) => String(s.id) === stepId);
+  if (!chain || !step || !plugin) return null;
+
+  const errorKey = chainStepErrorKey(id, stepId);
+  const update = (options: Record<string, unknown>) =>
+    setChain({
+      ...chain,
+      chains: chain.chains.map((s) =>
+        s === step ? { ...s, options: Object.keys(options).length ? options : undefined } : s,
+      ),
+    });
+
+  return (
+    <ScheduleOverrides
+      plugin={plugin}
+      values={step.options ?? {}}
+      onChange={update}
+      label={`${step.name} options`}
+      hint="Options set here apply to this step of the chain only."
+      errors={optionErrors[errorKey]}
+      onClearError={(field) => clearOptionError(errorKey, field)}
+    />
+  );
+}
+
+/** A chain's settings, its step's options, or like a plugin, its auto-saved options. */
 export default function ChainOptions(data: ChainOptionsPanelData) {
   const { id, creating, view } = data;
   const { optionErrors, clearOptionError } = usePanelContext();
   const chain = useSettingsStore((state) => state.settings.scripts?.chains?.[id]);
 
+  if (view === 'step') return <ChainStepOptions {...data} />;
   if (creating || view !== 'options') return <ChainSettingsForm {...data} />;
 
   return (

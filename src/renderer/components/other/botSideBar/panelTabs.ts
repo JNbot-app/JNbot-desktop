@@ -1,7 +1,7 @@
 import type { ScriptSchedule } from 'common/cooldowns';
 import type { MarketEntry } from 'common/share';
 import type { Trigger } from 'common/triggers';
-import type { ModInfo, ModpackInfo } from 'main/src/types';
+import type { MacroInfo, ModInfo, ModpackInfo } from 'main/src/types';
 
 export const ALT_EDITOR_TAB = 'alt-editor';
 export type AltEditorPanelData = {
@@ -32,9 +32,15 @@ export type ChainOptionsPanelData = {
   id: string;
   /** A new chain: only its name and description until it is created. */
   creating?: boolean;
-  view?: 'settings' | 'options';
+  /** `step`: the option overrides of step `stepId`, whose action is `plugin`. */
+  view?: 'settings' | 'options' | 'step';
+  stepId?: string;
+  plugin?: MacroInfo;
   onCreated?: (id: string) => void;
 };
+
+/** Option errors of a chain step are stored under this key. */
+export const chainStepErrorKey = (chainId: string, stepId: string) => `${chainId}/${stepId}`;
 
 export const MINECRAFT_PROJECT_TAB = 'minecraft-project';
 export type MinecraftProjectPanelData =
