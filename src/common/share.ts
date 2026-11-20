@@ -213,10 +213,14 @@ export interface ShareRecord {
   size: number;
   createdAt: number;
   updatedAt: number;
+  /** Older approved revision for apps below this revision's `minAppVersion`. */
+  fallback?: ShareFallback;
   /** Review queue only. */
   reports?: number;
   reportReasons?: string[];
 }
+
+export type ShareFallback = Pick<ShareRecord, 'revision' | 'listing' | 'contentSha256' | 'approval' | 'hasBanner' | 'size'>;
 
 /** Batched status of a share, for update checks and the owner's list. */
 export interface ShareRevisionStatus {
@@ -230,6 +234,7 @@ export interface ShareRevisionStatus {
   pending: boolean;
   /** Shown on the marketplace (an approved revision is live). */
   listed: boolean;
+  fallback?: Pick<ShareRevisionStatus, 'revision' | 'minAppVersion'>;
 }
 
 export interface SharePublisher {
