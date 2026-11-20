@@ -69,8 +69,10 @@ export async function getRevisions(request: Request, env: Env): Promise<Response
     : [];
   if (!ids.length || ids.length > MAX_REVISION_LOOKUP) return error(400, 'Invalid ids');
   const { results } = await env.DB.prepare(
-    `SELECT s.id, s.visibility, s.status, s.note, s.live_revision, s.latest_revision, r.revision, r.min_app_version
+    `SELECT s.id, s.visibility, s.status, s.note, s.live_revision, s.latest_revision, r.revision, r.min_app_version,
+            f.revision AS fb_revision, f.min_app_version AS fb_min_app_version
      FROM shares s JOIN share_revisions r ON r.share_id = s.id AND r.revision = COALESCE(s.live_revision, s.latest_revision)
+     LEFT JOIN share_revisions f ON f.share_id = s.id AND f.revision = s.fallback_revision
      WHERE s.id IN (SELECT value FROM json_each(?))`,
   )
     .bind(JSON.stringify(ids))
@@ -83,6 +85,8 @@ export async function getRevisions(request: Request, env: Env): Promise<Response
       latest_revision: string;
       revision: string;
       min_app_version: string;
+      fb_revision: string | null;
+      fb_min_app_version: string | null;
     }>();
   const found = new Map(
     results.map((row): [string, ShareRevisionStatus] => [
@@ -95,6 +99,7 @@ export async function getRevisions(request: Request, env: Env): Promise<Response
         note: row.note,
         pending: row.latest_revision !== row.revision,
         listed: row.visibility === 'public' && !!row.live_revision,
+        ...(row.fb_revision ? { fallback: { revision: row.fb_revision, minAppVersion: row.fb_min_app_version! } } : {}),
       },
     ]),
   );

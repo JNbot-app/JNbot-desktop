@@ -120,6 +120,14 @@ const isReviewed = (record: ShareRecord) =>
     record.approval,
   );
 
+const minAppVersionOf = (listing: string) => (JSON.parse(listing) as ShareListing).minAppVersion;
+
+/** Whether this app is too old for the live revision but can run the fallback. */
+const needsFallback = (minAppVersion: string, fallbackMinAppVersion: string | undefined, appVersion: string) =>
+  fallbackMinAppVersion !== undefined &&
+  !canInstallShare(minAppVersion, appVersion) &&
+  canInstallShare(fallbackMinAppVersion, appVersion);
+
 /** Hosted banner, else the image URL the listing links. */
 const bannerOf = (record: ShareRecord, listing: ShareListing): { bannerUrl?: string } => {
   const bannerUrl = record.hasBanner ? shareBannerUrl(record.id, record.revision, shareOrigin()) : listing.bannerUrl;
@@ -408,7 +416,16 @@ export default class ShareService {
   private async fetchRecord(id: string, revision?: string): Promise<ShareRecord> {
     const known = revision ? this.reviewRecords.get(id) : this.market?.records.get(id);
     if (known && (!revision || known.revision === revision)) return known;
-    return (await shareRequest('GET', `/api/s/${id}`)).json() as Promise<ShareRecord>;
+    return this.forApp((await (await shareRequest('GET', `/api/s/${id}`)).json()) as ShareRecord);
+  }
+
+  /** The record as this app version should install it: the fallback when the live revision needs a newer app. */
+  private forApp(record: ShareRecord): ShareRecord {
+    const { fallback } = record;
+    if (!fallback || !needsFallback(minAppVersionOf(record.listing), minAppVersionOf(fallback.listing), this.appVersion)) {
+      return record;
+    }
+    return { ...record, ...fallback, fallback: undefined };
   }
 
   /** Downloads, verifies and unpacks the envelope a record points at. */
@@ -637,10 +654,12 @@ export default class ShareService {
   }
 
   private applyStatus(id: string, status: ShareRevisionStatus | null) {
+    const latest =
+      status && needsFallback(status.minAppVersion, status.fallback?.minAppVersion, this.appVersion) ? status.fallback! : status;
     for (const installed of this.installsOf(id)) {
-      installed.latestRevision = status?.revision ?? null;
+      installed.latestRevision = latest?.revision ?? null;
       installed.listed = !!status?.listed;
-      if (status) installed.latestMinAppVersion = status.minAppVersion;
+      if (latest) installed.latestMinAppVersion = latest.minAppVersion;
     }
     const owned = this.file.owned[id];
     if (!owned) return;
@@ -734,7 +753,7 @@ export default class ShareService {
 
   /** Catalog of the records with a valid official approval. */
   private toMarket(etag: string, records: ShareRecord[], fetchedAt: number): MarketCache {
-    const reviewed = records.filter(isReviewed);
+    const reviewed = records.map((record) => this.forApp(record)).filter(isReviewed);
     return {
       etag,
       entries: reviewed.map((record) => this.toEntry(record)),
