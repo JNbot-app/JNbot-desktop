@@ -27,6 +27,7 @@ import { findPresetId, PRESET_OPTION } from '../../../../common/pluginPresets';
 import type { Device, FullLogMessage } from '../../types';
 import type ScriptHandler from '../ScriptHandler';
 import type Macros from '../Macros';
+import type { BuildSpec } from '../../../../common/builder/spec';
 import McpStorage from './McpStorage';
 import McpBotBridge from './McpBotBridge';
 import McpPluginInstaller from './McpPluginInstaller';
@@ -104,6 +105,8 @@ export class McpManager {
   private mode: McpStatus['mode'] = 'off';
   private sessionStartedAt?: number;
   private readonly docs: string;
+
+  private pendingBuild?: BuildSpec;
 
   constructor(
     private readonly scriptHandler: ScriptHandler,
@@ -944,7 +947,19 @@ export class McpManager {
     );
   }
 
-  getReference(section: string) {
+  /** Show a build in the Builder page; kept until the page picks it up (it may not be open yet). */
+  openBuild(spec: BuildSpec) {
+    this.pendingBuild = spec;
+    this.scriptHandler.windowHandler.sendToAll('BUILDER_SPEC', spec);
+  }
+
+  takePendingBuild() {
+    const spec = this.pendingBuild;
+    this.pendingBuild = undefined;
+    return spec;
+  }
+
+    getReference(section: string) {
     if (section === 'authoring') return { section, content: PLUGIN_AUTHORING_GUIDE };
     if (section === 'examples') return { section, content: PLUGIN_FULL_EXAMPLES };
 

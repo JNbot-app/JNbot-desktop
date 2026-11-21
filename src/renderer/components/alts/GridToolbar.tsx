@@ -27,6 +27,7 @@ import ImportAlts from './ImportAlts';
 import TagBar from './tags/TagBar';
 import AltFilters, { AdvancedFilters } from './AltFilters';
 import type { AltTag, AltWithData } from '../../../../src/main/src/types.d.ts';
+import { downloadBlob } from '../../utils/download';
 
 const EXPORT_VERSION = 1;
 
@@ -42,26 +43,13 @@ const getJson = (alts: AltWithData[], profileId: string) => {
   );
 };
 
-const exportBlob = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 0);
-};
-
 const exportJson = (alts: AltWithData[], profileId: string) => {
   const jsonString = getJson(alts, profileId);
   const blob = new Blob([jsonString], {
     type: 'application/json',
   });
 
-  exportBlob(blob, `alts-${profileId}.json`);
+  downloadBlob(blob, `alts-${profileId}.json`);
 };
 
 const exportUsernamePassword = (alts: AltWithData[]) => {
@@ -72,7 +60,7 @@ const exportUsernamePassword = (alts: AltWithData[]) => {
     type: 'text/plain',
   });
 
-  exportBlob(blob, 'alts.txt');
+  downloadBlob(blob, 'alts.txt');
 };
 
 interface GridToolbarProps {
