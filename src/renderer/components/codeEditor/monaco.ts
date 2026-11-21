@@ -4,12 +4,15 @@ import 'monaco-editor/esm/vs/editor/editor.all';
 import 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution';
 import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution';
 import 'monaco-editor/esm/vs/language/typescript/monaco.contribution';
+import 'monaco-editor/esm/vs/language/json/monaco.contribution';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import TypeScriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
 import { registerSnippets } from './snippets';
 
 window.MonacoEnvironment = {
   getWorker(_moduleId, label) {
+    if (label === 'json') return new JsonWorker();
     return label === 'typescript' || label === 'javascript'
       ? new TypeScriptWorker()
       : new EditorWorker();

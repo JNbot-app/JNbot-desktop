@@ -97,11 +97,19 @@ export type LlmRequest = {
   maxTokens?: number;
 };
 
+/** Tokens one request used, when the provider reports them. */
+export type LlmUsage = { input: number; output: number; cached?: number };
+
 export type LlmResponse = {
   text: string;
   toolCalls: LlmToolCall[];
   raw?: unknown;
+  usage?: LlmUsage;
 };
+
+/** Sum of two usages (either may be missing). */
+export const addUsage = (a?: LlmUsage, b?: LlmUsage): LlmUsage | undefined =>
+  a && b ? { input: a.input + b.input, output: a.output + b.output, cached: (a.cached ?? 0) + (b.cached ?? 0) } : a ?? b;
 
 /**
  * Live progress of one AI request, so the UI can show what it is doing
@@ -244,7 +252,7 @@ export function parseLlmJson<T = unknown>(text: string): T {
 }
 
 /** AI calls can take minutes; requests for these use {@link LLM_TIMEOUT_MS}. */
-export const LLM_SLOW_ACTIONS = new Set(['LLM_TEST', 'LLM_GENERATE', 'LLM_WRITE_PLUGIN', 'LLM_EXPLAIN_ERROR', 'LLM_ASK_SHARE']);
+export const LLM_SLOW_ACTIONS = new Set(['LLM_TEST', 'LLM_GENERATE', 'LLM_WRITE_PLUGIN', 'LLM_EXPLAIN_ERROR', 'LLM_ASK_SHARE', 'LLM_BUILD']);
 /** Stops the request streaming under `streamId`. */
 export type LlmCancelInput = { streamId: string };
 

@@ -23,7 +23,7 @@ import {
   ShopOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import { LuBot, LuGamepad2 } from 'react-icons/lu';
+import { LuBot, LuCastle, LuGamepad2 } from 'react-icons/lu';
 import { MdOutlineExtension } from 'react-icons/md';
 import { RiRobot2Line } from 'react-icons/ri';
 import { VscMcp } from 'react-icons/vsc';
@@ -71,6 +71,7 @@ export type NavigationKey =
   | 'launcher'
   | 'discord'
   | 'mc-server'
+  | 'builder'
   | 'jnbotserver'
   | 'jnbotproxy'
   | 'mcp'
@@ -88,6 +89,7 @@ const navigationPaths: Record<NavigationKey, string> = {
   launcher: '/launcher',
   discord: '/discord',
   'mc-server': '/mc-server',
+  builder: '/builder',
   jnbotserver: '/jnbotserver',
   jnbotproxy: '/jnbotproxy',
   mcp: '/mcp',
@@ -102,6 +104,7 @@ const navigationSections: Partial<Record<NavigationKey, NavigationSection>> = {
   launcher: 'minecraft',
   discord: 'minecraft',
   'mc-server': 'minecraft',
+  builder: 'minecraft',
   jnbotserver: 'developer-tools',
   jnbotproxy: 'developer-tools',
   mcp: 'developer-tools',
@@ -292,6 +295,11 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             icon: <TbBrandMinecraft style={{ fontSize: fontSizeLG }} />,
             label: 'MC Server',
             disabled: isWeb && !canUseHostTools,
+          },
+          {
+            key: 'builder',
+            icon: <LuCastle style={{ fontSize: fontSizeLG }} />,
+            label: 'Builder',
           },
           {
             key: 'discord',

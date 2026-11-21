@@ -38,6 +38,7 @@ import { backendMessaging } from '../messaging';
 import AccessControl from './AccessControl';
 import type { Address } from '../../../common/messaging';
 import type { LlmAskShareInput, LlmCancelInput, LlmConfig, LlmExplainErrorInput, LlmGenerateInput, LlmModelsInput, LlmWritePluginInput } from '../../../common/llm';
+import type { LlmBuildInput } from '../../../common/builder/llm';
 import type LlmService from './llm/LlmService';
 import {
   MANAGE_PROFILES,
@@ -313,6 +314,15 @@ class ClientEvents_ {
 
   LLM_ASK_SHARE(input: LlmAskShareInput, _event?: unknown, origin?: Address) {
     return this.requireLlm().askAboutShare(input, origin);
+  }
+
+  LLM_BUILD(input: LlmBuildInput, _event?: unknown, origin?: Address) {
+    return this.requireLlm().build(input, origin);
+  }
+
+  /** A build an MCP client opened while the Builder page was closed. */
+  BUILDER_TAKE_SPEC() {
+    return this.mcpManager?.takePendingBuild();
   }
 
   LLM_CANCEL(input: LlmCancelInput) {

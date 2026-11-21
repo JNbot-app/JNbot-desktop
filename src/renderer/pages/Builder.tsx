@@ -1,0 +1,132 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Card, Flex, Slider, Typography, theme } from 'antd';
+import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import type { Blueprint } from 'common/builder/blueprint';
+import { buildFromSpec } from 'common/builder/engine';
+import { EXAMPLE_SPECS } from 'common/builder/examples';
+import type { BuildSpec } from 'common/builder/spec';
+import BlueprintPreview from '../components/builder/BlueprintPreview';
+import BuilderToolbar from '../components/builder/BuilderToolbar';
+import BuildPrompt from '../components/builder/BuildPrompt';
+import SpecEditor from '../components/builder/SpecEditor';
+
+const STORAGE_KEY = 'builder.spec';
+/** Indented JSON with short value lists (points, sizes, weighted materials) kept on one line. */
+const pretty = (spec: BuildSpec) =>
+  JSON.stringify(spec, null, 2).replace(/\[\s*([^[\]{}]*?)\s*\]/g, (all: string, inner: string) => {
+    const line = `[${inner.split(/,\s*/).join(', ')}]`;
+    return line.length <= 60 ? line : all;
+  });
+
+const loadText = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? pretty(EXAMPLE_SPECS.cottage);
+  } catch {
+    return pretty(EXAMPLE_SPECS.cottage);
+  }
+};
+
+type Result = { spec?: BuildSpec; blueprint?: Blueprint; warnings?: string[]; error?: string };
+
+function build(text: string): Result {
+  let spec: BuildSpec;
+  try {
+    spec = JSON.parse(text);
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+  try {
+    return { spec, ...buildFromSpec(spec) };
+  } catch (error) {
+    return { spec, error: (error as Error).message };
+  }
+}
+
+const Builder = () => {
+  const { token } = theme.useToken();
+  const [text, setText] = useState(loadText);
+  const [imported, setImported] = useState<Blueprint>();
+  const [layer, setLayer] = useState<number>();
+  const deferred = useDeferredValue(text);
+  const result = useMemo(() => build(deferred), [deferred]);
+  // Keep showing the last good build while the spec is mid-edit.
+  const lastGood = useRef<Blueprint>();
+  if (result.blueprint) lastGood.current = result.blueprint;
+  const blueprint = imported ?? lastGood.current;
+  const height = blueprint?.size[1] ?? 1;
+  const maxY = Math.min(layer ?? height, height) - 1;
+
+  const edit = (next: string) => {
+    setText(next);
+    setImported(undefined);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // Storage can be unavailable; the spec just isn't remembered.
+    }
+  };
+  // Builds sent by an MCP client (e.g. Claude), also one sent before this page opened.
+  useEffect(() => {
+    const load = (spec?: BuildSpec) => spec && edit(pretty(spec));
+    window.ipcRenderer.get('BUILDER_TAKE_SPEC').then(load).catch(() => undefined);
+    return window.ipcRenderer.on('BUILDER_SPEC', load);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const update = result.spec && !imported
+    ? (change: Partial<BuildSpec>) => edit(pretty({ ...result.spec!, ...change }))
+    : undefined;
+
+  return (
+    <Flex vertical gap="small" style={{ height: 'calc(100vh - 8rem)' }}>
+      <BuilderToolbar
+        blueprint={blueprint}
+        onExample={(id) => edit(pretty(EXAMPLE_SPECS[id]))}
+        onReroll={update && (() => update({ seed: Math.floor(Math.random() * 1e6) }))}
+        onImport={(bp) => {
+          setImported(bp);
+          setLayer(undefined);
+        }}
+      />
+      <Card styles={{ body: { padding: 0, height: '100%' } }} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+        <PanelGroup direction="horizontal" autoSaveId="builder-split">
+          <Panel defaultSize={32} minSize={20}>
+            <Flex vertical style={{ height: '100%' }}>
+              <BuildPrompt spec={result.blueprint && !imported ? result.spec : undefined} onSpec={(spec) => edit(pretty(spec))} />
+              <div style={{ flex: 1, minHeight: 0 }}>
+                <SpecEditor value={text} onChange={edit} />
+              </div>
+              {(result.error || !!result.warnings?.length) && (
+                <Typography.Text
+                  type={result.error ? 'danger' : 'warning'}
+                  style={{ padding: token.paddingXS, whiteSpace: 'pre-wrap' }}
+                >
+                  {result.error ?? result.warnings!.join('\n')}
+                </Typography.Text>
+              )}
+            </Flex>
+          </Panel>
+          <PanelResizeHandle style={{ width: 1, background: token.colorBorderSecondary }} />
+          <Panel minSize={30}>
+            <Flex style={{ height: '100%' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <BlueprintPreview blueprint={blueprint} maxY={maxY} />
+              </div>
+              <Slider
+                vertical
+                min={1}
+                max={height}
+                value={maxY + 1}
+                onChange={(v) => setLayer(v >= height ? undefined : v)}
+                tooltip={{ formatter: (v) => `Layer ${v}` }}
+                style={{ margin: `${token.marginLG}px ${token.marginSM}px` }}
+              />
+            </Flex>
+          </Panel>
+        </PanelGroup>
+      </Card>
+    </Flex>
+  );
+};
+
+export default Builder;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import {
   LLM_STREAM_EVENT,
+  addUsage,
   llmAnswerText,
   llmProvider,
   parseLlmJson,
@@ -20,6 +21,7 @@ import {
   type LlmToolSpec,
   type LlmWritePluginInput,
 } from '../../../../common/llm';
+import { designBuild, type LlmBuildInput, type LlmBuildResult } from '../../../../common/builder/llm';
 import type { Address } from '../../../../common/messaging';
 import type { PluginOption } from '../../../../common/pluginOptions';
 import { presetValues } from '../../../../common/pluginPresets';
@@ -165,10 +167,11 @@ export class LlmService {
     if (response.text.trim() || response.toolCalls.length) return response;
     options?.onEvent?.({ type: 'status', text: 'Asking for the final answer' });
     options?.onEvent?.({ type: 'turn' });
-    return this.call(
+    const retry = await this.call(
       { ...request, messages: [...request.messages, { role: 'user', content: 'You did not write an answer. Write your final answer now, in the requested format.' }] },
       options,
     );
+    return { ...retry, usage: addUsage(response.usage, retry.usage) };
   }
 
   private call(request: LlmRequest, options?: LlmCallOptions): Promise<LlmResponse> {
@@ -356,6 +359,11 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
         stream.options,
       );
     });
+  }
+
+  /** Design a building (or change `input.spec`) for the Builder; see common/builder/llm. */
+  build(input: LlmBuildInput, origin?: Address): Promise<LlmBuildResult> {
+    return this.streamed(origin, input.streamId, (stream) => designBuild((r, o) => this.complete(r, o), input, stream.options));
   }
 
   /** Answer a question about a marketplace item from its description and code. */

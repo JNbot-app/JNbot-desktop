@@ -3,6 +3,7 @@ import type { ClientPermissions } from '../../../../common/clientPermissions';
 import { pluginOptionSchemaArgument } from '../../../../common/pluginOptions';
 import { JNBOT_REFERENCE_SECTION_IDS } from '../../../../common/pluginMcpReferenceSource';
 import type McpManager from './McpManager';
+import { buildStructure, builderGuide, type BuildToolArgs } from './McpBuilder';
 
 export type McpPack = 'observe' | 'control' | 'code' | 'plugins';
 
@@ -551,6 +552,31 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
       }).strict(),
       (args) => manager.getReference(String(args.section)),
     ),
+
+    // ---------------------------------------------------------------------------
+    // Builder Tools
+    // ---------------------------------------------------------------------------
+    read(
+      'get_builder_guide',
+      'Get builder guide',
+      'The BuildSpec format for build_structure: part types (shapes, organic tubes and blobs, pixel and voxel art, text, terrain, trees, furnished buildings, groups), copies, materials, design rules and complete example specs. Read it before the first build_structure call.',
+      z.object({}).strict(),
+      () => builderGuide(),
+    ),
+    {
+      name: 'build_structure',
+      title: 'Build structure',
+      description: 'Turn a BuildSpec into a Minecraft build: anything from statues and pixel art to furnished buildings. Returns validation errors, or size, block count, warnings and text views (top plan, elevations, optional layer plans; one letter per block with a key) to check the result; adjust the spec and call again to iterate. Opens the build in JNbot\'s Builder page unless open is false; export saves a .litematic/.schem file in the JNbot data folder.',
+      pack: 'observe',
+      schema: z.object({
+        spec: z.record(z.string(), z.unknown()).describe('BuildSpec JSON object (see get_builder_guide).'),
+        open: z.boolean().optional().describe('Show it in the Builder page (default true).'),
+        views: z.array(z.enum(['top', 'south', 'north', 'east', 'west'])).max(5).optional().describe('Text views to return (default top and south).'),
+        layers: z.array(z.number().int().min(0).max(400)).max(4).optional().describe('Y levels (from the bottom of the build) to return as plans, e.g. to check a floor or a hollow shape.'),
+        export: z.enum(['litematic', 'schem']).optional().describe('Also save a schematic file and return its path.'),
+      }).strict(),
+      handler: (args) => buildStructure(args as BuildToolArgs, (spec) => manager.openBuild(spec)),
+    },
   ];
 
   return tools.filter((tool) => isPackPermitted(client.permissions, tool.pack));

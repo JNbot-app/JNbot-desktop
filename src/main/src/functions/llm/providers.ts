@@ -112,6 +112,11 @@ export async function completeClaude(
           : [],
       ),
       raw: response.content,
+      usage: {
+        input: response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) + (response.usage.cache_creation_input_tokens ?? 0),
+        output: response.usage.output_tokens,
+        cached: response.usage.cache_read_input_tokens ?? 0,
+      },
     };
   } catch (error) {
     throw idle.error(error);
@@ -148,6 +153,7 @@ export async function completeOpenAi(
   const idle = idleSignal(signal);
   let text = '';
   let finish: string | undefined;
+  let usage: LlmResponse['usage'];
   const toolCalls: OpenAiToolCall[] = [];
   try {
     const response = await fetchOpenAi(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
@@ -157,6 +163,7 @@ export async function completeOpenAi(
       body: JSON.stringify({
         model,
         stream: true,
+        stream_options: { include_usage: true },
         messages: [
           ...(request.system ? [{ role: 'system', content: request.system }] : []),
           ...request.messages.map(toOpenAiMessage),
@@ -168,6 +175,13 @@ export async function completeOpenAi(
     });
     for await (const chunk of serverSentEvents(response, idle.touch)) {
       finish = chunk?.choices?.[0]?.finish_reason ?? finish;
+      if (chunk?.usage) {
+        usage = {
+          input: chunk.usage.prompt_tokens ?? 0,
+          output: chunk.usage.completion_tokens ?? 0,
+          cached: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
+        };
+      }
       const delta = chunk?.choices?.[0]?.delta;
       if (!delta) continue;
       // OpenRouter and Ollama send `reasoning`, DeepSeek-style APIs `reasoning_content`.
@@ -202,6 +216,7 @@ export async function completeOpenAi(
       input: safeJson(call.function.arguments),
     })),
     raw: { role: 'assistant', content: text, ...(calls.length ? { tool_calls: calls } : {}) },
+    usage,
   };
 }
 

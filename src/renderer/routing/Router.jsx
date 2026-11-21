@@ -54,6 +54,7 @@ const AutomationEditor = lazyPage(() => import('../pages/AutomationEditor'), { p
 const AIControl = lazyPage(() => import('../pages/AIControl'));
 const Triggers = lazyPage(() => import('../pages/Triggers'));
 const Marketplace = lazyPage(() => import('../pages/Marketplace'));
+const Builder = lazyPage(() => import('../pages/Builder'), { preload: false });
 const MacroSidebarWrapper = lazyPage(() => import('../components/macroEditor/MacroSideBarWrapper'), { preload: false });
 
 const RouteLoading = () => {
@@ -263,6 +264,7 @@ const AppRoutes = () => {
               <Route path="/jnbotproxy/recordings/:id" element={<Recording />} />
 
               <Route path="/mc-server" element={<McServer />} />
+              <Route path="/builder" element={<Builder />} />
               <Route path="/mc-server/:serverId" element={<McServerDetail />} />
             </Route>
           </Routes>
