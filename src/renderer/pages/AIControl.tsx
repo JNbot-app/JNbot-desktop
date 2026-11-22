@@ -66,9 +66,7 @@ const AIControl: React.FC = () => {
   }, [noClients]);
 
   const guideClient = guideFrom
-    ? snapshot.clients.find(
-        ({ id }) => !guideFrom.includes(id) && id !== snapshot.status.claudeDesktop?.clientId,
-      )
+    ? snapshot.clients.find(({ id }) => !guideFrom.includes(id))
     : undefined;
 
   const pendingApprovals = useMemo(

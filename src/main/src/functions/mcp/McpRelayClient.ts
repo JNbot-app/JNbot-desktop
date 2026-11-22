@@ -197,6 +197,18 @@ export class McpRelayClient {
         'content-type',
         headers.get('content-type') ?? 'application/json',
       );
+      // Responses are relayed whole, so a long-lived listen stream cannot pass.
+      if (headers.get('mcp-method') === 'subscriptions/listen') {
+        let id = null;
+        try {
+          id = JSON.parse(frame.body).id ?? null;
+        } catch {}
+        return this.respond(frame.id, 200, { 'content-type': 'application/json' }, JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32601, message: 'Live updates are not available through the JNbot relay.' },
+        }));
+      }
       const response = await fetch(endpoint, {
         method: frame.method,
         headers,

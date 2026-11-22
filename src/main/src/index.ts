@@ -35,6 +35,7 @@ import type ClientEvents_ from './functions/ClientEvents';
 import { backendMessaging, bindClientEventMessaging } from './messaging';
 import McpManager from './functions/mcp/McpManager';
 import LlmService from './functions/llm/LlmService';
+import { handleTextureScheme } from './functions/builder/BlockTextures';
 import { recipeActionCatalog } from '../../common/recipeCatalog';
 import { DROPBOX_APP_KEY, DropboxHttp } from './functions/storage/DropboxHttp';
 import { FileDropboxCredentialStore, StorageModeService, type StorageMode } from './functions/storage/StorageModeService';
@@ -277,6 +278,7 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     }
     return new Response('Not found', { status: 404 });
   });
+  handleTextureScheme();
   errorHandler.setScriptHandler(scriptHandler);
   // Backend is ready — release any renderer `get()`/`action()` calls that
   // arrived during startup (see clientEventsReady above).

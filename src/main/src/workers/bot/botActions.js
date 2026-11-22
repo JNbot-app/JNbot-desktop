@@ -49,6 +49,16 @@ const inject = (bot) => {
   }
   for (const [event, handler] of Object.entries(eventHandlers)) bot.on(event, handler);
 
+  // When the bot last really moved, so a stuck bot can be told apart from a busy one.
+  let lastMovedAt = Date.now();
+  let lastMovedFrom = null;
+  bot.on('move', () => {
+    const position = bot.entity?.position;
+    if (!position || (lastMovedFrom && position.distanceTo(lastMovedFrom) < 0.5)) return;
+    lastMovedFrom = position.clone();
+    lastMovedAt = Date.now();
+  });
+
   let isPathfinding = false;
   let mapWindowGeneration = 0;
   let mapWindowCenter = null;
@@ -757,6 +767,39 @@ const inject = (bot) => {
     return start < 0 ? [] : eventEntries.slice(start);
   }
 
+  /** What the bot is doing right now, to explain why a plugin seems stuck. */
+  function mcpDiagnose() {
+    const window = bot.currentWindow;
+    const goal = bot.pathfinder?.goal;
+    const windowOpenedAt = [...eventEntries].reverse().find((entry) => entry.type === 'window')?.timestamp;
+    return {
+      ...mcpGetState(),
+      alive: bot.isAlive !== false && bot.health !== 0,
+      stillForMs: Date.now() - lastMovedAt,
+      pathfinding: {
+        moving: Boolean(bot.pathfinder?.isMoving?.()),
+        goal: goal
+          ? { type: goal.constructor?.name, x: goal.x, y: goal.y, z: goal.z }
+          : null,
+      },
+      controls: Object.entries(bot.controlState ?? {}).filter(([, on]) => on).map(([control]) => control),
+      window: window
+        ? {
+            title: bot.getWindowTitle?.(window) ?? null,
+            openForMs: windowOpenedAt ? Date.now() - windowOpenedAt : null,
+            items: window.slots
+              .slice(0, window.inventoryStart)
+              .filter(Boolean)
+              .slice(0, 54)
+              .map((item) => `${item.slot}: ${item.count}x ${item.displayName ?? item.name}`),
+          }
+        : null,
+      prompt: prompts.getPrompt() ?? null,
+      chat: chatEntries.slice(-15).map(({ timestamp, message }) => ({ timestamp, message })),
+      events: eventEntries.slice(-10),
+    };
+  }
+
   /**
    * Resolve on the next matching event, or `{ timedOut: true }`. `match`
    * filters chat messages and kick/disconnect reasons: text or `/regex/i`.
@@ -962,6 +1005,7 @@ const inject = (bot) => {
     mcpFindBlocks,
     mcpWaitForEvent,
     mcpGetEvents,
+    mcpDiagnose,
     mcpRecipeAction,
   };
 };

@@ -19,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import type { McpApprovalRequest } from '../../../common/mcp';
 import ProfileSelector from '../ProfileSelector';
+import { selectActiveServerId, useSettingsStore } from '../../redux/settings';
 import McpCodeViewer from './McpCodeViewer';
 
 const { Text } = Typography;
@@ -43,7 +44,8 @@ const riskStyle = {
 const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide }) => {
   const { token } = theme.useToken();
   const [remember, setRemember] = useState(false);
-  const [profileKeys, setProfileKeys] = useState<string[]>([]);
+  const activeProfileId = useSettingsStore(selectActiveServerId);
+  const [profileKeys, setProfileKeys] = useState<string[]>(activeProfileId ? [activeProfileId] : []);
   const [deciding, setDeciding] = useState<'approve' | 'deny'>();
 
   const risk = riskStyle[approval.risk];

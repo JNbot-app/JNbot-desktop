@@ -5,13 +5,12 @@ import { RiOpenaiFill } from 'react-icons/ri';
 import { SiClaude } from 'react-icons/si';
 import type { McpApprovalRequest, McpClientGrant, McpStatus } from '../../../common/mcp';
 import type { ApprovalDecision } from './McpApprovalItem';
-import ClaudeDesktopSetup from './ClaudeDesktopSetup';
 import McpRemoteSteps, { type RemoteProvider } from './McpRemoteSteps';
 import { getClientBrand } from './clientBrand';
 
 const { Text } = Typography;
 
-type Provider = 'desktop' | RemoteProvider;
+type Provider = RemoteProvider;
 
 interface McpConnectOptionsProps {
   status: McpStatus;
@@ -29,25 +28,22 @@ interface McpConnectOptionsProps {
 const claude = <SiClaude style={{ color: getClientBrand('claude').color }} />;
 
 const OPTIONS: { value: Provider; label: string; icon: React.ReactNode }[] = [
-  { value: 'desktop', label: 'Claude Desktop', icon: claude },
-  { value: 'claude', label: 'Claude web', icon: claude },
+  { value: 'claude', label: 'Claude', icon: claude },
   { value: 'chatgpt', label: 'ChatGPT', icon: <RiOpenaiFill /> },
   { value: 'other', label: 'Other apps', icon: <ApiOutlined /> },
 ];
 
 /** How to start using it once connected, per app. */
 const NEXT: Record<Provider, string> = {
-  desktop: 'Start a new chat and ask away.',
   claude: 'In a new chat, click + → Connectors and turn on JNbot.',
   chatgpt: 'In a new chat, type @ and pick JNbot.',
   other: 'Start a new chat and ask away.',
 };
 
-/** Pick your AI app, then follow its steps. Claude Desktop is one click; the rest use a link. */
+/** Pick your AI app, then follow its steps. Each uses a link. */
 const McpConnectOptions: React.FC<McpConnectOptionsProps> = ({ connected, onDone, ...props }) => {
   const { token } = theme.useToken();
-  const { status } = props;
-  const [provider, setProvider] = useState<Provider>(status.claudeDesktop?.available ? 'desktop' : 'claude');
+  const [provider, setProvider] = useState<Provider>('claude');
 
   if (connected) {
     return (
@@ -78,16 +74,12 @@ const McpConnectOptions: React.FC<McpConnectOptionsProps> = ({ connected, onDone
         options={OPTIONS}
       />
       <Card styles={{ body: { padding: token.paddingLG } }}>
-        {provider === 'desktop' ? (
-          <ClaudeDesktopSetup status={status} onDone={onDone} />
-        ) : (
-          <Flex vertical gap={token.marginMD}>
-            {provider === 'chatgpt' && (
-              <Text type="secondary">Needs a ChatGPT Business or Enterprise plan.</Text>
-            )}
-            <McpRemoteSteps key={provider} provider={provider} {...props} />
-          </Flex>
-        )}
+        <Flex vertical gap={token.marginMD}>
+          {provider === 'chatgpt' && (
+            <Text type="secondary">Needs a ChatGPT Business or Enterprise plan.</Text>
+          )}
+          <McpRemoteSteps key={provider} provider={provider} {...props} />
+        </Flex>
       </Card>
     </Flex>
   );
