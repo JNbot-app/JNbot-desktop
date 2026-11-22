@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Collapse, Flex, Form, Input, Tag, Typography } from 'antd';
 import { overrideValue, setOverride } from '../../../../common/cooldowns';
+import { storedPluginSettings } from '../../../../common/chains';
 import {
   presetValues,
   PRESET_OPTION,
@@ -32,8 +33,10 @@ export default function ScheduleOverrides({
   onClearError?: (field: string) => void;
 }) {
   const [form] = Form.useForm();
-  const stored = useSettingsStore(
-    (state) => state.settings.scripts?.[plugin.pluginId],
+  const scripts = useSettingsStore((state) => state.settings.scripts);
+  const stored = useMemo(
+    () => storedPluginSettings(scripts, plugin.pluginId),
+    [scripts, plugin.pluginId],
   );
   const presetId = selectedPresetId(stored, values);
   const saved = useMemo(() => presetValues(stored, presetId), [stored, presetId]);

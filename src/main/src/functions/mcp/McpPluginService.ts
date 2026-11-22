@@ -22,7 +22,7 @@ import {
   triggerProblem,
   type Trigger,
 } from '../../../../common/triggers';
-import { chainIdFromPluginId, chainPluginId, chainReadyAt, type ChainStep } from '../../../../common/chains';
+import { chainIdFromPluginId, chainInfo, chainPluginId, chainReadyAt, storedPluginSettings, type ChainStep } from '../../../../common/chains';
 import {
   MINUTE,
   formatInterval,
@@ -62,7 +62,7 @@ export class McpPluginService {
     const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
     const info = this.plugin(pluginId, profileKey);
     const settings = this.scriptHandler.settings.getProfileSettings(profileKey);
-    const stored = settings.scripts?.[pluginId];
+    const stored = storedPluginSettings(settings.scripts, pluginId);
     const presetId = preset ? findPresetId(stored, preset) : DEFAULT_PRESET;
     if (!presetId) throw new Error(`Unknown preset: ${preset}`);
     const values = presetValues(stored, presetId);
@@ -114,7 +114,7 @@ export class McpPluginService {
         );
     }
     const settings = this.scriptHandler.settings.getProfileSettings(profileKey);
-    const stored = structuredClone(settings.scripts?.[pluginId] ?? {});
+    const stored = structuredClone(storedPluginSettings(settings.scripts, pluginId) ?? {});
     let presetId = preset ? findPresetId(stored, preset) : DEFAULT_PRESET;
     // An unknown preset name creates that preset from the Default values.
     if (!presetId) {
@@ -132,7 +132,7 @@ export class McpPluginService {
       for (const key of Object.keys(current)) if (!keep(key)) delete current[key];
     Object.assign(current, values);
     this.writeSettings(profileKey, (draft) => {
-      draft.scripts = { ...draft.scripts, [pluginId]: stored };
+      draft.scripts = { ...draft.scripts, [chainIdFromPluginId(pluginId) ?? pluginId]: stored };
     });
     return this.getOptions(profileId, pluginId, presetId);
   }
@@ -376,7 +376,7 @@ export class McpPluginService {
     if (chainId && profileKey) {
       const chain = this.scriptHandler.settings.getProfileSettings(profileKey).scripts?.chains?.[chainId];
       if (!chain) throw new Error('Chain not found.');
-      return { pluginId, name: chain.name ?? 'Chain', scriptType: 'script', config: chain.config ?? [] } as MacroInfo;
+      return chainInfo(chain) as MacroInfo;
     }
     if (!/^[a-z0-9]+$/i.test(pluginId)) throw new Error('Invalid plugin id.');
     const info = this.scriptHandler.macros.readPluginInfo(pluginId);

@@ -6,6 +6,7 @@ import {
   selectedPresetId,
 } from '../../../../../common/pluginPresets';
 import { overrideValue } from '../../../../../common/cooldowns';
+import { storedPluginSettings } from '../../../../../common/chains';
 import workerScript from '../../lib/workerScript';
 
 const hasValue = (value: unknown) => value !== undefined && value !== '';
@@ -28,7 +29,7 @@ export function resolvePluginOptions(
 ): Record<string, any> {
   const definitions =
     plugin.config?.flatMap((section) => section.options) ?? [];
-  const stored = global.settings?.scripts?.[plugin.pluginId];
+  const stored = storedPluginSettings(global.settings?.scripts, plugin.pluginId);
   const presetId = selectedPresetId(stored, overrides);
   if (presetId !== DEFAULT_PRESET && !pluginPresets(stored)[presetId])
     global.log(

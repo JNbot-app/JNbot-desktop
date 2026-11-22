@@ -169,25 +169,35 @@ describe('chain API', () => {
     expect(runAction.mock.calls.map(([req]) => req.optionOverrides.transfer)).toEqual(['alt1', 'alt2']);
   });
 
+  const withOwnOptions = (optionOverrides?: Record<string, unknown>) => ({
+    ...chain(steps.slice(1)),
+    config: [
+      {
+        name: 'General',
+        options: [
+          { id: 'transfer', label: 'Transfer', type: 'input' as const },
+          { id: 'salvage', label: 'Salvage', type: 'switch' as const, defaultValue: false },
+        ],
+      },
+    ],
+    setup: "chain.setOptions('Kit Collector', { transfer: options.transfer }); if (!options.salvage) chain.disableStep('3');",
+    optionOverrides,
+  });
+
   it("gives the setup code the chain's own options, with their defaults", async () => {
     runAction.mockResolvedValue(undefined);
-    const options = { name: 'Daily', gamemode: 'any', transfer: 'gift' } as Chain['options'];
-    await runChain({
-      ...chain(steps.slice(1)),
-      options,
-      config: [
-        {
-          name: 'General',
-          options: [
-            { id: 'transfer', label: 'Transfer', type: 'input' },
-            { id: 'salvage', label: 'Salvage', type: 'switch', defaultValue: false },
-          ],
-        },
-      ],
-      setup: "chain.setOptions('Kit Collector', { transfer: options.transfer }); if (!options.salvage) chain.disableStep('3');",
-    });
+    (global as any).settings = { scripts: { c1: { name: 'Daily', gamemode: 'any', transfer: 'gift' } } };
+    await runChain(withOwnOptions());
     expect(ranSteps()).toEqual(['alt1:kits', 'alt2:kits']);
     expect(runAction.mock.calls[0][0].optionOverrides.transfer).toBe('gift');
+  });
+
+  it("applies a run's overrides (cooldowns, schedules) over the chain's options", async () => {
+    runAction.mockResolvedValue(undefined);
+    (global as any).settings = { scripts: { c1: { name: 'Daily', gamemode: 'any', transfer: 'gift' } } };
+    await runChain(withOwnOptions({ transfer: 'sell', salvage: true }));
+    expect(ranSteps()).toEqual(['alt1:kits', 'alt1:salvage', 'alt2:kits', 'alt2:salvage']);
+    expect(runAction.mock.calls[0][0].optionOverrides.transfer).toBe('sell');
   });
 
   it('stops the chain when its setup code throws', async () => {

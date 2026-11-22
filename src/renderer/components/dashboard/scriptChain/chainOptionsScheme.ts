@@ -1,5 +1,6 @@
 import type { ScriptSettingsSection } from '../../general/scriptSettings/ScriptSettingsProps.d';
 import type { Chain, ChainOptions } from '../../../../main/src/types';
+import { chainConfig } from '../../../../common/chains';
 
 /** Run settings a freshly created chain starts with. */
 export const DEFAULT_CHAIN_OPTIONS: ChainOptions = {
@@ -38,45 +39,6 @@ export function toChainOptions(chain: Chain): ChainOptions {
   };
 }
 
-/** Alt selection every chain has, stored with its own options. */
-const ALT_SECTION: ScriptSettingsSection = {
-  name: 'Alt selection',
-  options: [
-    { id: 'gamemode', type: 'gamemodeSelect', label: 'Gamemode' },
-    { id: 'altRange', type: 'altRange', label: 'Alt range' },
-    {
-      id: 'withTags',
-      type: 'tagsSelect',
-      label: 'Only these tags',
-      defaultValue: [],
-    },
-    {
-      id: 'ignoreAlts',
-      type: 'altsSelect',
-      label: 'Skip alts',
-      defaultValue: [],
-    },
-    {
-      id: 'withRanks',
-      type: 'switch',
-      label: 'Only alts with a rank',
-      defaultValue: false,
-    },
-    {
-      id: 'withGkits',
-      type: 'switch',
-      label: 'Only alts with a gkit',
-      defaultValue: false,
-    },
-  ],
-};
-
-/**
- * A chain's options, rendered by <ScriptSettings> like a plugin's: the ones
- * defined in its setup code, then the alt selection. The alt ids line up 1:1
- * with the shared alt-filter pipeline (`iterateAlts`).
- */
-export const chainOptionSections = (chain?: Chain): ScriptSettingsSection[] => [
-  ...((chain?.config ?? []) as ScriptSettingsSection[]),
-  ALT_SECTION,
-];
+/** A chain's options, rendered by <ScriptSettings> like a plugin's. */
+export const chainOptionSections = (chain?: Chain) =>
+  chainConfig(chain) as ScriptSettingsSection[];
