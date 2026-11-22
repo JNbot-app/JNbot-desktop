@@ -101,12 +101,12 @@ const navigationSections: Partial<Record<NavigationKey, NavigationSection>> = {
   plugins: 'profiles-and-bots',
   triggers: 'profiles-and-bots',
   launcher: 'minecraft',
-  discord: 'minecraft',
+  discord: 'developer-tools',
   'mc-server': 'minecraft',
   builder: 'minecraft',
   jnbotserver: 'developer-tools',
   jnbotproxy: 'developer-tools',
-  mcp: 'profiles-and-bots',
+  mcp: 'developer-tools',
 };
 
 const SidebarContent: React.FC<{ children: React.ReactNode }> = ({

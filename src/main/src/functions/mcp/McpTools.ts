@@ -79,6 +79,31 @@ export const triggerSchema = z.object({
   cooldown: z.number().min(0).max(86_400).optional().describe('Minimum seconds between two runs on the same bot.'),
 }).strict();
 
+const localTimeInput = z.string().max(40).describe('The user\'s local date and time, like 2026-11-23T09:00 (no timezone). get_plugin mode "automations" returns "now" in the same format.');
+
+export const cooldownSchema = z.object({
+  id: z.string().min(1).max(40).describe('Cooldown id from get_plugin mode "automations". Plugins create cooldowns themselves; this only edits them.'),
+  name: z.string().min(1).max(60).optional(),
+  durationMinutes: z.number().int().min(1).max(525_600).optional().describe('How long the cooldown lasts, in minutes (60 = 1 hour, 1440 = 1 day).'),
+  readyAt: localTimeInput.optional().describe('When it is ready again, in the user\'s local time like 2026-11-23T09:00.'),
+  restart: z.boolean().optional().describe('Start the countdown again from now (ready after durationMinutes).'),
+  autoRun: z.boolean().optional().describe('Run its plugin automatically whenever the cooldown is ready.'),
+  options: z.record(z.string(), z.unknown()).optional().describe('Plugin option overrides used when it runs; {} removes them. Option ids come from get_plugin mode "options".'),
+}).strict();
+
+export const scheduleSchema = z.object({
+  id: z.string().max(40).optional().describe('Existing schedule id to update. Omit to create.'),
+  name: z.string().min(1).max(60).optional().describe('Required when creating.'),
+  pluginId: runnablePluginId.optional().describe('Plugin to run (list_plugins) or chain:<id>. Required when creating.'),
+  runAt: localTimeInput.optional().describe('First (or only) run, in the user\'s local time like 2026-11-23T09:00. Must be in the future. Required when creating.'),
+  repeat: z.object({
+    every: z.number().int().min(1).max(100_000),
+    unit: z.enum(['minute', 'hour', 'day', 'week']),
+  }).strict().nullable().optional().describe('Repeat interval, e.g. { every: 1, unit: "day" }. null makes it a one-time run.'),
+  enabled: z.boolean().optional().describe('Defaults to true. A disabled schedule does not run.'),
+  options: z.record(z.string(), z.unknown()).optional().describe('Plugin option overrides for these runs, e.g. { "$preset": "<preset id>" } to use a preset.'),
+}).strict();
+
 const missingForMode = (ctx: z.RefinementCtx, mode: string, field: string) =>
   ctx.addIssue({ code: 'custom', path: [field], message: `mode "${mode}" requires ${field}.` });
 
@@ -96,15 +121,22 @@ export const jnbotContextSchema = z.object({
 });
 
 /** Flat schemas intentionally expose every property to MCP inspectors. */
+const optionsPluginId = runnablePluginId.describe('Plugin ID from list_plugins. In options mode, chain:<id> reads or writes a chain\'s own options.');
+const plainPluginOnly = (value: { mode: string; pluginId?: string }, ctx: z.RefinementCtx) => {
+  if (value.mode !== 'options' && value.pluginId?.startsWith('chain:'))
+    ctx.addIssue({ code: 'custom', path: ['pluginId'], message: 'chain:<id> only works in options mode; change chains with save_automation.' });
+};
+
 export const getPluginSchema = z.object({
-  mode: z.enum(['source', 'options', 'actions', 'automations', 'authoring']).describe('source: plugin source; options: saved values, presets and schema; actions: action plugins in a profile; automations: a profile\'s triggers and chains plus the trigger events; authoring: plugin contract and guide.'),
-  pluginId: pluginId.optional(),
+  mode: z.enum(['source', 'options', 'actions', 'automations', 'authoring']).describe('source: plugin source; options: saved values, presets and schema (also for chain:<id>); actions: action plugins in a profile; automations: a profile\'s triggers, chains (with setup code), cooldowns, schedules, alt tags and the trigger events; authoring: plugin contract and guide.'),
+  pluginId: optionsPluginId.optional(),
   profileKey: profileKeyInput.optional(),
   preset: presetInput,
   scriptType: z.enum(['script', 'action']).optional().describe('Optional authoring guide variant. Actions require async function main(bot, settings, args = []).'),
 }).strict().superRefine((value, ctx) => {
   if (['source', 'options'].includes(value.mode) && !value.pluginId) missingForMode(ctx, value.mode, 'pluginId');
   if (['options', 'actions', 'automations'].includes(value.mode) && !value.profileKey) missingForMode(ctx, value.mode, 'profileKey');
+  plainPluginOnly(value, ctx);
 });
 
 export const savePluginSchema = z.object({
@@ -114,7 +146,7 @@ export const savePluginSchema = z.object({
   scriptType: z.enum(['script', 'action']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []). Required by source mode.'),
   language: z.enum(['js', 'ts']).optional().describe('Source language. Defaults to js.'),
   description: z.string().max(500).optional().describe('Optional short plugin description.'),
-  pluginId: pluginId.optional(),
+  pluginId: optionsPluginId.optional(),
   optionSchema: pluginOptionSchemaArgument.optional(),
   profileKey: profileKeyInput.optional(),
   values: z.record(z.string(), z.unknown()).optional().describe('Saved option values keyed by option id. Required by options mode.'),
@@ -123,6 +155,7 @@ export const savePluginSchema = z.object({
   dryRun: z.boolean().optional().describe('In source mode, only validate and return a diff against the current source; nothing is saved.'),
   requestKey,
 }).strict().superRefine((value, ctx) => {
+  plainPluginOnly(value, ctx);
   if (value.mode === 'source') {
     for (const field of ['name', 'source', 'scriptType'] as const) if (!value[field]) missingForMode(ctx, value.mode, field);
   }
@@ -228,7 +261,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_jnbot_context',
       'Get JNbot context',
-      'List permitted profiles, account counts, active logical bots, and active plugin runs. To find a stored alt before joining it, call this tool with that profileKey and accountQuery (for example, "Zola"); it returns bounded matching account names only. Use a returned profileKey/account pair with join_bot.',
+      'Start here. List permitted profiles (with the server name to use when talking to the user and its gamemodes), account counts, active bots, and running plugins. To find a stored alt before joining it, call this tool with that profileKey and accountQuery (for example, "Zola"); it returns bounded matching account names only. Use a returned profileKey/account pair with join_bot.',
       jnbotContextSchema,
       (args, requestClient) => {
         const profileKey = args.profileKey as string | undefined;
@@ -484,26 +517,37 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     // ---------------------------------------------------------------------------
     write(
       'save_automation',
-      'Save trigger or chain',
-      'Create, update (include its id), or delete a trigger or chain in one profile. A trigger is "when <event> happens on <bots>, run <actions>"; a chain runs action plugins (get_plugin mode "actions") in order on every selected alt. Read get_plugin mode "automations" first for existing ones and trigger event ids. Returns an operation immediately; poll get_operation until terminal.',
+      'Save automation',
+      `Create, update (include its id) or delete one automation in a profile. Read get_plugin mode "automations" first for the current ones and their ids.
+- trigger: "when <event> happens on <bots>, run <actions>". Event ids are in triggerEvents.
+- chain: runs action plugins (get_plugin mode "actions") one after another on every selected alt. Optional setup code (JavaScript) runs for each alt before the steps, with chain, bot and options in scope; it can set step options (chain.setOptions), skip or add steps, jump (chain.goTo), skip the alt or stop, or patch a step's tasks. See the ChainAPI in get_jnbot_reference section "pluginApi". Optional config gives the chain its own options (same format as a plugin optionSchema); setup code reads them as options, and their values are set with save_plugin mode "options" and pluginId chain:<id>. Omitted setup/config keep the current ones; null removes them.
+- cooldown: edit a plugin's cooldown (rename, change how long it lasts, set when it is ready, restart it, turn auto-run on or off, set option overrides). Plugins create cooldowns; they cannot be created here.
+- schedule: run a plugin or chain at a set time, once or repeating.
+Returns an operation immediately; poll get_operation until terminal.`,
       'plugins',
       z.object({
         profileKey: profileKeyInput,
-        kind: z.enum(['trigger', 'chain']),
+        kind: z.enum(['trigger', 'chain', 'cooldown', 'schedule']),
         trigger: triggerSchema.optional().describe('kind trigger: the full trigger.'),
         chain: z.object({
           id: z.string().max(40).optional().describe('Existing chain id to update. Omit to create.'),
           name: z.string().min(1).max(80),
           steps: z.array(chainStepSchema).min(1).max(50),
           options: z.object({
-            gamemode: z.string().max(80).optional(),
+            gamemode: z.string().max(80).optional().describe('Gamemode to join first; one of the profile gamemodes from get_jnbot_context.'),
             description: z.string().max(300).optional(),
-            altRange: z.tuple([z.string().nullable(), z.string().nullable()]).optional(),
-            withTags: z.array(z.string()).optional(),
-            ignoreAlts: z.array(z.string()).optional(),
-          }).strict().optional().describe('Run settings: which gamemode and which alts.'),
-        }).strict().optional().describe('kind chain: the full chain.'),
-        deleteId: z.string().max(40).optional().describe('Delete the trigger or chain with this id instead of saving.'),
+            altRange: z.tuple([z.string().nullable(), z.string().nullable()]).optional().describe('[first alt, last alt] by account name; null = from the start / to the end.'),
+            withTags: z.array(z.string()).optional().describe('Only alts with these tag ids (altTags in get_plugin mode "automations"), in that order.'),
+            ignoreAlts: z.array(z.string()).optional().describe('Account names to skip.'),
+            withRanks: z.boolean().optional().describe('Only alts that have a rank.'),
+            withGkits: z.boolean().optional().describe('Only alts that have a gkit.'),
+          }).strict().optional().describe('Run settings: which gamemode and which alts. Omitted = every alt.'),
+          setup: z.string().max(64 * 1024).nullable().optional().describe('JavaScript run for each alt before the steps; chain, bot and options are in scope, await and return work.'),
+          config: pluginOptionSchemaArgument.nullable().optional().describe('The chain\'s own options, like a plugin optionSchema.'),
+        }).strict().optional().describe('kind chain: the full chain (steps and options replace the current ones).'),
+        cooldown: cooldownSchema.optional().describe('kind cooldown: the fields to change.'),
+        schedule: scheduleSchema.optional().describe('kind schedule: the schedule, or the fields to change when id is given.'),
+        deleteId: z.string().max(40).optional().describe('Delete the automation of this kind with this id instead of saving. Always confirm with the user first.'),
         requestKey,
       }).strict().superRefine((value, ctx) => {
         if (!value.deleteId && !value[value.kind]) missingForMode(ctx, value.kind, value.kind);

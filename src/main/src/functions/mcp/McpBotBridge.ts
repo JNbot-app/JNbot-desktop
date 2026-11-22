@@ -100,11 +100,15 @@ export class McpBotBridge {
       .map(({ profileKey }) => {
         const runtime = this.scriptHandler.getRuntimeByKey(profileKey)!;
         const accounts = this.listAccounts(runtime.profileId);
+        const server = this.scriptHandler.settings.JNdata?.data?.[profileKey];
         const matches = normalizedQuery
           ? accounts.filter(({ username }) => username.toLowerCase().includes(normalizedQuery))
           : undefined;
         return {
           profileKey,
+          name: server?.name,
+          gamemodes: server?.gamemodes,
+          defaultGamemode: server?.defaultGamemode || undefined,
           accountCount: accounts.length,
           ...(matches ? {
             accountMatches: {
