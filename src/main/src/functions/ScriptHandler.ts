@@ -1,5 +1,5 @@
 import { tickReminders } from '../../../common/cooldowns';
-import { chainIdFromPluginId } from '../../../common/chains';
+import { chainIdFromPluginId, chainInfo, storedPluginSettings } from '../../../common/chains';
 import Script from './Script';
 import { toRunnableJs } from './transpile';
 import type {
@@ -555,28 +555,30 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
 
   private storedOptions(runtime: ProfileRuntime, pluginId?: string) {
     const { scripts } = this.settings.getProfileSettings(runtime.profileKey);
-    return pluginId ? scripts?.[pluginId] : undefined;
+    return pluginId ? storedPluginSettings(scripts, pluginId) : undefined;
   }
 
   /**
-   * Turn a `chain:<id>` plugin run into the chain runner's script data, read
-   * from the profile's saved chain and its run settings. False when the chain
-   * no longer exists.
+   * Turn a `chain:<id>` plugin run into the chain runner's script data: the
+   * profile's saved chain and, like a plugin, the run's option overrides. False
+   * when the chain no longer exists.
    */
   private toChainScript(
     runtime: ProfileRuntime,
     pluginId: string,
     scriptData: ScriptDataType,
   ): boolean {
-    const chainId = chainIdFromPluginId(pluginId)!;
     const { scripts } = this.settings.getProfileSettings(runtime.profileKey);
-    const chain = scripts?.chains?.[chainId];
+    const chain = scripts?.chains?.[chainIdFromPluginId(pluginId)!];
     if (!chain) return false;
-    const options = { ...chain.options, ...scripts[chainId] };
-    const name = options.name ?? chain.name ?? 'Chain';
+    const { name } = chainInfo(chain, scripts);
     scriptData.script = name;
     scriptData.scriptId = pluginId;
-    scriptData.arguments = { ...chain, name, options };
+    scriptData.arguments = {
+      ...chain,
+      name,
+      optionOverrides: scriptData.arguments?.optionOverrides,
+    };
     return true;
   }
 
@@ -707,14 +709,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
         this.getRuntime(profileId).profileKey,
       );
       const chain = scripts?.chains?.[chainId];
-      if (!chain) return null;
-      const options = { ...chain.options, ...scripts[chainId] };
-      return {
-        pluginId,
-        name: options.name ?? chain.name ?? 'Chain',
-        description: options.description ?? '',
-        scriptType: 'script',
-      } as MacroInfo;
+      return chain ? (chainInfo(chain, scripts) as MacroInfo) : null;
     }
     const installed = this.macros
       .toList()

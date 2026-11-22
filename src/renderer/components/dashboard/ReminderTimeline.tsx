@@ -1,6 +1,6 @@
 import { reminderDueAt, type Reminder, type ScriptCooldown, type ScriptSchedule } from '../../../common/cooldowns';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Empty, Flex } from 'antd';
+import { Button, Empty, Flex, theme } from 'antd';
 import useAppApi from '../../hooks/useAppApi';
 import { useSettingsStore, selectSettings, selectScripts, removeCooldown, setCooldown } from '../../redux/settings';
 import CooldownRow from './cooldowns/CooldownRow';
@@ -14,6 +14,7 @@ interface Props {
 const CooldownTimeline: React.FC<Props> = ({ openSchedule, canSchedule }) => {
   const reminders = useSettingsStore(selectSettings).reminders;
   const { modal } = useAppApi();
+  const { token } = theme.useToken();
   const [now, setNow] = useState(Date.now());
   const [editing, setEditing] = useState<ScriptCooldown | null>(null);
 
@@ -61,7 +62,15 @@ const CooldownTimeline: React.FC<Props> = ({ openSchedule, canSchedule }) => {
     });
 
   return (
-    <Flex vertical gap={8} style={{ maxHeight: 500, overflowY: 'auto', overflowX: 'hidden' }}>
+    <Flex vertical gap={8} style={{
+        maxHeight: 500,
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        scrollbarWidth: 'thin',
+        scrollbarColor: `${token.colorFillSecondary} transparent`,
+        scrollbarGutter: 'stable',
+      }}
+    >
       {sorted.map((c: Reminder) => (
         <CooldownRow key={c.id} reminder={c} now={now} onEdit={edit} onRun={run} onReset={reset} onDelete={remove} />
       ))}
