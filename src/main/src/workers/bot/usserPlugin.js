@@ -269,7 +269,10 @@ const inject = (bot) => {
   installGamemodeApi(bot);
 
   bot.__login = async (pass) => {
-    const altData = workerScript.settings.altData[bot.username] ?? {};
+    // bot.username is the in-game name, which can differ from the alt-list key
+    // (e.g. a premium profile name), so prefer the alt the bot joined with.
+    const altData =
+      bot.alt?.data ?? workerScript.settings.altData[bot.username] ?? {};
     pass ??= altData.password;
     if (altData.premium && !pass) return;
     if (!pass) {
