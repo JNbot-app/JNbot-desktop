@@ -281,14 +281,6 @@ class ClientEvents_ {
     );
   }
 
-  MCP_INSTALL_CLAUDE_DESKTOP() {
-    return this.requireMcpManager().installClaudeDesktop();
-  }
-
-  MCP_RESTART_CLAUDE_DESKTOP() {
-    return this.requireMcpManager().restartClaudeDesktop();
-  }
-
   MCP_CLEAR_AUDIT() {
     this.requireMcpManager().clearAudit();
     return true;

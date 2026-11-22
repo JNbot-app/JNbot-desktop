@@ -222,6 +222,10 @@ export class McpBotBridge {
     return this.request(this.target(target), 'mcpWaitForEvent', input);
   }
 
+  diagnoseBot(profileId: number, botId: number) {
+    return this.request({ profileId, botId }, 'mcpDiagnose');
+  }
+
   /** Account names of every active bot in a profile, for `accounts: ['*']`. */
   activeAccounts(profileKey: string): string[] {
     const runtime = this.scriptHandler.getRuntimeByKey(profileKey);

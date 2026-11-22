@@ -4,6 +4,7 @@ import { pluginOptionSchemaArgument } from '../../../../common/pluginOptions';
 import { JNBOT_REFERENCE_SECTION_IDS } from '../../../../common/pluginMcpReferenceSource';
 import type McpManager from './McpManager';
 import { buildStructure, builderGuide, type BuildToolArgs } from './McpBuilder';
+import { MAX_NOTE_KEY, MAX_NOTE_TEXT } from './McpNotes';
 
 export type McpPack = 'observe' | 'control' | 'code' | 'plugins';
 
@@ -141,9 +142,13 @@ export const getPluginSchema = z.object({
 
 export const savePluginSchema = z.object({
   mode: z.enum(['source', 'schema', 'options']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values.'),
-  name: z.string().min(1).max(100).optional().describe('Plugin display name. Required by source mode.'),
-  source: z.string().min(1).max(512 * 1024).optional().describe('Complete JavaScript or TypeScript plugin source. Required by source mode.'),
-  scriptType: z.enum(['script', 'action']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []). Required by source mode.'),
+  name: z.string().min(1).max(100).optional().describe('Plugin display name. Required to create a plugin; an update keeps the current name.'),
+  source: z.string().min(1).max(512 * 1024).optional().describe('Complete JavaScript or TypeScript plugin source. To change an existing plugin, prefer edits.'),
+  edits: z.array(z.object({
+    find: z.string().min(1).max(64 * 1024).describe('Exact text in the current source; must occur exactly once.'),
+    replace: z.string().max(64 * 1024),
+  }).strict()).min(1).max(50).optional().describe('Source mode with pluginId: find/replace edits applied in order to the current source, instead of sending the whole source.'),
+  scriptType: z.enum(['script', 'action']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []). Required to create a plugin.'),
   language: z.enum(['js', 'ts']).optional().describe('Source language. Defaults to js.'),
   description: z.string().max(500).optional().describe('Optional short plugin description.'),
   pluginId: optionsPluginId.optional(),
@@ -157,7 +162,9 @@ export const savePluginSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   plainPluginOnly(value, ctx);
   if (value.mode === 'source') {
-    for (const field of ['name', 'source', 'scriptType'] as const) if (!value[field]) missingForMode(ctx, value.mode, field);
+    if (!value.pluginId) for (const field of ['name', 'source', 'scriptType'] as const) if (!value[field]) missingForMode(ctx, value.mode, field);
+    if (value.pluginId && !value.source === !value.edits)
+      ctx.addIssue({ code: 'custom', path: ['edits'], message: 'An update needs either source or edits.' });
   }
   if (value.mode === 'schema') {
     if (!value.pluginId) missingForMode(ctx, value.mode, 'pluginId');
@@ -269,7 +276,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         return manager.getBotBridge().context(
           profileKey ? [profileKey] : manager.allowedProfiles(requestClient),
           args.accountQuery as string | undefined,
-        );
+        ).map((profile) => ({ ...profile, ...manager.contextNotes(profile.profileKey) }));
       },
     ),
 
@@ -301,6 +308,43 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         return manager.getBotBridge().wait(manager.target(args), input);
       },
     ),
+
+    read(
+      'diagnose_run',
+      'Diagnose a stuck plugin or bot',
+      'Use first when a plugin or bot is stuck, does nothing or fails. Give runId (from get_jnbot_context), pluginId (also works after the run ended), or account (one bot). Returns what each bot is doing (connection, health, whether and how long it stood still, pathfinding, open menu with its items, server prompts, recent chat and kicks/deaths), the plugin\'s recent logs and crashes with the code around the failing line, its current settings, whether its code is editable, and hints.',
+      z.object({
+        profileKey: profileKeyInput,
+        runId: z.number().int().positive().optional(),
+        pluginId: z.string().regex(/^[a-z0-9]+$/i).optional(),
+        account: z.string().min(1).max(64).optional(),
+      }).strict().superRefine((value, ctx) => {
+        if (!value.runId && !value.pluginId && !value.account)
+          ctx.addIssue({ code: 'custom', path: ['runId'], message: 'Provide runId, pluginId or account.' });
+      }),
+      (args, requestClient) => manager.diagnose(requestClient, args),
+    ),
+
+    read(
+      'get_notes',
+      'Get notes',
+      'Read the notes saved about one profile\'s server in earlier conversations (get_jnbot_context shows them shortened). query filters by text.',
+      z.object({ profileKey: profileKeyInput, query: z.string().max(100).optional() }).strict(),
+      (args, requestClient) => manager.getNotes(requestClient, args),
+    ),
+
+    {
+      name: 'save_note',
+      title: 'Save note',
+      description: 'Remember a fact about a profile\'s server for later conversations: a command, warp or menu layout, what gets alts kicked, a preference of the user. Saving a key that exists replaces it; empty text deletes it. Never save passwords or keys.',
+      pack: 'observe',
+      schema: z.object({
+        profileKey: profileKeyInput,
+        key: z.string().trim().min(1).max(MAX_NOTE_KEY).describe('Short topic, like "sell command" or "kit menu".'),
+        text: z.string().max(MAX_NOTE_TEXT).describe('The fact, in a sentence or two. Empty deletes the note.'),
+      }).strict(),
+      handler: (args, requestClient) => manager.saveNote(requestClient, args),
+    },
 
     read(
       'inspect_world',
@@ -487,7 +531,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_plugin',
       'Save plugin',
-      'Create or update a plugin/action, its option schema, or one profile’s stored option values. Use source mode with name, source, and scriptType to create; include pluginId to update source. Prefer a native optionSchema array; JSON text is accepted. Returns an operation immediately; poll get_operation until terminal.',
+      'Create or update a plugin/action, its option schema, or one profile’s stored option values. Use source mode with name, source, and scriptType to create; to update, give pluginId with edits (find/replace on the current source) or the full source. An update keeps the name, type and option schema you leave out. Every save can be undone with revert_change. Prefer a native optionSchema array; JSON text is accepted. Returns an operation immediately; poll get_operation until terminal.',
       'plugins',
       savePluginSchema,
       (args) => manager.savePlugin(client, args),
@@ -496,7 +540,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'run_plugin',
       'Run plugin',
-      'Start a normal plugin or chain (pluginId chain:<id>) in a profile, or run an action plugin against one or more active bots. mode run needs profileKey/pluginId; mode action also needs account or accounts. Returns an operation immediately; poll get_operation until terminal.',
+      'Start a normal plugin or chain (pluginId chain:<id>) in a profile, or run an action plugin against one or more active bots. mode run needs profileKey/pluginId and its result has the runId; mode action also needs account or accounts. Returns an operation immediately; poll get_operation until terminal.',
       'plugins',
       z.object({
         mode: z.enum(['run', 'action']).describe('run starts a normal plugin or chain; action invokes an action plugin on active bots.'),
@@ -561,7 +605,7 @@ Returns an operation immediately; poll get_operation until terminal.`,
     read(
       'get_run',
       'Get run',
-      'Read one plugin run’s status. Set logs to true to include bounded, redacted logs for that profile.',
+      'Read one plugin run’s status. Set logs to true to include that plugin\'s bounded, redacted logs. To find out why a run is stuck or failing, use diagnose_run.',
       z.object({
         profileKey: profileKeyInput,
         runId: z.number().int().positive().describe('Run ID returned by get_jnbot_context or run_plugin.'),
@@ -582,6 +626,32 @@ Returns an operation immediately; poll get_operation until terminal.`,
         requestKey,
       }).strict(),
       (args) => manager.stopRun(client, args),
+    ),
+
+    // ---------------------------------------------------------------------------
+    // Change History
+    // ---------------------------------------------------------------------------
+    {
+      name: 'list_changes',
+      title: 'List changes',
+      description: 'What assistants changed recently (plugins, plugin settings, triggers, chains, cooldowns, schedules), newest first, with a changeId for revert_change.',
+      pack: 'plugins',
+      readOnly: true,
+      schema: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Defaults to 20.') }).strict(),
+      handler: (args, requestClient) => manager.listChanges(requestClient, args),
+    },
+
+    write(
+      'revert_change',
+      'Undo change',
+      'Undo one change from list_changes: put back what it replaced, or remove what it created. Fails when the same things were changed again since; only pass force after the user agrees to lose those newer changes. Undoing a created plugin deletes it, so confirm with the user first. Returns an operation immediately; poll get_operation until terminal.',
+      'plugins',
+      z.object({
+        changeId: z.string().uuid(),
+        force: z.boolean().optional(),
+        requestKey,
+      }).strict(),
+      (args) => manager.revertChange(client, args),
     ),
 
     // ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   GlobalOutlined,
+  IdcardOutlined,
   LinkOutlined,
   PlusOutlined,
   SyncOutlined,
@@ -97,6 +98,7 @@ const ProfileRow: React.FC<ProfileRowProps> = ({
   const { token } = theme.useToken();
   const installedShare = useShareUpdate('profile', meta.id);
   const openShareLink = useOpenShareLink();
+  const appApi = useAppApi();
   const scriptCount = runtime?.scripts ?? 0;
   const botCount = runtime?.bots ?? 0;
   const accent = meta.color || token.colorPrimary;
@@ -117,8 +119,19 @@ const ProfileRow: React.FC<ProfileRowProps> = ({
     onClick: onDelete,
   };
   const divider = { type: 'divider' as const };
-  const menuItems: MenuProps['items'] =
-    kind === 'marketplace'
+  const copyId = {
+    key: 'copy-id',
+    label: 'Copy profile ID',
+    icon: <IdcardOutlined />,
+    onClick: () => {
+      navigator.clipboard
+        .writeText(meta.id)
+        .then(() => appApi.message.success('Profile ID copied'))
+        .catch(() => appApi.message.error('Could not copy profile ID'));
+    },
+  };
+  const menuItems: MenuProps['items'] = [
+    ...(kind === 'marketplace'
       ? [
           {
             key: 'synced',
@@ -132,8 +145,6 @@ const ProfileRow: React.FC<ProfileRowProps> = ({
             icon: <CopyOutlined />,
             onClick: onClone,
           },
-          divider,
-          remove,
         ]
       : kind === 'synced'
         ? [
@@ -143,8 +154,6 @@ const ProfileRow: React.FC<ProfileRowProps> = ({
               icon: <CopyOutlined />,
               onClick: onClone,
             },
-            divider,
-            remove,
           ]
         : [
             {
@@ -186,9 +195,12 @@ const ProfileRow: React.FC<ProfileRowProps> = ({
                   },
                 ]
               : []),
-            divider,
-            remove,
-          ];
+          ]),
+    divider,
+    copyId,
+    divider,
+    remove,
+  ];
 
   return (
     <Flex

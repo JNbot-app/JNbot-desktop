@@ -6,8 +6,13 @@ import path from 'path';
 import Console from './Console';
 import { backendMessaging } from '../messaging';
 
+export type ScriptError = { pluginId: string; script: string; message: string; stack?: string; line?: number; at: number };
+
 class ConsoleHandler {
   private console: Console;
+
+  /** Recent plugin crashes, kept after the run ends so they can be debugged. */
+  private readonly errors: ScriptError[] = [];
 
   scriptHandler: ScriptHandler;
 
@@ -60,6 +65,15 @@ class ConsoleHandler {
         title: 'Incorrect path to logging directory',
       });
     shell.openPath(path.resolve(dir));
+  }
+
+  recordError(error: Omit<ScriptError, 'at'>) {
+    this.errors.push({ ...error, at: Date.now() });
+    if (this.errors.length > 20) this.errors.shift();
+  }
+
+  getErrors(pluginId: string): ScriptError[] {
+    return this.errors.filter((error) => error.pluginId === pluginId);
   }
 
   getAllLogs(): FullLogMessage[] {

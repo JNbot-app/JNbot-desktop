@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MacroInfo } from '../../types';
 import type ScriptHandler from '../ScriptHandler';
 import {
@@ -34,6 +35,7 @@ import {
   type ScriptSchedule,
 } from '../../../../common/cooldowns';
 import { McpInputError } from '../../../../common/mcp';
+import { diffSettings, setSettingsEntry, type SettingsChange } from './McpChanges';
 
 /** The user's local time as `YYYY-MM-DDTHH:mm`, the format the tools accept back. */
 const localTime = (ms: number) => {
@@ -56,6 +58,9 @@ const parseLocalTime = (value: unknown, field: string) => {
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 export class McpPluginService {
+  /** Collects the settings entries changed inside `captureSettingsChanges`. */
+  private readonly capture = new AsyncLocalStorage<SettingsChange[]>();
+
   constructor(private readonly scriptHandler: ScriptHandler) {}
 
   getOptions(profileId: number, pluginId: string, preset?: string) {
@@ -357,9 +362,34 @@ export class McpPluginService {
   }
 
   private writeSettings(profileKey: string, update: (draft: any) => void) {
-    const draft = structuredClone(this.scriptHandler.settings.getProfileSettings(profileKey));
+    const before = this.scriptHandler.settings.getProfileSettings(profileKey);
+    const draft = structuredClone(before);
     update(draft);
+    const changes = this.capture.getStore();
+    if (changes)
+      for (const change of diffSettings(before, draft)) {
+        const key = change.path.join('\0');
+        const earlier = changes.find((entry) => entry.path.join('\0') === key);
+        if (earlier) earlier.after = change.after;
+        else changes.push(change);
+      }
     this.scriptHandler.settings.replaceProfileSettings(profileKey, draft);
+  }
+
+  async captureSettingsChanges<T>(run: () => Promise<T>) {
+    const changes: SettingsChange[] = [];
+    const result = await this.capture.run(changes, run);
+    return { result, changes };
+  }
+
+  profileSettings(profileKey: string) {
+    return this.scriptHandler.settings.getProfileSettings(profileKey);
+  }
+
+  restoreSettings(profileKey: string, changes: SettingsChange[]) {
+    this.writeSettings(profileKey, (draft) => {
+      for (const { path, before } of changes) setSettingsEntry(draft, path, structuredClone(before));
+    });
   }
 
   updateSchema(pluginId: string, schema: unknown): PluginOptionSchema {

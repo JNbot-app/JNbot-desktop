@@ -3,7 +3,7 @@
   "name": "mcp",
   "main": "src/index.ts",
   "compatibility_date": "2025-09-06",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "durable_objects": {
     "bindings": [

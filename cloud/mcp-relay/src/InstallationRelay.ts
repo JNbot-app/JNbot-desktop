@@ -458,14 +458,20 @@ export class InstallationRelay extends DurableObject<Env> {
 
   private safeRequestHeaders(headers: Headers): Record<string, string> {
     const result: Record<string, string> = {};
-    for (const name of [
+    // Protocol 2026-07-28 (ChatGPT) requires Mcp-Method, Mcp-Name and Mcp-Param-* to match the body.
+    const forwarded = new Set([
       'accept',
       'content-type',
       'mcp-protocol-version',
       'mcp-session-id',
-    ]) {
-      const value = headers.get(name);
-      if (value) result[name] = value.slice(0, 1_024);
+      'mcp-method',
+      'mcp-name',
+    ]);
+    let params = 0;
+    for (const [name, value] of headers) {
+      if (!forwarded.has(name) && !(name.startsWith('mcp-param-') && ++params <= 32))
+        continue;
+      result[name] = value.slice(0, 1_024);
     }
     return result;
   }

@@ -14,8 +14,6 @@ type Configuration = {
   relayIdentity?: RelayIdentity;
   /** Mode AI access was last turned on in; it resumes on the next launch. */
   autoStart?: 'local' | 'remote';
-  /** The client JNbot added to Claude Desktop's settings. */
-  claudeDesktopClient?: string;
 };
 
 function isRelayIdentity(value: unknown): value is RelayIdentity {
@@ -56,14 +54,6 @@ export class McpStorage {
 
   set autoStart(mode: Configuration['autoStart']) {
     this.patch({ autoStart: mode });
-  }
-
-  get claudeDesktopClient(): string | undefined {
-    return this.configuration.claudeDesktopClient;
-  }
-
-  set claudeDesktopClient(clientId: string | undefined) {
-    this.patch({ claudeDesktopClient: clientId });
   }
 
   private patch(change: Partial<Configuration>): void {
@@ -109,9 +99,6 @@ export class McpStorage {
             : {}),
           ...(value.autoStart === 'local' || value.autoStart === 'remote'
             ? { autoStart: value.autoStart }
-            : {}),
-          ...(typeof value.claudeDesktopClient === 'string'
-            ? { claudeDesktopClient: value.claudeDesktopClient }
             : {}),
         };
       }

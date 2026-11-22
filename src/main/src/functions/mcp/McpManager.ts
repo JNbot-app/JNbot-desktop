@@ -2,7 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
+import { createMcpHandler, InMemoryServerEventBus, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import type {
@@ -29,17 +29,14 @@ import type ScriptHandler from '../ScriptHandler';
 import type Macros from '../Macros';
 import type { BuildSpec } from '../../../../common/builder/spec';
 import McpStorage from './McpStorage';
-import {
-  canRestartClaudeDesktop,
-  claudeDesktopAvailable,
-  restartClaudeDesktop,
-  setClaudeDesktopServer,
-} from './ClaudeDesktop';
 import McpBotBridge from './McpBotBridge';
 import McpPluginInstaller from './McpPluginInstaller';
 import McpPluginService from './McpPluginService';
 import McpOperations from './McpOperations';
 import McpRelayClient, { type PairingFrame } from './McpRelayClient';
+import McpNotes from './McpNotes';
+import McpChanges from './McpChanges';
+import { diagnoseRun } from './McpDiagnostics';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
 import { PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
@@ -83,6 +80,11 @@ Talking with the user (most important):
 - When you are done, say in one or two sentences what changed and where to find it in the app (Plugins, Dashboard for chains/cooldowns/schedules, Triggers). If something failed, explain it simply and say what you will try next or what they can do.
 - Times you show and accept are the user's local time (see "now" in get_plugin mode "automations"). Say "tomorrow at 9:00" or "in 2 hours", not timestamps.
 
+What you can and cannot do:
+- You can only use the tools listed here. You cannot change JNbot itself: its screens, buttons, menus, settings pages or features. Never suggest that the app should be changed, redesigned or extended, and never tell the user to "add a feature".
+- When a request is not simple, solve it with what exists, in this order: 1) an existing plugin, action, chain, trigger, schedule, cooldown or preset; 2) a chain's setup code or options; 3) a new plugin or action you write with save_plugin. Combine these when needed.
+- If none of that can do it, say plainly which part is not possible and offer the closest thing that is. Do not invent features, settings or tools, and do not ask the user to wait for an app update.
+
 What things are, in app words:
 - Profile: one Minecraft server setup with its own alts, settings and automations.
 - Plugin: a program that does a job (for example farming); action: a small plugin that does one thing on one connected bot, used as a step in chains and triggers.
@@ -101,7 +103,17 @@ How to use the tools:
 - "Run it every day at 8" is a schedule; "run it again as soon as it's ready" is turning on auto-run on its cooldown.
 - Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
 
-Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval).
+Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). To change an existing plugin, send only edits (find/replace) with its pluginId instead of the whole source. Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval). Then test it: start it with run_plugin (it returns the runId), and use diagnose_run to read its logs and errors and fix what fails.
+
+When a plugin or bot is stuck or not working:
+- Call diagnose_run (with the runId, the pluginId, or the bot's account) before guessing. It shows what the bots are doing, the latest logs, crashes with the code around the failing line, the settings and hints.
+- Fix the cause with the smallest change: help the bot (close a menu, respawn, move it, rejoin), change a setting with save_plugin mode "options", or restart the run. Only edit the code when the plugin is editable and the code is wrong.
+- Some plugins (profile scripts and built-ins) are not editable. Never offer to change their code; use settings and the bot tools, and if it is a bug in the plugin, give the user a short, plain report they can send to its author: what they ran, what happened and the last error.
+- After a fix, check again with diagnose_run or wait_for_event that it works.
+
+Memory and history:
+- notes in get_jnbot_context are facts saved in earlier conversations about that server. When you learn something that will help next time (a command, a warp, how a menu works, what gets alts kicked, a preference of the user), save it with save_note. Keep notes short, update instead of duplicating, and never save passwords or keys.
+- list_changes shows what assistants changed (plugins, settings, automations); revert_change undoes one. Use it when the user wants something back the way it was.
 
 ${JNBOT_MCP_CONTEXT}`;
 
@@ -131,6 +143,12 @@ export class McpManager {
   private readonly activeClientIds = new Set<string>();
   private readonly relayPairings = new Map<string, PairingFrame>();
   private readonly relayClient: McpRelayClient;
+  private readonly notes: McpNotes;
+  private readonly changes: McpChanges;
+  /** Delivers resource updates to clients listening with `subscriptions/listen`. */
+  private readonly bus = new InMemoryServerEventBus();
+  private readonly fingerprints = new Map<string, string>();
+  private watchTimer?: NodeJS.Timeout;
   private relayConnected = false;
   private server?: http.Server;
   private endpoint?: string;
@@ -147,6 +165,8 @@ export class McpManager {
     this.botBridge = new McpBotBridge(scriptHandler);
     this.pluginInstaller = new McpPluginInstaller(macros, this.storage.directory);
     this.plugins = new McpPluginService(scriptHandler);
+    this.notes = new McpNotes(this.storage.directory);
+    this.changes = new McpChanges(this.storage.directory, macros, this.plugins);
     this.docs = `${PLUGIN_AUTHORING_GUIDE}\n\n${PLUGIN_API_TYPES}`;
     this.relayClient = new McpRelayClient(
       this.storage,
@@ -198,11 +218,6 @@ export class McpManager {
       sessionStartedAt: this.sessionStartedAt,
       connectedClients: this.activeClientIds.size,
       relayConnected: this.relayConnected,
-      claudeDesktop: {
-        available: claudeDesktopAvailable(),
-        clientId: this.claudeDesktopClient()?.id,
-        canRestart: canRestartClaudeDesktop,
-      },
     };
   }
 
@@ -258,12 +273,12 @@ export class McpManager {
     this.endpoint = `http://127.0.0.1:${address.port}/mcp`;
     this.sessionStartedAt = Date.now();
     this.storage.autoStart = mode;
-    this.syncClaudeDesktop();
     this.writeRuntimeDiscovery();
 
     if (mode === 'remote') {
       this.relayClient.start();
     }
+    this.watchTimer = setInterval(() => this.publishResourceUpdates(), 2_000);
 
     this.emitActivity();
     return { status: this.status(), endpoint: this.endpoint };
@@ -281,6 +296,8 @@ export class McpManager {
     this.mode = 'off';
     this.sessionStartedAt = undefined;
     this.removeRuntimeDiscovery();
+    clearInterval(this.watchTimer);
+    this.fingerprints.clear();
     this.relayClient.stop();
     this.relayConnected = false;
     this.pending.clear();
@@ -348,44 +365,6 @@ export class McpManager {
     });
     this.emitActivity();
     return this.publicClient(this.clientById(clientId)!);
-  }
-
-  // ===========================================================================
-  // Claude Desktop (local stdio bridge, no sign-in needed)
-  // ===========================================================================
-
-  private claudeDesktopClient() {
-    const clientId = this.storage.claudeDesktopClient;
-    return clientId ? this.clientById(clientId) : undefined;
-  }
-
-  /** One click: a client with access to every profile, written straight into Claude Desktop's settings. */
-  async installClaudeDesktop() {
-    if (!this.server?.listening) await this.enable('remote');
-    const existing = this.claudeDesktopClient();
-    let token = existing && this.scriptHandler.deviceHandler.rotateToken(existing.id);
-    if (!token) {
-      const created = this.createClient({ name: 'Claude Desktop', provider: 'claude', profileKeys: ['*'] });
-      this.storage.claudeDesktopClient = created.client.id;
-      token = created.token;
-    }
-    setClaudeDesktopServer(this.stdioConfiguration(token));
-    this.emitActivity();
-  }
-
-  restartClaudeDesktop() {
-    return restartClaudeDesktop();
-  }
-
-  /** The app path can change after an update, so the entry is refreshed whenever AI access starts. */
-  private syncClaudeDesktop() {
-    const client = this.claudeDesktopClient();
-    if (!client || !claudeDesktopAvailable()) return;
-    try {
-      setClaudeDesktopServer(this.stdioConfiguration(client.token));
-    } catch (error) {
-      console.warn('[MCP] Could not update Claude Desktop settings:', error);
-    }
   }
 
   rotateClientToken(clientId: string) {
@@ -492,14 +471,6 @@ export class McpManager {
     await this.botBridge.stopClientSessions(clientId);
     this.scriptHandler.deviceHandler.removeDevice(clientId);
     this.activeClientIds.delete(clientId);
-    if (clientId === this.storage.claudeDesktopClient) {
-      this.storage.claudeDesktopClient = undefined;
-      try {
-        setClaudeDesktopServer();
-      } catch (error) {
-        console.warn('[MCP] Could not update Claude Desktop settings:', error);
-      }
-    }
     this.emitActivity();
   }
 
@@ -589,6 +560,7 @@ export class McpManager {
 
       const handler = createMcpHandler(() => this.createServer(client), {
         legacy: 'stateless',
+        bus: this.bus,
       });
       await toNodeHandler(handler)(request, response, body);
     } catch (error) {
@@ -638,6 +610,7 @@ export class McpManager {
 
     this.registerResources(server, client);
     this.registerPrompts(server, client);
+    server.server.registerCapabilities({ resources: { subscribe: true } });
     return server;
   }
 
@@ -651,6 +624,7 @@ export class McpManager {
         async (uri) => ({ contents: [{ uri: uri.href, text: this.getReference(section).content }] }),
       );
     }
+    if (client.permissions.mcp.observe === 'allow') this.registerLiveResources(server, client);
     if (client.permissions.mcp.plugins === 'deny') return;
     server.registerResource(
       'plugin-source',
@@ -670,6 +644,92 @@ export class McpManager {
     );
   }
 
+  /**
+   * Live profile and bot data. Clients that listen get `resources/updated`
+   * when it changes (see publishResourceUpdates).
+   */
+  private registerLiveResources(server: McpServer, client: McpClientContext) {
+    const json = (uri: URL, value: unknown) => ({
+      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(value) }],
+    });
+    const profileResource = (name: string, title: string, read: (profileKey: string) => unknown | Promise<unknown>) =>
+      server.registerResource(
+        `profile-${name}`,
+        new ResourceTemplate(`jnbot://profiles/{profileKey}/${name}`, {
+          list: async () => ({
+            resources: this.allowedProfiles(client).map((profileKey) => ({
+              uri: `jnbot://profiles/${encodeURIComponent(profileKey)}/${name}`,
+              name: `${title}: ${profileKey}`,
+              mimeType: 'application/json',
+            })),
+          }),
+        }),
+        { title, mimeType: 'application/json' },
+        async (uri, variables) => {
+          const profileKey = decodeURIComponent(String(variables.profileKey));
+          this.assertProfile(client, profileKey);
+          return json(uri, await read(profileKey));
+        },
+      );
+    profileResource('status', 'Bots and running plugins', (profileKey) => this.botBridge.context([profileKey])[0]);
+    profileResource('logs', 'Recent logs', (profileKey) =>
+      serializeMcpRunLogs(this.runtimeFor(client, profileKey).consoleHandler.getAllLogs(), 100));
+    profileResource('notes', 'Notes', (profileKey) => this.notes.list(profileKey));
+    server.registerResource(
+      'bot',
+      new ResourceTemplate('jnbot://bots/{profileKey}/{account}', {
+        list: async () => ({
+          resources: this.allowedProfiles(client).flatMap((profileKey) =>
+            this.botBridge.activeAccounts(profileKey).map((account) => ({
+              uri: this.botUri(profileKey, account),
+              name: `${account} (${profileKey})`,
+              mimeType: 'application/json',
+            }))),
+        }),
+      }),
+      { title: 'Bot state, chat and events', mimeType: 'application/json' },
+      async (uri, variables) => json(uri, await this.readState(client, {
+        profileKey: decodeURIComponent(String(variables.profileKey)),
+        account: decodeURIComponent(String(variables.account)),
+      }, ['chat', 'events'])),
+    );
+  }
+
+  private botUri(profileKey: string, account: string) {
+    return `jnbot://bots/${encodeURIComponent(profileKey)}/${encodeURIComponent(account)}`;
+  }
+
+  /** Tells listening clients which live resources changed. Cheap: main-process data only. */
+  private publishResourceUpdates() {
+    if (!this.bus.listenerCount) {
+      this.fingerprints.clear();
+      return;
+    }
+    const seen = new Set<string>();
+    const update = (uri: string, fingerprint: string) => {
+      seen.add(uri);
+      const previous = this.fingerprints.get(uri);
+      this.fingerprints.set(uri, fingerprint);
+      if (previous !== undefined && previous !== fingerprint) this.bus.publish({ kind: 'resource_updated', uri });
+    };
+    for (const profile of this.botBridge.listProfiles()) {
+      const key = encodeURIComponent(profile.profileKey);
+      const bots = this.botBridge.listBots(profile.profileId);
+      const runs = this.botBridge.listActiveRuns(profile.profileId);
+      update(`jnbot://profiles/${key}/status`, JSON.stringify([
+        bots.map((bot) => [bot.username, bot.status]),
+        runs.map((run) => [run.instanceId, run.name]),
+      ]));
+      const lastLog = this.scriptHandler.getRuntime(profile.profileId).consoleHandler.getConsole().at(-1);
+      update(`jnbot://profiles/${key}/logs`, String(lastLog?.[4] ?? 0));
+      for (const bot of bots) update(this.botUri(profile.profileKey, bot.username), String(bot.status));
+    }
+    for (const uri of this.fingerprints.keys()) if (!seen.has(uri) && uri.startsWith('jnbot://bots/')) {
+      this.fingerprints.delete(uri);
+      this.bus.publish({ kind: 'resource_updated', uri });
+    }
+  }
+
   /** Ready-made workflows that show up as slash commands in MCP clients. */
   private registerPrompts(server: McpServer, client: McpClientContext) {
     const prompt = (name: string, title: string, description: string, text: (args: Record<string, string>) => string) =>
@@ -687,8 +747,8 @@ export class McpManager {
       `Build a JNbot chain: ${request}\n\nCall get_jnbot_context, get_plugin mode "actions" for the available actions and mode "automations" for alt tags. Use setup code only when the steps alone cannot do it. Then save it with save_automation.`);
     prompt('schedule', 'Schedule a plugin', 'Run a plugin or chain at a set time, or whenever its cooldown is ready.', ({ request }) =>
       `Set this up in JNbot: ${request}\n\nCall get_jnbot_context, list_plugins and get_plugin mode "automations". Use a schedule for fixed times, or turn on auto-run on an existing cooldown for "as soon as it's ready", then save it with save_automation.`);
-    prompt('debug-run', 'Debug a run', 'Find out why a plugin run failed and fix it.', ({ request }) =>
-      `Help me debug this JNbot plugin run: ${request}\n\nUse get_jnbot_context to find the run, get_run with logs: true for its logs, get_plugin mode "source" for the code, then explain the cause and propose a fix with save_plugin dryRun.`);
+    prompt('debug-run', 'Fix a stuck plugin', 'Find out why a plugin or bot is stuck or not working, and fix it.', ({ request }) =>
+      `Help me with this in JNbot: ${request}\n\nUse get_jnbot_context to find the run or bot, then diagnose_run. Explain the cause simply, fix it with the smallest change (help the bot, change a setting, restart, or edit the code only if the plugin is editable), and check again that it works.`);
   }
 
   tools(client: McpClientContext): McpToolDefinition[] {
@@ -891,10 +951,11 @@ export class McpManager {
   }
 
   async savePlugin(client: McpClientContext, args: Record<string, unknown>) {
-    const optionSchema = args.optionSchema === undefined
+    const resolved = this.resolvePluginUpdate(args);
+    const optionSchema = resolved.optionSchema === undefined
       ? undefined
-      : validatePluginOptionSchema(args.optionSchema);
-    const normalizedArgs = optionSchema === undefined ? args : { ...args, optionSchema };
+      : validatePluginOptionSchema(resolved.optionSchema);
+    const normalizedArgs = optionSchema === undefined ? resolved : { ...resolved, optionSchema };
     const mode = String(normalizedArgs.mode);
     const target = typeof normalizedArgs.profileKey === 'string' ? { profileKey: normalizedArgs.profileKey, account: 'plugin' } : undefined;
 
@@ -924,7 +985,19 @@ export class McpManager {
       }
     }
 
-    return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, async () => {
+    const pluginId = normalizedArgs.pluginId ? String(normalizedArgs.pluginId) : undefined;
+    const pluginName = pluginId ? this.pluginName(pluginId) : String(normalizedArgs.name);
+    const summary = mode === 'options'
+      ? `Changed the settings of ${pluginName}${normalizedArgs.preset ? ` (preset ${normalizedArgs.preset})` : ''}`
+      : mode === 'schema'
+        ? `Changed which settings ${pluginName} has`
+        : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
+    return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, () => this.changes.track({
+      clientName: client.name,
+      summary,
+      profileKey: target?.profileKey,
+      plugin: mode === 'options' ? undefined : { pluginId },
+    }, async () => {
       if (mode === 'options') {
         const runtime = this.runtimeFor(client, String(normalizedArgs.profileKey));
         return this.plugins.updateOptions(
@@ -951,7 +1024,49 @@ export class McpManager {
         },
         false,
       );
-    });
+    }));
+  }
+
+  /**
+   * An update by pluginId keeps the plugin's name, type, language and option
+   * schema unless given, and `edits` (find → replace) apply to its current source.
+   */
+  private resolvePluginUpdate(args: Record<string, unknown>) {
+    if (args.mode !== 'source' || !args.pluginId) return args;
+    const pluginId = String(args.pluginId);
+    const info = this.macros.readPluginInfo(pluginId);
+    if (!info) throw new McpInputError('Plugin not found.', { field: 'pluginId', correction: 'Use a pluginId from list_plugins. Profile scripts and built-in plugins cannot be edited.' });
+    if (info.language !== 'js' && info.language !== 'ts')
+      throw new McpInputError('This plugin is not written in code, so it cannot be edited here.', { field: 'pluginId' });
+    let source = args.source as string | undefined;
+    if (args.edits) {
+      source = this.currentSource(pluginId) ?? '';
+      const edits = args.edits as { find: string; replace: string }[];
+      const issues = edits.flatMap(({ find }, index) => {
+        const count = source!.split(find).length - 1;
+        return count === 1 ? [] : [{ path: `edits.${index}.find`, problem: count ? `matches ${count} places; add more surrounding code` : 'not found in the current source' }];
+      });
+      if (issues.length)
+        throw new McpInputError('Some edits do not match the current source exactly once.', {
+          field: 'edits',
+          issues,
+          correction: 'Read the current source with get_plugin mode "source", fix those find texts and retry.',
+        });
+      for (const { find, replace } of edits) source = source!.replace(find, () => replace);
+    }
+    return {
+      ...args,
+      source,
+      name: args.name ?? info.name,
+      description: args.description ?? info.description,
+      scriptType: args.scriptType ?? info.scriptType ?? 'script',
+      language: args.language ?? info.language,
+      optionSchema: args.optionSchema ?? info.config ?? [],
+    };
+  }
+
+  private pluginName(pluginId: string) {
+    return this.macros.readPluginInfo(pluginId)?.name ?? pluginId;
   }
 
   runPlugin(client: McpClientContext, args: Record<string, unknown>) {
@@ -968,7 +1083,9 @@ export class McpManager {
 
     return this.submit(client, 'run_plugin', 'plugins', targets && this.operationTarget(targets), args, async () => {
       if (args.mode === 'run') {
-        return { started: await this.scriptHandler.runByPluginId(runtime.profileId, pluginId, overrides) };
+        const started = await this.scriptHandler.runByPluginId(runtime.profileId, pluginId, overrides);
+        const runId = runtime.activeScripts.getScriptsByScriptId(pluginId).at(-1)?.instanceId;
+        return { started, ...(runId ? { runId } : {}) };
       }
       if (!targets) {
         throw new Error('An account is required for an action plugin.');
@@ -988,12 +1105,60 @@ export class McpManager {
     const remove = Boolean(args.deleteId);
     const input = remove ? { id: args.deleteId } : (args[kind] as Record<string, unknown>);
     const target = { profileKey: runtime.profileKey, account: `${kind}s` };
-    return this.submit(client, 'save_automation', 'plugins', target, args, async () => {
-      if (kind === 'trigger') return this.plugins.saveTrigger(runtime.profileKey, input, remove);
-      if (kind === 'cooldown') return this.plugins.saveCooldown(runtime.profileKey, input, remove);
-      if (kind === 'schedule') return this.plugins.saveSchedule(runtime.profileId, input, remove);
-      return this.plugins.saveChain(runtime.profileId, input, remove);
-    });
+    const label = (input?.name as string | undefined) ?? (input?.id as string | undefined);
+    const summary = `${remove ? 'Deleted' : input?.id ? 'Updated' : 'Created'} ${kind}${label ? ` ${label}` : ''}`;
+    return this.submit(client, 'save_automation', 'plugins', target, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey: runtime.profileKey }, async () => {
+        if (kind === 'trigger') return this.plugins.saveTrigger(runtime.profileKey, input, remove);
+        if (kind === 'cooldown') return this.plugins.saveCooldown(runtime.profileKey, input, remove);
+        if (kind === 'schedule') return this.plugins.saveSchedule(runtime.profileId, input, remove);
+        return this.plugins.saveChain(runtime.profileId, input, remove);
+      }));
+  }
+
+  getNotes(client: McpClientContext, args: Record<string, unknown>) {
+    this.assertProfile(client, String(args.profileKey));
+    return { notes: this.notes.list(String(args.profileKey), args.query as string | undefined) };
+  }
+
+  saveNote(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    const result = this.notes.save(profileKey, String(args.key).trim(), String(args.text ?? ''));
+    this.bus.publish({ kind: 'resource_updated', uri: `jnbot://profiles/${encodeURIComponent(profileKey)}/notes` });
+    return result;
+  }
+
+  /** Notes for get_jnbot_context, shortened so the context stays small. */
+  contextNotes(profileKey: string) {
+    const notes = this.notes.list(profileKey);
+    return notes.length
+      ? {
+          notes: notes.map(({ key, text }) => ({ key, text: text.length > 300 ? `${text.slice(0, 300)}…` : text })),
+          ...(notes.some(({ text }) => text.length > 300) ? { notesTruncated: 'Call get_notes for the full text.' } : {}),
+        }
+      : {};
+  }
+
+  listChanges(client: McpClientContext, args: Record<string, unknown>) {
+    return { changes: this.changes.list(this.allowedProfiles(client), Number(args.limit) || 20) };
+  }
+
+  revertChange(client: McpClientContext, args: Record<string, unknown>) {
+    const changeId = String(args.changeId);
+    const profileKey = this.changes.profileOf(changeId);
+    const target = profileKey ? { profileKey, account: 'changes' } : undefined;
+    return this.submit(client, 'revert_change', 'plugins', target, args, async () =>
+      this.changes.revert(changeId, Boolean(args.force)));
+  }
+
+  diagnose(client: McpClientContext, args: Record<string, unknown>) {
+    const runtime = this.runtimeFor(client, String(args.profileKey));
+    return diagnoseRun(this.scriptHandler, this.botBridge, this.plugins, runtime, {
+      runId: args.runId as number | undefined,
+      pluginId: args.pluginId as string | undefined,
+      account: args.account as string | undefined,
+    }).then((result) => this.publicValue(result));
   }
 
   private pluginPreview(args: Record<string, unknown>) {
@@ -1026,9 +1191,12 @@ export class McpManager {
   getRun(client: McpClientContext, args: Record<string, unknown>) {
     const runtime = this.runtimeFor(client, String(args.profileKey));
     const run = runtime.activeScripts.toObject()[Number(args.runId)] ?? null;
-    return args.logs
-      ? { run, logs: serializeMcpRunLogs(runtime.consoleHandler.getAllLogs(), Number(args.limit) || 200) }
-      : run;
+    if (!args.logs) return run;
+    const logs = runtime.consoleHandler.getAllLogs();
+    return {
+      run,
+      logs: serializeMcpRunLogs(run ? logs.filter(([, , , scriptId]) => scriptId === run.scriptId) : logs, Number(args.limit) || 200),
+    };
   }
 
   stopRun(client: McpClientContext, args: Record<string, unknown>) {

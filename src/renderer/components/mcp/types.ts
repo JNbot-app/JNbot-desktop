@@ -21,8 +21,8 @@ export const defaultPermissions = {
   enabled: true,
   observe: 'allow' as const,
   control: 'allow' as const,
-  code: 'ask' as const,
-  plugins: 'ask' as const,
+  code: 'allow' as const,
+  plugins: 'allow' as const,
 };
 
 export const formatTime = (timestamp?: number): string => {

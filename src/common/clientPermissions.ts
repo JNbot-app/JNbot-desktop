@@ -65,8 +65,8 @@ export const defaultMcpPermissions = (): McpPermissions => ({
   enabled: false,
   observe: 'allow',
   control: 'allow',
-  code: 'ask',
-  plugins: 'ask',
+  code: 'allow',
+  plugins: 'allow',
 });
 
 export interface ClientPermissions {

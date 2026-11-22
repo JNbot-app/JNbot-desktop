@@ -38,6 +38,7 @@ import * as Sentry from '@sentry/electron/main';
 import fs from 'fs';
 import { stopMcBridgeServer } from './src/functions/minecraft/bridge';
 import { registerShareDeepLinks } from './shareDeepLinks';
+import { registerTextureScheme } from './src/functions/builder/BlockTextures';
 
 console.info('Starting main process');
 if (process.env.NODE_ENV !== 'development') {
@@ -62,6 +63,7 @@ let updateInterval: NodeJS.Timeout | null = null;
 let backgroundMode: DesktopBackgroundMode | undefined;
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
+registerTextureScheme();
 
 const openSecondInstanceLink = registerShareDeepLinks(
   () => mainWindow,

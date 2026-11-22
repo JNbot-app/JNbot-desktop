@@ -73,59 +73,51 @@ const Builder = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const update = result.spec && !imported
-    ? (change: Partial<BuildSpec>) => edit(pretty({ ...result.spec!, ...change }))
-    : undefined;
-
   return (
-    <Flex vertical gap="small" style={{ height: 'calc(100vh - 8rem)' }}>
-      <BuilderToolbar
-        blueprint={blueprint}
-        onExample={(id) => edit(pretty(EXAMPLE_SPECS[id]))}
-        onReroll={update && (() => update({ seed: Math.floor(Math.random() * 1e6) }))}
-        onImport={(bp) => {
-          setImported(bp);
-          setLayer(undefined);
-        }}
-      />
-      <Card styles={{ body: { padding: 0, height: '100%' } }} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        <PanelGroup direction="horizontal" autoSaveId="builder-split">
-          <Panel defaultSize={32} minSize={20}>
-            <Flex vertical style={{ height: '100%' }}>
-              <BuildAssistant spec={result.blueprint && !imported ? result.spec : undefined} onSpec={(spec) => edit(pretty(spec))} />
-              <div style={{ flex: 1, minHeight: 0 }}>
-                <SpecEditor value={text} onChange={edit} />
-              </div>
-              {(result.error || !!result.warnings?.length) && (
-                <Typography.Text
-                  type={result.error ? 'danger' : 'warning'}
-                  style={{ padding: token.paddingXS, whiteSpace: 'pre-wrap' }}
-                >
-                  {result.error ?? result.warnings!.join('\n')}
-                </Typography.Text>
-              )}
-            </Flex>
-          </Panel>
-          <PanelResizeHandle style={{ width: 1, background: token.colorBorderSecondary }} />
-          <Panel minSize={30}>
-            <Flex style={{ height: '100%' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <BlueprintPreview blueprint={blueprint} maxY={maxY} />
-              </div>
-              <Slider
-                vertical
-                min={1}
-                max={height}
-                value={maxY + 1}
-                onChange={(v) => setLayer(v >= height ? undefined : v)}
-                tooltip={{ formatter: (v) => `Layer ${v}` }}
-                style={{ margin: `${token.marginLG}px ${token.marginSM}px` }}
+    <Card styles={{ body: { padding: 0, height: '100%' } }} style={{ height: 'calc(100vh - 8rem)', overflow: 'hidden' }}>
+      <PanelGroup direction="horizontal" autoSaveId="builder-split">
+        <Panel defaultSize={32} minSize={20}>
+          <Flex vertical style={{ height: '100%' }}>
+            <BuildAssistant spec={result.blueprint && !imported ? result.spec : undefined} onSpec={(spec) => edit(pretty(spec))} />
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <SpecEditor value={text} onChange={edit} />
+            </div>
+            {(result.error || !!result.warnings?.length) && (
+              <Typography.Text
+                type={result.error ? 'danger' : 'warning'}
+                style={{ padding: token.paddingXS, whiteSpace: 'pre-wrap' }}
+              >
+                {result.error ?? result.warnings!.join('\n')}
+              </Typography.Text>
+            )}
+          </Flex>
+        </Panel>
+        <PanelResizeHandle style={{ width: 1, background: token.colorBorderSecondary }} />
+        <Panel minSize={30}>
+          <Flex style={{ height: '100%' }}>
+            <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+              <BlueprintPreview blueprint={blueprint} maxY={maxY} />
+              <BuilderToolbar
+                blueprint={blueprint}
+                onImport={(bp) => {
+                  setImported(bp);
+                  setLayer(undefined);
+                }}
               />
-            </Flex>
-          </Panel>
-        </PanelGroup>
-      </Card>
-    </Flex>
+            </div>
+            <Slider
+              vertical
+              min={1}
+              max={height}
+              value={maxY + 1}
+              onChange={(v) => setLayer(v >= height ? undefined : v)}
+              tooltip={{ formatter: (v) => `Layer ${v}` }}
+              style={{ margin: `${token.marginLG}px ${token.marginSM}px` }}
+            />
+          </Flex>
+        </Panel>
+      </PanelGroup>
+    </Card>
   );
 };
 
