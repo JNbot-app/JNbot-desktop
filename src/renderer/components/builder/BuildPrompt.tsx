@@ -3,7 +3,6 @@ import { Flex, Segmented, Typography, theme } from 'antd';
 import type { LlmBuildResult } from 'common/builder/llm';
 import type { BuildSpec } from 'common/builder/spec';
 import type { LlmUsage } from 'common/llm';
-import useLlm from '../../hooks/useLlm';
 import LlmPrompt from '../llm/LlmPrompt';
 
 const EXAMPLES = ['A pixel art dragon', 'A dragon statue on a rock', 'A floating island with a cottage', 'A medieval bakery with a round tower'];
@@ -29,14 +28,12 @@ type Props = {
 
 /** Describe a build (or a change to the current one) and let the AI write the spec. */
 const BuildPrompt = ({ spec, onSpec }: Props) => {
-  const { configured } = useLlm();
   const { token } = theme.useToken();
   // Starts fresh; after the AI designs something, follow-ups change it.
   const [mode, setMode] = useState<'new' | 'edit'>('new');
-  if (!configured) return null;
   const editing = mode === 'edit' && !!spec;
   return (
-    <Flex vertical gap={token.marginXS} style={{ padding: token.paddingXS }}>
+    <Flex vertical gap={token.marginXS}>
       {spec && (
         <Segmented
           size="small"

@@ -23,10 +23,9 @@ import {
   ShopOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import { LuBot, LuCastle, LuGamepad2 } from 'react-icons/lu';
+import { LuBot, LuCastle, LuGamepad2, LuSparkles } from 'react-icons/lu';
 import { MdOutlineExtension } from 'react-icons/md';
 import { RiRobot2Line } from 'react-icons/ri';
-import { VscMcp } from 'react-icons/vsc';
 import { TbBrandMinecraft } from 'react-icons/tb';
 
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -107,7 +106,7 @@ const navigationSections: Partial<Record<NavigationKey, NavigationSection>> = {
   builder: 'minecraft',
   jnbotserver: 'developer-tools',
   jnbotproxy: 'developer-tools',
-  mcp: 'developer-tools',
+  mcp: 'profiles-and-bots',
 };
 
 const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
@@ -301,11 +300,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             icon: <LuCastle style={{ fontSize: fontSizeLG }} />,
             label: 'Builder',
           },
-          {
-            key: 'discord',
-            icon: <DiscordOutlined style={{ fontSize: fontSizeLG }} />,
-            label: 'Discord',
-          },
+          
         ],
       },
 
@@ -314,10 +309,10 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
         icon: <CloudServerOutlined style={{ fontSize: fontSizeLG }} />,
         label: 'Advanced',
         children: [
-          {
+           {
             key: 'mcp',
-            icon: <VscMcp style={{ fontSize: fontSizeLG }} />,
-            label: 'MCP',
+            icon: <LuSparkles style={{ fontSize: fontSizeLG }} />,
+            label: 'AI Assistant',
             disabled: isWeb && !canManageAccess,
           },
           {
@@ -325,6 +320,11 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             icon: <CloudOutlined style={{ fontSize: fontSizeLG }} />,
             label: 'Remote',
             disabled: isWeb && !canManageAccess,
+          },
+          {
+            key: 'discord',
+            icon: <DiscordOutlined style={{ fontSize: fontSizeLG }} />,
+            label: 'Discord',
           },
           {
             key: 'jnbotproxy',

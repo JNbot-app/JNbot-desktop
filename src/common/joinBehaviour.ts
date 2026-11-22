@@ -18,7 +18,7 @@ export const JOIN_KIND_LABELS: Record<JoinBehaviourKind, string> = {
 };
 
 export const JOIN_KIND_DESCRIPTIONS: Record<JoinBehaviourKind, string> = {
-  auto: 'Send the command and, if that fails, open the selector and look for the gamemode by name.',
+  auto: 'Open the server selector in the hotbar and click the gamemode by name, or send the command when that fails.',
   direct: 'No extra steps, connecting to the server already lands the bot in this gamemode.',
   command: 'Run a chat command. Use <gamemode> as a placeholder for the gamemode name.',
   selector: 'Right-click the selector item in the bot’s hotbar, then click the gamemode in the menu.',

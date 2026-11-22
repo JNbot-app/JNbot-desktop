@@ -29,6 +29,12 @@ import type ScriptHandler from '../ScriptHandler';
 import type Macros from '../Macros';
 import type { BuildSpec } from '../../../../common/builder/spec';
 import McpStorage from './McpStorage';
+import {
+  canRestartClaudeDesktop,
+  claudeDesktopAvailable,
+  restartClaudeDesktop,
+  setClaudeDesktopServer,
+} from './ClaudeDesktop';
 import McpBotBridge from './McpBotBridge';
 import McpPluginInstaller from './McpPluginInstaller';
 import McpPluginService from './McpPluginService';
@@ -126,6 +132,11 @@ export class McpManager {
       },
       (clientId) => this.clientById(clientId),
     );
+    // AI access stays on across restarts, so connected assistants keep working.
+    const { autoStart } = this.storage;
+    if (autoStart) {
+      this.enable(autoStart).catch((error) => console.error('[MCP] Auto start failed:', error));
+    }
   }
 
   // ===========================================================================
@@ -161,6 +172,11 @@ export class McpManager {
       sessionStartedAt: this.sessionStartedAt,
       connectedClients: this.activeClientIds.size,
       relayConnected: this.relayConnected,
+      claudeDesktop: {
+        available: claudeDesktopAvailable(),
+        clientId: this.claudeDesktopClient()?.id,
+        canRestart: canRestartClaudeDesktop,
+      },
     };
   }
 
@@ -215,6 +231,8 @@ export class McpManager {
 
     this.endpoint = `http://127.0.0.1:${address.port}/mcp`;
     this.sessionStartedAt = Date.now();
+    this.storage.autoStart = mode;
+    this.syncClaudeDesktop();
     this.writeRuntimeDiscovery();
 
     if (mode === 'remote') {
@@ -226,6 +244,11 @@ export class McpManager {
   }
 
   async disable(): Promise<McpStatus> {
+    this.storage.autoStart = undefined;
+    return this.stop();
+  }
+
+  private async stop(): Promise<McpStatus> {
     const server = this.server;
     this.server = undefined;
     this.endpoint = undefined;
@@ -253,7 +276,8 @@ export class McpManager {
   }
 
   close(): void {
-    void this.disable();
+    // Quitting keeps the auto start choice.
+    void this.stop();
   }
 
   // ===========================================================================
@@ -298,6 +322,44 @@ export class McpManager {
     });
     this.emitActivity();
     return this.publicClient(this.clientById(clientId)!);
+  }
+
+  // ===========================================================================
+  // Claude Desktop (local stdio bridge, no sign-in needed)
+  // ===========================================================================
+
+  private claudeDesktopClient() {
+    const clientId = this.storage.claudeDesktopClient;
+    return clientId ? this.clientById(clientId) : undefined;
+  }
+
+  /** One click: a client with access to every profile, written straight into Claude Desktop's settings. */
+  async installClaudeDesktop() {
+    if (!this.server?.listening) await this.enable('remote');
+    const existing = this.claudeDesktopClient();
+    let token = existing && this.scriptHandler.deviceHandler.rotateToken(existing.id);
+    if (!token) {
+      const created = this.createClient({ name: 'Claude Desktop', provider: 'claude', profileKeys: ['*'] });
+      this.storage.claudeDesktopClient = created.client.id;
+      token = created.token;
+    }
+    setClaudeDesktopServer(this.stdioConfiguration(token));
+    this.emitActivity();
+  }
+
+  restartClaudeDesktop() {
+    return restartClaudeDesktop();
+  }
+
+  /** The app path can change after an update, so the entry is refreshed whenever AI access starts. */
+  private syncClaudeDesktop() {
+    const client = this.claudeDesktopClient();
+    if (!client || !claudeDesktopAvailable()) return;
+    try {
+      setClaudeDesktopServer(this.stdioConfiguration(client.token));
+    } catch (error) {
+      console.warn('[MCP] Could not update Claude Desktop settings:', error);
+    }
   }
 
   rotateClientToken(clientId: string) {
@@ -404,6 +466,14 @@ export class McpManager {
     await this.botBridge.stopClientSessions(clientId);
     this.scriptHandler.deviceHandler.removeDevice(clientId);
     this.activeClientIds.delete(clientId);
+    if (clientId === this.storage.claudeDesktopClient) {
+      this.storage.claudeDesktopClient = undefined;
+      try {
+        setClaudeDesktopServer();
+      } catch (error) {
+        console.warn('[MCP] Could not update Claude Desktop settings:', error);
+      }
+    }
     this.emitActivity();
   }
 
@@ -1274,6 +1344,8 @@ export class McpManager {
       command: process.execPath,
       args: [path.join(app.getAppPath(), 'dist', 'main', 'mcp-stdio.js')],
       env: {
+        // Runs the bridge with JNbot's bundled Node instead of opening another JNbot window.
+        ELECTRON_RUN_AS_NODE: '1',
         JNBOT_MCP_RUNTIME: this.runtimePath(),
         JNBOT_MCP_TOKEN: token,
       },

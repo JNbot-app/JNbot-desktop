@@ -12,6 +12,10 @@ type Configuration = {
   version: 4;
   installationId: string;
   relayIdentity?: RelayIdentity;
+  /** Mode AI access was last turned on in; it resumes on the next launch. */
+  autoStart?: 'local' | 'remote';
+  /** The client JNbot added to Claude Desktop's settings. */
+  claudeDesktopClient?: string;
 };
 
 function isRelayIdentity(value: unknown): value is RelayIdentity {
@@ -46,6 +50,28 @@ export class McpStorage {
     return this.configuration.installationId;
   }
 
+  get autoStart(): Configuration['autoStart'] {
+    return this.configuration.autoStart;
+  }
+
+  set autoStart(mode: Configuration['autoStart']) {
+    this.patch({ autoStart: mode });
+  }
+
+  get claudeDesktopClient(): string | undefined {
+    return this.configuration.claudeDesktopClient;
+  }
+
+  set claudeDesktopClient(clientId: string | undefined) {
+    this.patch({ claudeDesktopClient: clientId });
+  }
+
+  private patch(change: Partial<Configuration>): void {
+    if (Object.entries(change).every(([key, value]) => this.configuration[key as keyof Configuration] === value)) return;
+    this.configuration = { ...this.configuration, ...change };
+    this.writeConfiguration();
+  }
+
   getOrCreateRelayIdentity(): RelayIdentity {
     if (this.configuration.relayIdentity) {
       return this.configuration.relayIdentity;
@@ -59,8 +85,7 @@ export class McpStorage {
         .export({ type: 'pkcs8', format: 'pem' })
         .toString(),
     };
-    this.configuration = { ...this.configuration, relayIdentity: identity };
-    this.writeConfiguration();
+    this.patch({ relayIdentity: identity });
     return identity;
   }
 
@@ -81,6 +106,12 @@ export class McpStorage {
           installationId: value.installationId,
           ...(value.relayIdentity
             ? { relayIdentity: value.relayIdentity }
+            : {}),
+          ...(value.autoStart === 'local' || value.autoStart === 'remote'
+            ? { autoStart: value.autoStart }
+            : {}),
+          ...(typeof value.claudeDesktopClient === 'string'
+            ? { claudeDesktopClient: value.claudeDesktopClient }
             : {}),
         };
       }
