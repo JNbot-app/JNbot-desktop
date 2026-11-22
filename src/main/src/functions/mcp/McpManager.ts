@@ -71,11 +71,37 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 120;
 const READ_TIMEOUT_MS = 5_000;
-export const MCP_INSTRUCTIONS = `Use stable { profileKey, account } bot targets returned by get_jnbot_context. When a user names an alt that is not an active bot, call get_jnbot_context with its profileKey and accountQuery before asking the user for the account name; stored alts belong to profiles. Use the returned account match with join_bot. Writes return an operationId immediately; call get_operation until it is terminal and never resubmit a pending write. Internal numeric IDs do not exist in this API. To react to the game (a server reply, a kick, a window opening) call wait_for_event instead of polling get_bot_state; get_bot_state with include ["events"] explains recent kicks, deaths and disconnects. leave_bot, send_bot_chat and run_plugin action mode accept accounts (["*"] = every active bot) to act on several bots at once.
+export const MCP_INSTRUCTIONS = `JNbot runs Minecraft bots ("alts") for the user. These tools let you see and control them, write plugins, and set up automations.
 
-Triggers and chains: get_plugin mode "automations" lists a profile's triggers and chains; save_automation creates, updates or deletes them; run a chain with run_plugin pluginId "chain:<id>". Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
+Talking with the user (most important):
+- The user is usually not technical. Write as you would to a friend who plays Minecraft but does not code: short sentences, everyday words, no code, JSON, ids or tool names in your messages unless they ask for them.
+- Use the words the app shows: profile/server name (the "name" from get_jnbot_context, not the profileKey), alt names, plugin and action names, chain names. Translate tool terms: an operation is "the change"; a run is "the plugin that's running"; options or settings are "settings"; a pluginId is just the plugin's name; awaiting_approval means "waiting for you to approve it in JNbot under AI Assistants → Approvals".
+- Find out what you can before asking: look up profiles, alts, plugins, actions, settings and automations yourself. Only ask about what you really cannot decide.
+- When you must ask, ask one thing at a time, in one plain sentence, and give 2–4 concrete choices with the one you suggest first, e.g. "Should it run on all 12 alts, or only the ones tagged Farmers?". Never ask the user for ids, option ids, regexes, cron syntax or code.
+- Suggest sensible defaults instead of asking about every detail, and say what you picked so they can change it.
+- Before anything that deletes something, stops a running plugin, disconnects bots, or affects many alts at once, say in one sentence what will happen and wait for a yes.
+- When you are done, say in one or two sentences what changed and where to find it in the app (Plugins, Dashboard for chains/cooldowns/schedules, Triggers). If something failed, explain it simply and say what you will try next or what they can do.
+- Times you show and accept are the user's local time (see "now" in get_plugin mode "automations"). Say "tomorrow at 9:00" or "in 2 hours", not timestamps.
 
-Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). Poll get_operation and report the installed pluginId or approval/validation result.
+What things are, in app words:
+- Profile: one Minecraft server setup with its own alts, settings and automations.
+- Plugin: a program that does a job (for example farming); action: a small plugin that does one thing on one connected bot, used as a step in chains and triggers.
+- Chain: a list of actions that runs, step by step, on each selected alt in turn. Setup code (optional JavaScript) can tune the chain for each alt before the steps run.
+- Trigger: "when something happens to a bot (a chat message, a kick, low health…), do something".
+- Cooldown: a timer a plugin sets (for example a kit that can be claimed once a day). It shows when the plugin is worth running again, and can run it automatically when it is ready ("auto-run").
+- Schedule: runs a plugin or chain at a set time, once or repeating.
+- Preset: a saved set of settings for a plugin, picked per run.
+
+How to use the tools:
+- Use stable { profileKey, account } bot targets from get_jnbot_context. When a user names an alt that is not an active bot, call get_jnbot_context with its profileKey and accountQuery before asking the user for the account name; stored alts belong to profiles. Use the returned account with join_bot.
+- Writes return an operationId immediately; call get_operation until it is terminal and never resubmit a pending write. Internal numeric IDs do not exist in this API.
+- To react to the game (a server reply, a kick, a window opening) call wait_for_event instead of polling get_bot_state; get_bot_state with include ["events"] explains recent kicks, deaths and disconnects. leave_bot, send_bot_chat and run_plugin action mode accept accounts (["*"] = every active bot).
+- Automations: get_plugin mode "automations" lists a profile's triggers, chains (with setup code and their own options), cooldowns (when each is ready), schedules and alt tags. save_automation creates, updates or deletes each kind. Run a chain with run_plugin pluginId "chain:<id>". A chain's own option values are read and written with get_plugin / save_plugin mode "options" and pluginId "chain:<id>".
+- Prefer a chain's setup code over writing a new plugin when the user only wants to tweak how existing steps behave (change a step's settings, skip a step, run a step when the inventory is full). Read the ChainAPI in get_jnbot_reference section "pluginApi" first.
+- "Run it every day at 8" is a schedule; "run it again as soon as it's ready" is turning on auto-run on its cooldown.
+- Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
+
+Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval).
 
 ${JNBOT_MCP_CONTEXT}`;
 
@@ -658,7 +684,9 @@ export class McpManager {
     prompt('create-trigger', 'Create a trigger', 'Create a trigger that reacts to a bot event.', ({ request }) =>
       `Create a JNbot trigger: ${request}\n\nCall get_jnbot_context and get_plugin mode "automations" first, then save it with save_automation.`);
     prompt('build-chain', 'Build a chain', 'Build a chain of actions that runs on every selected alt.', ({ request }) =>
-      `Build a JNbot chain: ${request}\n\nCall get_jnbot_context and get_plugin mode "actions" for the available actions, then save it with save_automation.`);
+      `Build a JNbot chain: ${request}\n\nCall get_jnbot_context, get_plugin mode "actions" for the available actions and mode "automations" for alt tags. Use setup code only when the steps alone cannot do it. Then save it with save_automation.`);
+    prompt('schedule', 'Schedule a plugin', 'Run a plugin or chain at a set time, or whenever its cooldown is ready.', ({ request }) =>
+      `Set this up in JNbot: ${request}\n\nCall get_jnbot_context, list_plugins and get_plugin mode "automations". Use a schedule for fixed times, or turn on auto-run on an existing cooldown for "as soon as it's ready", then save it with save_automation.`);
     prompt('debug-run', 'Debug a run', 'Find out why a plugin run failed and fix it.', ({ request }) =>
       `Help me debug this JNbot plugin run: ${request}\n\nUse get_jnbot_context to find the run, get_run with logs: true for its logs, get_plugin mode "source" for the code, then explain the cause and propose a fix with save_plugin dryRun.`);
   }
@@ -849,7 +877,7 @@ export class McpManager {
       return this.scriptHandler.getUiActions(runtime.profileId);
     }
     if (mode === 'automations') {
-      return this.plugins.getAutomations(this.runtimeFor(client, String(args.profileKey)).profileKey);
+      return this.plugins.getAutomations(this.runtimeFor(client, String(args.profileKey)).profileId);
     }
     if (mode === 'options') {
       const runtime = this.runtimeFor(client, String(args.profileKey));
@@ -956,15 +984,16 @@ export class McpManager {
 
   saveAutomation(client: McpClientContext, args: Record<string, unknown>) {
     const runtime = this.runtimeFor(client, String(args.profileKey));
-    const kind = args.kind as 'trigger' | 'chain';
+    const kind = args.kind as 'trigger' | 'chain' | 'cooldown' | 'schedule';
     const remove = Boolean(args.deleteId);
     const input = remove ? { id: args.deleteId } : (args[kind] as Record<string, unknown>);
     const target = { profileKey: runtime.profileKey, account: `${kind}s` };
-    return this.submit(client, 'save_automation', 'plugins', target, args, async () =>
-      kind === 'trigger'
-        ? this.plugins.saveTrigger(runtime.profileKey, input, remove)
-        : this.plugins.saveChain(runtime.profileId, input, remove),
-    );
+    return this.submit(client, 'save_automation', 'plugins', target, args, async () => {
+      if (kind === 'trigger') return this.plugins.saveTrigger(runtime.profileKey, input, remove);
+      if (kind === 'cooldown') return this.plugins.saveCooldown(runtime.profileKey, input, remove);
+      if (kind === 'schedule') return this.plugins.saveSchedule(runtime.profileId, input, remove);
+      return this.plugins.saveChain(runtime.profileId, input, remove);
+    });
   }
 
   private pluginPreview(args: Record<string, unknown>) {

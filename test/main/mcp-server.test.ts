@@ -26,20 +26,19 @@ describe('MCP tool catalog', () => {
     expect(names).toEqual([
       'get_jnbot_context', 'get_bot_state', 'wait_for_event', 'inspect_world', 'get_operation',
       'join_bot', 'leave_bot', 'send_bot_chat', 'move_bot', 'interact_with_world', 'manage_inventory',
-      'get_run', 'get_jnbot_reference',
+      'get_run', 'get_jnbot_reference', 'get_builder_guide', 'build_structure',
     ]);
-    expect(names).toHaveLength(13);
     expect(names).not.toContain('wait_for_approval');
     expect(names).not.toContain('describe_jnbot_operations');
     expect(names).not.toContain('run_bot_script');
   });
 
-  test('keeps the fully enabled catalog at twenty tools or fewer', () => {
+  test('keeps the fully enabled catalog small', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
       permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow' } },
     };
-    expect(manager.tools(client)).toHaveLength(20);
+    expect(manager.tools(client)).toHaveLength(22);
   });
 
   test('advertises complete flat mode schemas for inspectors', () => {

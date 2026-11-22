@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { MacroInfo } from '../../types';
 import type ScriptHandler from '../ScriptHandler';
 import {
@@ -21,15 +22,45 @@ import {
   triggerProblem,
   type Trigger,
 } from '../../../../common/triggers';
-import { chainPluginId, type ChainStep } from '../../../../common/chains';
+import { chainIdFromPluginId, chainPluginId, chainReadyAt, type ChainStep } from '../../../../common/chains';
+import {
+  MINUTE,
+  formatInterval,
+  reminderDueAt,
+  scheduleError,
+  scheduleLabel,
+  type Reminder,
+  type ScriptCooldown,
+  type ScriptSchedule,
+} from '../../../../common/cooldowns';
 import { McpInputError } from '../../../../common/mcp';
+
+/** The user's local time as `YYYY-MM-DDTHH:mm`, the format the tools accept back. */
+const localTime = (ms: number) => {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** Parses a local time (`2026-11-23T09:00`) given by the AI. */
+const parseLocalTime = (value: unknown, field: string) => {
+  const ms = new Date(String(value)).getTime();
+  if (!Number.isFinite(ms))
+    throw new McpInputError(`${field} is not a valid date and time.`, {
+      field,
+      correction: 'Use the user\'s local time like 2026-11-23T09:00.',
+    });
+  return ms;
+};
+
+const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 export class McpPluginService {
   constructor(private readonly scriptHandler: ScriptHandler) {}
 
   getOptions(profileId: number, pluginId: string, preset?: string) {
-    const info = this.plugin(pluginId);
     const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
+    const info = this.plugin(pluginId, profileKey);
     const settings = this.scriptHandler.settings.getProfileSettings(profileKey);
     const stored = settings.scripts?.[pluginId];
     const presetId = preset ? findPresetId(stored, preset) : DEFAULT_PRESET;
@@ -66,7 +97,8 @@ export class McpPluginService {
     replace = false,
     preset?: string,
   ) {
-    const info = this.plugin(pluginId);
+    const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
+    const info = this.plugin(pluginId, profileKey);
     const optionIds = new Set(
       (info.config ?? []).flatMap((section) =>
         section.options.map((option) => option.id),
@@ -81,7 +113,6 @@ export class McpPluginService {
           `Sensitive plugin option cannot be changed by AI: ${key}`,
         );
     }
-    const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
     const settings = this.scriptHandler.settings.getProfileSettings(profileKey);
     const stored = structuredClone(settings.scripts?.[pluginId] ?? {});
     let presetId = preset ? findPresetId(stored, preset) : DEFAULT_PRESET;
@@ -107,22 +138,152 @@ export class McpPluginService {
   }
 
   // ---------------------------------------------------------------------------
-  // Triggers & chains (stored per profile in its settings)
+  // Triggers, chains, cooldowns & schedules (stored per profile in its settings)
   // ---------------------------------------------------------------------------
 
-  getAutomations(profileKey: string) {
+  async getAutomations(profileId: number) {
+    const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
     const settings = this.scriptHandler.settings.getProfileSettings(profileKey);
     const scripts = settings.scripts ?? {};
+    const reminders: Reminder[] = settings.reminders ?? [];
+    const now = Date.now();
+    const names = new Map<string, string>();
+    for (const id of new Set(reminders.map((r) => r.pluginId)))
+      names.set(id, (await this.scriptHandler.getPluginInfo(profileId, id))?.name ?? id);
+    const due = (ms: number) => ({ at: localTime(ms), in: ms <= now ? 'now' : formatInterval(ms - now) });
     return {
+      now: localTime(now),
       triggers: settings.triggers ?? [],
-      chains: Object.values(scripts.chains ?? {}).map((chain: any) => ({
-        id: chain.id,
-        pluginId: chainPluginId(chain.id),
-        steps: chain.chains,
-        options: { ...chain.options, ...scripts[chain.id] },
+      chains: Object.values(scripts.chains ?? {}).map((chain: any) => {
+        const readyAt = chainReadyAt(chain, reminders);
+        return {
+          id: chain.id,
+          pluginId: chainPluginId(chain.id),
+          steps: chain.chains,
+          options: { ...chain.options, ...scripts[chain.id] },
+          setup: chain.setup,
+          config: chain.config,
+          ...(readyAt ? { ready: due(readyAt) } : {}),
+        };
+      }),
+      cooldowns: reminders.filter((r): r is ScriptCooldown => r.kind !== 'schedule').map((c) => ({
+        id: c.id,
+        name: c.name,
+        pluginId: c.pluginId,
+        pluginName: names.get(c.pluginId),
+        lasts: formatInterval(c.cooldown),
+        durationMinutes: Math.round(c.cooldown / MINUTE),
+        ready: due(reminderDueAt(c)),
+        autoRun: Boolean(c.autoStart),
+        options: c.options,
+      })),
+      schedules: reminders.filter((r): r is ScriptSchedule => r.kind === 'schedule').map((s) => ({
+        id: s.id,
+        name: s.name,
+        pluginId: s.pluginId,
+        pluginName: names.get(s.pluginId),
+        nextRun: due(s.nextRunAt),
+        repeat: s.repeat ?? null,
+        repeatLabel: scheduleLabel(s.repeat),
+        enabled: Boolean(s.autoStart),
+        options: s.options,
+      })),
+      altTags: (settings.altTags ?? []).map((tag: { id: string; name: string; alts: string[] }) => ({
+        id: tag.id,
+        name: tag.name,
+        altCount: tag.alts.length,
       })),
       triggerEvents: TRIGGER_EVENTS,
       triggerActionTypes: TRIGGER_ACTION_TYPES,
+    };
+  }
+
+  /** Edit or remove a cooldown. Cooldowns are created by the plugins themselves. */
+  saveCooldown(profileKey: string, input: Record<string, unknown>, remove = false) {
+    const id = String(input.id ?? '');
+    const reminders: Reminder[] = this.scriptHandler.settings.getProfileSettings(profileKey).reminders ?? [];
+    const current = reminders.find((r): r is ScriptCooldown => r.id === id && r.kind !== 'schedule');
+    if (!current)
+      throw new McpInputError(`No cooldown with id "${id}".`, {
+        field: 'id',
+        correction: 'Use a cooldown id from get_plugin mode "automations".',
+      });
+    let next: ScriptCooldown | undefined;
+    if (!remove) {
+      const cooldown = input.durationMinutes !== undefined ? Number(input.durationMinutes) * MINUTE : current.cooldown;
+      const readyAt = input.restart
+        ? Date.now() + cooldown
+        : input.readyAt !== undefined
+          ? parseLocalTime(input.readyAt, 'readyAt')
+          : reminderDueAt(current);
+      const options = input.options as Record<string, unknown> | undefined;
+      next = {
+        ...current,
+        name: input.name !== undefined ? String(input.name) : current.name,
+        cooldown,
+        time: readyAt - cooldown,
+        autoStart: input.autoRun !== undefined ? Boolean(input.autoRun) : current.autoStart,
+        ...(options !== undefined
+          ? { options: Object.keys(options).length ? options : undefined, optionsEdited: true }
+          : {}),
+      };
+    }
+    this.writeSettings(profileKey, (draft) => {
+      draft.reminders = (draft.reminders ?? [])
+        .map((r: Reminder) => (r.id === id ? next : r))
+        .filter(Boolean);
+    });
+    return remove ? { deleted: id } : { id, name: next!.name, readyAt: localTime(reminderDueAt(next!)), autoRun: Boolean(next!.autoStart) };
+  }
+
+  /** Create, update or remove a schedule: run a plugin or chain at a time, optionally repeating. */
+  async saveSchedule(profileId: number, input: Record<string, unknown>, remove = false) {
+    const profileKey = this.scriptHandler.getRuntime(profileId).profileKey;
+    const reminders: Reminder[] = this.scriptHandler.settings.getProfileSettings(profileKey).reminders ?? [];
+    const id = String(input.id ?? '');
+    const current = id ? reminders.find((r): r is ScriptSchedule => r.id === id && r.kind === 'schedule') : undefined;
+    if (id && !current)
+      throw new McpInputError(`No schedule with id "${id}".`, {
+        field: 'id',
+        correction: 'Use a schedule id from get_plugin mode "automations", or omit id to create one.',
+      });
+    if (remove) {
+      this.writeSettings(profileKey, (draft) => {
+        draft.reminders = (draft.reminders ?? []).filter((r: Reminder) => r.id !== id);
+      });
+      return { deleted: id };
+    }
+    const repeat = input.repeat === undefined ? current?.repeat : (input.repeat as ScriptSchedule['repeat'] | null) ?? undefined;
+    const schedule: ScriptSchedule = {
+      id: current?.id ?? randomUUID(),
+      kind: 'schedule',
+      name: String(input.name ?? current?.name ?? ''),
+      pluginId: String(input.pluginId ?? current?.pluginId ?? ''),
+      nextRunAt: input.runAt !== undefined ? parseLocalTime(input.runAt, 'runAt') : current?.nextRunAt ?? 0,
+      repeat,
+      autoStart: input.enabled !== undefined ? Boolean(input.enabled) : current?.autoStart ?? true,
+      options: input.options !== undefined ? (input.options as Record<string, unknown>) : current?.options,
+    };
+    if (!(await this.scriptHandler.getPluginInfo(profileId, schedule.pluginId)))
+      throw new McpInputError(`Unknown plugin or chain: ${schedule.pluginId || '(none)'}`, {
+        field: 'pluginId',
+        correction: 'Use a pluginId from list_plugins, or chain:<id> from get_plugin mode "automations".',
+      });
+    const problem = scheduleError(schedule);
+    if (problem) throw new McpInputError(problem, { field: 'schedule' });
+    this.writeSettings(profileKey, (draft) => {
+      const list: Reminder[] = draft.reminders ?? [];
+      const index = list.findIndex((r) => r.id === schedule.id);
+      if (index < 0) list.push(schedule);
+      else list[index] = schedule;
+      draft.reminders = list;
+    });
+    return {
+      id: schedule.id,
+      name: schedule.name,
+      nextRun: localTime(schedule.nextRunAt),
+      repeat: scheduleLabel(schedule.repeat),
+      enabled: schedule.autoStart,
     };
   }
 
@@ -168,12 +329,31 @@ export class McpPluginService {
       return { ...step, id: String(step.id ?? index + 1), name: step.name || step.scriptId };
     });
     const options = { gamemode: '', ...(input.options as object), name: String(input.name ?? 'Chain') };
+    const existing = this.scriptHandler.settings.getProfileSettings(profileKey).scripts?.chains?.[id];
+    // Omitted setup/config keep what the chain has; null or '' removes them.
+    const setup = input.setup === undefined ? existing?.setup : (input.setup as string | null)?.trim() ? String(input.setup) : undefined;
+    if (setup) {
+      try {
+        new AsyncFunction('chain', 'bot', 'options', setup);
+      } catch (error) {
+        throw new McpInputError(`The setup code does not compile: ${(error as Error).message}`, {
+          field: 'setup',
+          correction: 'Fix the JavaScript and save the chain again.',
+        });
+      }
+    }
+    const config = input.config === undefined
+      ? existing?.config
+      : input.config === null ? undefined : validatePluginOptionSchema(input.config);
     this.writeSettings(profileKey, (draft) => {
       draft.scripts ??= {};
-      draft.scripts.chains = { ...draft.scripts.chains, [id]: { id, name: options.name, chains: chainSteps } };
+      draft.scripts.chains = {
+        ...draft.scripts.chains,
+        [id]: { id, name: options.name, chains: chainSteps, ...(setup ? { setup } : {}), ...(config?.length ? { config } : {}) },
+      };
       draft.scripts[id] = options;
     });
-    return { id, pluginId: chainPluginId(id), steps: chainSteps, options };
+    return { id, pluginId: chainPluginId(id), steps: chainSteps, options, setup, config };
   }
 
   private writeSettings(profileKey: string, update: (draft: any) => void) {
@@ -190,7 +370,14 @@ export class McpPluginService {
     return validated;
   }
 
-  private plugin(pluginId: string): MacroInfo {
+  /** An installed plugin, or a chain (`chain:<id>`, needs its profile) with its own options. */
+  private plugin(pluginId: string, profileKey?: string): MacroInfo {
+    const chainId = chainIdFromPluginId(pluginId);
+    if (chainId && profileKey) {
+      const chain = this.scriptHandler.settings.getProfileSettings(profileKey).scripts?.chains?.[chainId];
+      if (!chain) throw new Error('Chain not found.');
+      return { pluginId, name: chain.name ?? 'Chain', scriptType: 'script', config: chain.config ?? [] } as MacroInfo;
+    }
     if (!/^[a-z0-9]+$/i.test(pluginId)) throw new Error('Invalid plugin id.');
     const info = this.scriptHandler.macros.readPluginInfo(pluginId);
     if (!info) throw new Error('Plugin not found.');
