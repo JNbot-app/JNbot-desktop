@@ -187,6 +187,8 @@ export type McpStatus = {
   sessionStartedAt?: number;
   connectedClients: number;
   relayConnected?: boolean;
+  /** Claude Desktop on this computer, which JNbot can set up without a sign-in. */
+  claudeDesktop?: { available: boolean; clientId?: string; canRestart: boolean };
 };
 
 export type McpActivitySnapshot = {

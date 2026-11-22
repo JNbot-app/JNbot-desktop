@@ -250,7 +250,7 @@ const AIHelpModal: React.FC<AIHelpModalProps> = ({ visible, onClose }) => {
             }}
             style={{ marginRight: 'auto' }}
           >
-            Open MCP
+            Connect an AI assistant
           </Button>
           <Button size="large" onClick={handleClose}>
             Close

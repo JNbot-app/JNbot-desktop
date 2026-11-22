@@ -7,7 +7,7 @@ import { EXAMPLE_SPECS } from 'common/builder/examples';
 import type { BuildSpec } from 'common/builder/spec';
 import BlueprintPreview from '../components/builder/BlueprintPreview';
 import BuilderToolbar from '../components/builder/BuilderToolbar';
-import BuildPrompt from '../components/builder/BuildPrompt';
+import BuildAssistant from '../components/builder/BuildAssistant';
 import SpecEditor from '../components/builder/SpecEditor';
 
 const STORAGE_KEY = 'builder.spec';
@@ -92,7 +92,7 @@ const Builder = () => {
         <PanelGroup direction="horizontal" autoSaveId="builder-split">
           <Panel defaultSize={32} minSize={20}>
             <Flex vertical style={{ height: '100%' }}>
-              <BuildPrompt spec={result.blueprint && !imported ? result.spec : undefined} onSpec={(spec) => edit(pretty(spec))} />
+              <BuildAssistant spec={result.blueprint && !imported ? result.spec : undefined} onSpec={(spec) => edit(pretty(spec))} />
               <div style={{ flex: 1, minHeight: 0 }}>
                 <SpecEditor value={text} onChange={edit} />
               </div>

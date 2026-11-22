@@ -1,118 +1,93 @@
 import React from 'react';
-import {
-  Avatar,
-  Badge,
-  Card,
-  Divider,
-  Flex,
-  Segmented,
-  Switch,
-  Tooltip,
-  Typography,
-  theme,
-} from 'antd';
-import { CloudOutlined, LaptopOutlined } from '@ant-design/icons';
-import { VscMcp } from 'react-icons/vsc';
+import { Alert, Badge, Button, Dropdown, Flex, Typography, theme } from 'antd';
+import type { MenuProps } from 'antd';
+import { CheckOutlined, LinkOutlined, MoreOutlined, PlusOutlined, PoweroffOutlined } from '@ant-design/icons';
 import type { McpStatus } from '../../../common/mcp';
 
 const { Title, Text } = Typography;
 
 interface McpHeaderProps {
   status: McpStatus;
-  mode: 'local' | 'remote';
+  /** Only apps on this computer may connect (no relay). */
+  localOnly: boolean;
   busy: boolean;
-  onModeChange: (mode: 'local' | 'remote') => void;
+  onConnect: () => void;
   onToggleEnabled: (enabled: boolean) => void;
+  onToggleLocalOnly: () => void;
+  onCopy: (value: string, label?: string) => void;
 }
 
 const getStatus = (status: McpStatus) => {
   if (!status.enabled) return { badge: 'default', text: 'Off' } as const;
   if (status.mode === 'remote' && !status.relayConnected) {
-    return { badge: 'warning', text: 'Connecting to relay' } as const;
+    return { badge: 'processing', text: 'Connecting' } as const;
   }
-  return { badge: 'success', text: 'Online' } as const;
+  return { badge: 'success', text: status.mode === 'local' ? 'On, this computer only' : 'On' } as const;
 };
 
 const McpHeader: React.FC<McpHeaderProps> = ({
   status,
-  mode,
+  localOnly,
   busy,
-  onModeChange,
+  onConnect,
   onToggleEnabled,
+  onToggleLocalOnly,
+  onCopy,
 }) => {
   const { token } = theme.useToken();
   const { badge, text } = getStatus(status);
-  const endpoint = status.remoteEndpoint ?? status.endpoint;
+  const link = status.enabled ? status.remoteEndpoint : undefined;
+
+  const menu: MenuProps['items'] = [
+    ...(link ? [{ key: 'link', icon: <LinkOutlined />, label: 'Copy JNbot link' }] : []),
+    {
+      key: 'local',
+      icon: localOnly ? <CheckOutlined /> : <span style={{ display: 'inline-block', width: token.fontSize }} />,
+      label: 'Only allow apps on this computer',
+    },
+    { type: 'divider' },
+    status.enabled
+      ? { key: 'off', icon: <PoweroffOutlined />, label: 'Turn off AI access', danger: true }
+      : { key: 'on', icon: <PoweroffOutlined />, label: 'Turn on AI access' },
+  ];
+
+  const onMenu: MenuProps['onClick'] = ({ key }) => {
+    if (key === 'link' && link) onCopy(link, 'Link copied');
+    if (key === 'local') onToggleLocalOnly();
+    if (key === 'on' || key === 'off') onToggleEnabled(key === 'on');
+  };
 
   return (
-    <Card styles={{ body: { padding: token.paddingLG } }}>
-      <Flex justify="space-between" align="center" gap={token.marginMD} wrap="wrap">
-        <Flex align="center" gap={token.marginMD}>
-          <Avatar
-            shape="square"
-            size={48}
-            icon={<VscMcp size={26} />}
-            style={{
-              background: token.colorPrimaryBg,
-              color: token.colorPrimary,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          />
-          <div>
-            <Flex align="center" gap={10} wrap="wrap">
-              <Title level={4} style={{ margin: 0 }}>
-                AI Access
-              </Title>
-              <Badge status={badge} text={<Text type="secondary">{text}</Text>} />
-            </Flex>
-            <Text type="secondary">
-              Let AI assistants like Claude or ChatGPT view and control your bots
-            </Text>
-          </div>
+    <Flex vertical gap={token.marginMD}>
+      <Flex justify="space-between" align="center" gap={token.marginMD} wrap>
+        <Flex align="baseline" gap={token.marginSM}>
+          <Title level={4} style={{ margin: 0 }}>
+            AI Assistants
+          </Title>
+          <Badge status={badge} text={<Text type="secondary">{text}</Text>} />
         </Flex>
-
-        <Flex align="center" gap={token.marginSM}>
-          <Tooltip title={status.enabled ? 'Turn AI access off to change where it runs' : undefined}>
-            <Segmented
-              value={mode}
-              disabled={status.enabled}
-              onChange={(value) => onModeChange(value as 'local' | 'remote')}
-              options={[
-                { value: 'local', label: 'This device', icon: <LaptopOutlined /> },
-                { value: 'remote', label: 'Remote', icon: <CloudOutlined /> },
-              ]}
-            />
-          </Tooltip>
-          <Switch
-            aria-label="Enable AI access"
-            checked={status.enabled}
-            loading={busy}
-            onChange={onToggleEnabled}
-          />
+        <Flex gap={token.marginXS}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={onConnect}>
+            Connect AI
+          </Button>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: onMenu }} disabled={busy}>
+            <Button icon={<MoreOutlined />} aria-label="AI access options" loading={busy} />
+          </Dropdown>
         </Flex>
       </Flex>
-
-      <Divider style={{ margin: `${token.marginMD}px 0` }} />
-
-      {status.enabled && endpoint ? (
-        <Flex align="center" gap={token.marginSM} wrap="wrap">
-          <Text type="secondary">Endpoint</Text>
-          <Text code copyable={{ tooltips: ['Copy endpoint', 'Copied'] }}>
-            {endpoint}
-          </Text>
-        </Flex>
-      ) : (
-        <Text type="secondary">
-          {status.enabled
-            ? 'Starting server…'
-            : mode === 'local'
-              ? 'Turn on to accept AI clients running on this computer.'
-              : 'Turn on to accept AI clients from anywhere through the secure jnbot relay.'}
-        </Text>
+      {!status.enabled && (
+        <Alert
+          type="warning"
+          showIcon
+          title="AI access is off, so your assistants can't reach JNbot."
+          action={
+            <Button size="small" type="primary" loading={busy} onClick={() => onToggleEnabled(true)}>
+              Turn on
+            </Button>
+          }
+        />
       )}
-    </Card>
+    </Flex>
   );
 };
 
