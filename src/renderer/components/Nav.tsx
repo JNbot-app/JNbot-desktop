@@ -13,11 +13,10 @@ import { CHANGELOG_TAB } from './other/botSideBar/panelTabs';
 import UpdateApp from './other/UpdateApp';
 import Notifications from './other/Notifications';
 import ServerStatus from './other/dialogs/ServerStatus';
-import { FaDiscord } from 'react-icons/fa';
-import { AiOutlineDiscord } from 'react-icons/ai';
 import { usePanelContext } from './other/botSideBar/SidePanelContextProvider';
 import { VscLayoutSidebarRightOff } from 'react-icons/vsc';
 import DropboxStorageIndicator from './other/DropboxStorageIndicator';
+import HelpNavButton from './other/HelpNavButton';
 
 const Nav: React.FC = () => {
   const [openDialog, setOpenDialog] = useState<null | number>(null);
@@ -103,14 +102,6 @@ const Nav: React.FC = () => {
       icon: <MobileOutlined />,
     },
     {
-      key: 'discord',
-      label: 'Join our Discord',
-      onClick: () => {
-        window.location.href = 'https://discord.gg/JNbGgypERe';
-      },
-      icon: <AiOutlineDiscord size={14} />,
-    },
-    {
       key: 'serverStatus',
       label: 'Server status',
       onClick: openServerStatus,
@@ -126,13 +117,7 @@ const Nav: React.FC = () => {
   return (
     <Space className="no-drag">
       <DropboxStorageIndicator />
-      <Button
-        shape="circle"
-        variant="text"
-        icon={<FaDiscord />}
-        style={sized}
-        href="https://discord.gg/JNbGgypERe"
-      />
+      <HelpNavButton style={sized} />
 
       <UpdateApp />
 
