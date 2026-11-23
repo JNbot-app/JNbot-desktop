@@ -4,15 +4,19 @@ import ScriptHandler from './ScriptHandler';
 import fs from 'fs';
 import path from 'path';
 import Console from './Console';
+import { LogStatus } from '../../../common/CommonEnums';
+import { logText } from '../../../common/logText';
 import { backendMessaging } from '../messaging';
+import { portablePath } from './storage/portablePaths';
 
 export type ScriptError = { pluginId: string; script: string; message: string; stack?: string; line?: number; at: number };
 
 class ConsoleHandler {
   private console: Console;
 
-  /** Recent plugin crashes, kept after the run ends so they can be debugged. */
-  private readonly errors: ScriptError[] = [];
+  /** Recent plugin crashes, kept after the run ends and across restarts so they can be debugged. */
+  private errors: ScriptError[] = [];
+  private readonly errorsFile: string;
 
   scriptHandler: ScriptHandler;
 
@@ -25,6 +29,12 @@ class ConsoleHandler {
     this.console = new Console(() =>
       this.scriptHandler.settings.getProfileAppSettings(this.profileKey),
     );
+    this.errorsFile = portablePath('plugin-errors', `${encodeURIComponent(profileKey)}.json`);
+    try {
+      this.errors = JSON.parse(fs.readFileSync(this.errorsFile, 'utf8'));
+    } catch {
+      this.errors = [];
+    }
   }
 
   log(messages: LogMessage[], scriptID: string, scriptName: string) {
@@ -68,12 +78,42 @@ class ConsoleHandler {
   }
 
   recordError(error: Omit<ScriptError, 'at'>) {
-    this.errors.push({ ...error, at: Date.now() });
+    this.errors.push({ ...error, stack: error.stack?.slice(0, 2_000), at: Date.now() });
     if (this.errors.length > 20) this.errors.shift();
+    fs.promises
+      .mkdir(path.dirname(this.errorsFile), { recursive: true })
+      .then(() => fs.promises.writeFile(this.errorsFile, JSON.stringify(this.errors)))
+      .catch(() => {});
   }
 
   getErrors(pluginId: string): ScriptError[] {
     return this.errors.filter((error) => error.pluginId === pluginId);
+  }
+
+  /**
+   * Plugins that crashed or logged errors/warnings in the last `withinMs`,
+   * newest first, so an assistant can find the failing one without asking.
+   */
+  recentProblems(withinMs = 24 * 60 * 60_000) {
+    const since = Date.now() - withinMs;
+    const problems = new Map<string, { pluginId: string; name: string; crashes: number; errors: number; warnings: number; lastAt: number; lastMessage: string }>();
+    const note = (pluginId: string, name: string, at: number, message: string, kind: 'crashes' | 'errors' | 'warnings') => {
+      const entry = problems.get(pluginId) ?? { pluginId, name, crashes: 0, errors: 0, warnings: 0, lastAt: 0, lastMessage: '' };
+      entry[kind]++;
+      // A crash explains more than its own "has stopped" log line, an error more than a warning.
+      const newer = kind === 'crashes' ? at >= entry.lastAt - 1_000 : at >= entry.lastAt && (kind === 'errors' || !entry.lastMessage);
+      if (newer) {
+        entry.lastAt = Math.max(at, entry.lastAt);
+        entry.lastMessage = message.slice(0, 300);
+      }
+      problems.set(pluginId, entry);
+    };
+    for (const [message, level, name, pluginId, at] of this.console.toList())
+      if (pluginId && at >= since && (level === LogStatus.ERROR || level === LogStatus.WARN))
+        note(pluginId, name, at, logText(message), level === LogStatus.ERROR ? 'errors' : 'warnings');
+    for (const error of this.errors)
+      if (error.at >= since) note(error.pluginId, error.script, error.at, error.message, 'crashes');
+    return [...problems.values()].sort((a, b) => b.lastAt - a.lastAt);
   }
 
   getAllLogs(): FullLogMessage[] {

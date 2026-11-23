@@ -1,6 +1,10 @@
+import fs from 'node:fs';
 import type ScriptHandler from '../ScriptHandler';
 import type ProfileRuntime from '../ProfileRuntime';
 import { LogStatus } from '../../../../common/CommonEnums';
+import { logText } from '../../../../common/logText';
+import type { ConsoleLogValue } from '../../../../common/mobileClientContract';
+import type { FullLogMessage } from '../../types';
 import type McpBotBridge from './McpBotBridge';
 import type McpPluginService from './McpPluginService';
 import { redactMcpValue, sanitizeError } from './security';
@@ -35,6 +39,10 @@ export async function diagnoseRun(
   runtime: ProfileRuntime,
   input: { runId?: number; pluginId?: string; account?: string },
 ) {
+  // Without a target, look at the plugin that went wrong most recently, else the newest run, else every bot.
+  const problems = runtime.consoleHandler.recentProblems();
+  const untargeted = !input.runId && !input.pluginId && !input.account;
+  if (untargeted) input = { pluginId: problems[0]?.pluginId ?? [...runtime.activeScripts].at(-1)?.pluginId };
   const run = input.runId
     ? runtime.activeScripts.getScript(input.runId)
     : input.pluginId
@@ -48,8 +56,13 @@ export async function diagnoseRun(
     ? allBots.filter((bot) => bot.username.toLowerCase() === account)
     : run
       ? allBots.filter((bot) => bot.RUNTIME_SCRIPT_ID === run.instanceId)
-      : [];
+      : untargeted ? allBots : [];
   if (account && !ownBots.length) throw new Error('That bot is not active.');
+  if (untargeted && !input.pluginId && !ownBots.length) return {
+    run: null,
+    recentlyEditedPlugins: recentlyEdited(scriptHandler),
+    hints: ['Nothing is running and nothing failed recently (JNbot may have restarted). Reproduce it yourself: take the plugin the user means (often the one edited last), read it with get_plugin mode "source", start it with run_plugin, then call diagnose_run with its pluginId.'],
+  };
   const pluginId = run?.pluginId ?? input.pluginId ?? (ownBots[0] && String(ownBots[0].PLUGIN_ID ?? '')) ?? '';
 
   const bots: BotReport[] = await Promise.all(ownBots.slice(0, MAX_BOTS).map(async (bot) => {
@@ -85,6 +98,12 @@ export async function diagnoseRun(
     settings = undefined;
   }
 
+  const repeating = findRepeating(logs);
+  const otherProblems = problems
+    .filter((problem) => problem.pluginId !== pluginId)
+    .slice(0, 5)
+    .map((problem) => redactMcpValue({ pluginId: problem.pluginId, name: problem.name, lastMessage: problem.lastMessage }));
+
   return {
     run: run
       ? {
@@ -100,10 +119,75 @@ export async function diagnoseRun(
     bots,
     ...(ownBots.length > MAX_BOTS ? { otherBots: ownBots.slice(MAX_BOTS).map((bot) => ({ account: bot.username, status: bot.status })) } : {}),
     lastLogAt: lastLogAt ? new Date(lastLogAt).toISOString() : null,
-    logs: logs.slice(-40).map(([message, level, , , timestamp]) => redactMcpValue({ message, level: LogStatus[level], timestamp })),
+    logs: collapse(logs.slice(-80)).slice(-40),
+    ...(repeating ? { repeating } : {}),
     errors,
-    hints: hints({ run: Boolean(run), pluginId, editable: plugin.editable, bots, lastLogAt, errors }),
+    ...(otherProblems.length ? { otherProblems } : {}),
+    hints: hints({
+      run: Boolean(run),
+      pluginId,
+      editable: plugin.editable,
+      bots,
+      lastLogAt,
+      errors,
+      errorLogs: logs.filter(([, level]) => level === LogStatus.ERROR).length,
+      repeating,
+    }),
   };
+}
+
+/** Log text with numbers blanked, so "waiting 3s" and "waiting 4s" count as the same line. */
+const pattern = (message: unknown) => logText(message as ConsoleLogValue).replace(/\d+(\.\d+)?/g, '#').slice(0, 200);
+
+/** Consecutive identical log lines become one entry with times, to keep the response small. */
+function collapse(logs: FullLogMessage[]) {
+  const result: { message: unknown; level: string; timestamp: number; times?: number; lastAt?: number }[] = [];
+  for (const [message, level, , , timestamp] of logs) {
+    const last = result.at(-1);
+    if (last && last.level === LogStatus[level] && pattern(last.message) === pattern(message)) {
+      last.times = (last.times ?? 1) + 1;
+      last.lastAt = timestamp;
+      last.message = message;
+    } else result.push({ message, level: LogStatus[level], timestamp });
+  }
+  return result.map((entry) => redactMcpValue(entry));
+}
+
+/**
+ * A plugin stuck in a loop logs the same few lines over and over (retrying a
+ * menu, waiting for something). Returns those lines when the latest logs are
+ * nothing else.
+ */
+function findRepeating(logs: FullLogMessage[]) {
+  const recent = logs.slice(-30);
+  if (recent.length < 10) return undefined;
+  const counts = new Map<string, number>();
+  for (const [message] of recent) counts.set(pattern(message), (counts.get(pattern(message)) ?? 0) + 1);
+  if (counts.size > 3) return undefined;
+  const sinceAt = recent[0][4];
+  return {
+    lines: [...counts.entries()].map(([line, times]) => redactMcpValue({ line, times })),
+    forMs: Date.now() - sinceAt,
+  };
+}
+
+/** Editable plugins, last edited first: the likely candidates when nothing failed recently. */
+function recentlyEdited(scriptHandler: ScriptHandler) {
+  const { macros } = scriptHandler;
+  return macros
+    .toList()
+    .filter((info) => info.language === 'js' || info.language === 'ts')
+    .map((info) => {
+      try {
+        return { pluginId: info.pluginId, name: info.name, editedAt: fs.statSync(macros.codeFilePath(info.pluginId, info.language)).mtimeMs };
+      } catch {
+        return null;
+      }
+    })
+    .filter((plugin): plugin is NonNullable<typeof plugin> => plugin !== null)
+    .sort((a, b) => b.editedAt - a.editedAt)
+    .slice(0, 5)
+    .map((plugin) => ({ ...plugin, editedAt: new Date(plugin.editedAt).toISOString() }));
 }
 
 function describePlugin(scriptHandler: ScriptHandler, profileId: number, pluginId: string) {
@@ -142,6 +226,8 @@ function hints(input: {
   bots: BotReport[];
   lastLogAt?: number;
   errors: { message: string; line?: number }[];
+  errorLogs: number;
+  repeating?: { forMs: number };
 }) {
   const result: string[] = [];
   const now = Date.now();
@@ -149,7 +235,9 @@ function hints(input: {
     result.push('The plugin is not running now; the logs and errors are from its last runs.');
   if (input.run && !input.bots.length) result.push('The run has no bots right now.');
   if (input.run && input.lastLogAt && now - input.lastLogAt > 120_000)
-    result.push(`The plugin has logged nothing for ${minutes(now - input.lastLogAt)}.`);
+    result.push(`The plugin has logged nothing for ${minutes(now - input.lastLogAt)}: it is probably waiting for something. Check what its bots are doing.`);
+  if (input.repeating)
+    result.push(`The plugin has logged the same lines for ${minutes(input.repeating.forMs)}: it is stuck retrying something. Look at its bots to see what.`);
 
   for (const bot of input.bots) {
     const name = bot.account;
@@ -172,10 +260,10 @@ function hints(input: {
       result.push(`${name}: ${event.type} ${minutes(now - event.timestamp)} ago${event.reason || event.message ? `: ${event.reason ?? event.message}` : ''}.`);
   }
 
-  const error = input.errors.at(-1);
-  if (error) result.push(`Last crash: ${error.message}${error.line ? ` (line ${error.line})` : ''}.`);
+  if (input.editable && (input.errors.length || input.errorLogs))
+    result.push('Read the whole source with get_plugin mode "source" and fix it with save_plugin edits.');
   if (input.pluginId && !input.editable)
     result.push('You cannot change this plugin\'s code. Fix it through its settings, by helping the bot (close a menu, move it, respawn, rejoin) or by restarting the run. If it keeps failing, give the user a short report for the plugin\'s author.');
-  if (!result.length) result.push('Nothing looks wrong. Ask the user what they expected to happen and compare it with the logs.');
+  if (!result.length) result.push('Nothing looks wrong in the logs. Check the bots\' chat and menus, or watch them with wait_for_event.');
   return result;
 }
