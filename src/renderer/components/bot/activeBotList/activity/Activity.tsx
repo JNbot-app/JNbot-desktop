@@ -28,7 +28,7 @@ const Activity: FC<{ botId: number }> = ({ botId }) => {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="No BotMachine is running for this bot"
+        description="No activity is running for this bot"
       />
     );
 

@@ -11,7 +11,7 @@ export type McpCapability =
   | 'plugin_execution'
   | 'plugin_network_access';
 
-export type McpPack = 'observe' | 'control' | 'code' | 'plugins';
+export type McpPack = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
 
 /** A safe, actionable input error that can be returned directly to MCP clients. */
 export class McpInputError extends Error {
@@ -76,6 +76,7 @@ export type McpClientGrant = {
     control: 'deny' | 'ask' | 'allow';
     code: 'deny' | 'ask' | 'allow';
     plugins: 'deny' | 'ask' | 'allow';
+    profiles: 'deny' | 'ask' | 'allow';
   };
 };
 

@@ -8,7 +8,7 @@ export type PairingResult = {
   stdio: Record<string, unknown>;
 };
 
-export type PermissionKey = 'observe' | 'control' | 'code' | 'plugins';
+export type PermissionKey = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
 
 export type PermissionRow = {
   key: PermissionKey;
@@ -23,6 +23,7 @@ export const defaultPermissions = {
   control: 'allow' as const,
   code: 'allow' as const,
   plugins: 'allow' as const,
+  profiles: 'ask' as const,
 };
 
 export const formatTime = (timestamp?: number): string => {

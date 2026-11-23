@@ -13,6 +13,14 @@ export type SettingsChange = { path: SettingsPath; before: unknown; after: unkno
 
 type PluginSnapshot = { info: MacroInfo; code: unknown };
 
+/** Reads and restores one kind of profile data (a profile, its alts) as a whole, for undo. */
+export type Snapshotter = {
+  read(profileKey: string): unknown;
+  /** `undefined` = it did not exist before, so remove it. */
+  write(profileKey: string, value: unknown): void;
+};
+export type SnapshotKind = 'profile' | 'alts' | 'appSettings';
+
 type Change = {
   id: string;
   at: number;
@@ -22,6 +30,8 @@ type Change = {
   settings?: SettingsChange[];
   /** The plugin it saved; `created` when it did not exist before. */
   plugin?: { pluginId: string; created: boolean; afterHash: string };
+  /** Whole profile data it replaced; the old value is in the snapshot file. */
+  snapshot?: { kind: SnapshotKind; afterHash: string };
   revertedAt?: number;
 };
 
@@ -81,6 +91,7 @@ export class McpChanges {
     directory: string,
     private readonly macros: Macros,
     private readonly plugins: McpPluginService,
+    private readonly snapshotters: Record<SnapshotKind, Snapshotter>,
   ) {
     this.file = path.join(directory, 'changes.json');
     this.snapshots = path.join(directory, 'changes');
@@ -111,15 +122,23 @@ export class McpChanges {
     return this.find(changeId).profileKey;
   }
 
+  /** Profile and alt changes need the profiles permission to undo. */
+  isProfileChange(changeId: string) {
+    return Boolean(this.find(changeId).snapshot);
+  }
+
   /**
    * Runs a write and records what it changed: settings entries, and the plugin
-   * in `plugin` (no pluginId = it creates one and returns its pluginId).
+   * in `plugin` (no pluginId = it creates one and returns its pluginId), and
+   * the whole profile data of `snapshot` (no profileKey = it creates the
+   * profile and returns its profileKey).
    */
   async track<T>(
-    meta: { clientName: string; summary: string; profileKey?: string; plugin?: { pluginId?: string } },
+    meta: { clientName: string; summary: string; profileKey?: string; plugin?: { pluginId?: string }; snapshot?: SnapshotKind },
     run: () => Promise<T>,
   ): Promise<T> {
     const id = randomUUID();
+    if (meta.snapshot) return this.trackSnapshot(id, { ...meta, snapshot: meta.snapshot }, run);
     const before = meta.plugin?.pluginId ? this.pluginSnapshot(meta.plugin.pluginId) : undefined;
     const { result, changes } = await this.plugins.captureSettingsChanges(run);
     const pluginId = meta.plugin && (meta.plugin.pluginId ?? (result as { pluginId?: string } | undefined)?.pluginId);
@@ -141,6 +160,31 @@ export class McpChanges {
     return result;
   }
 
+  private async trackSnapshot<T>(
+    id: string,
+    meta: { clientName: string; summary: string; profileKey?: string; snapshot: SnapshotKind },
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const snapshotter = this.snapshotters[meta.snapshot];
+    const before = meta.profileKey ? snapshotter.read(meta.profileKey) : undefined;
+    const result = await run();
+    const profileKey = meta.profileKey ?? (result as { profileKey?: string } | undefined)?.profileKey;
+    const after = profileKey ? snapshotter.read(profileKey) : undefined;
+    if (!profileKey || same(before, after)) return result;
+    if (before !== undefined) fs.writeFileSync(path.join(this.snapshots, `${id}.json`), JSON.stringify(before), { mode: 0o600 });
+    this.changes.push({
+      id,
+      at: Date.now(),
+      clientName: meta.clientName,
+      summary: meta.summary,
+      profileKey,
+      snapshot: { kind: meta.snapshot, afterHash: sha256(JSON.stringify(after ?? null)) },
+    });
+    this.prune();
+    this.persist();
+    return result;
+  }
+
   /** Puts back what a change replaced. Refuses when it was edited since, unless forced. */
   revert(changeId: string, force = false) {
     const change = this.find(changeId);
@@ -151,6 +195,10 @@ export class McpChanges {
       .map((entry) => entry.path.join('.'));
     const plugin = change.plugin;
     if (plugin && this.hash(this.pluginSnapshot(plugin.pluginId)) !== plugin.afterHash) edited.push(`plugin ${plugin.pluginId}`);
+    const snapshot = change.snapshot;
+    const snapshotter = snapshot && this.snapshotters[snapshot.kind];
+    if (snapshotter && sha256(JSON.stringify(snapshotter.read(change.profileKey!) ?? null)) !== snapshot.afterHash)
+      edited.push(`${snapshot.kind === 'profile' ? 'profile' : snapshot.kind === 'alts' ? 'alts of' : 'app settings of'} ${change.profileKey}`);
     if (edited.length && !force)
       throw new McpInputError('These were changed again after this change, so undoing it would also throw away the newer changes.', {
         field: 'changeId',
@@ -164,6 +212,10 @@ export class McpChanges {
       else this.restorePlugin(plugin.pluginId, JSON.parse(fs.readFileSync(path.join(this.snapshots, `${change.id}.json`), 'utf8')));
       this.macros.invalidateLocalCache();
       this.macros.send();
+    }
+    if (snapshotter) {
+      const file = path.join(this.snapshots, `${change.id}.json`);
+      snapshotter.write(change.profileKey!, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined);
     }
     change.revertedAt = Date.now();
     this.persist();

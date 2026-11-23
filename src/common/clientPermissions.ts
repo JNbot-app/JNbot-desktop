@@ -59,6 +59,8 @@ export interface McpPermissions {
   control: McpPermission;
   code: McpPermission;
   plugins: McpPermission;
+  /** Edit server profiles and their alts. */
+  profiles: McpPermission;
 }
 
 export const defaultMcpPermissions = (): McpPermissions => ({
@@ -67,6 +69,7 @@ export const defaultMcpPermissions = (): McpPermissions => ({
   control: 'allow',
   code: 'allow',
   plugins: 'allow',
+  profiles: 'ask',
 });
 
 export interface ClientPermissions {
@@ -84,7 +87,7 @@ export interface ClientPrincipal {
 export const unrestrictedPermissions = (): ClientPermissions => ({
   profiles: '*',
   permissionMask: FULL_REMOTE_PERMISSIONS,
-  mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow' },
+  mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' },
 });
 
 export function hasRemotePermission(
@@ -208,5 +211,6 @@ function normalizeMcpPermissions(value: unknown): McpPermissions {
     control: raw.control === 'allow' || raw.control === 'ask' ? raw.control : 'allow',
     code: raw.code === 'allow' || raw.code === 'ask' ? raw.code : 'ask',
     plugins: raw.plugins === 'allow' || raw.plugins === 'ask' ? raw.plugins : 'ask',
+    profiles: raw.profiles === 'allow' || raw.profiles === 'deny' ? raw.profiles : 'ask',
   };
 }

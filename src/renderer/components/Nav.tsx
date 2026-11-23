@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Dropdown, Button, MenuProps, Space, theme as antTheme } from 'antd';
+import { Dropdown, Button, Flex, MenuProps, Space, theme as antTheme } from 'antd';
 import {
   MoreOutlined,
   FileSearchOutlined,
@@ -25,8 +25,9 @@ const Nav: React.FC = () => {
   const sidePanel = usePanelContext();
 
   const {
-    token: { colorBgContainer, colorBorderSecondary },
+    token: { colorBgContainer, colorBorderSecondary, controlHeight },
   } = antTheme.useToken();
+  const sized = { width: controlHeight, height: controlHeight, minWidth: 0 };
 
   const toggleBugReport = () => {
     setOpenDialog((c) => (c ? null : 1));
@@ -129,18 +130,22 @@ const Nav: React.FC = () => {
         shape="circle"
         variant="text"
         icon={<FaDiscord />}
+        style={sized}
         href="https://discord.gg/JNbGgypERe"
       />
 
       <UpdateApp />
 
-      <Space
+      <Flex
+        align="center"
+        gap={4}
         style={{
+          boxSizing: 'border-box',
+          padding: '0 3px',
           background: colorBgContainer,
-          border: '1px solid',
-          borderColor: colorBorderSecondary,
-          borderRadius: '16px',
-          height: '32px',
+          boxShadow: `inset 0 0 0 1px ${colorBorderSecondary}`,
+          borderRadius: controlHeight / 2,
+          height: controlHeight,
         }}
       >
         <Notifications />
@@ -149,19 +154,17 @@ const Nav: React.FC = () => {
             icon={<MoreOutlined />}
             type="text"
             shape="circle"
+            size="small"
             aria-label="More options"
-            style={{ margin: 0 }}
           />
         </Dropdown>
-      </Space>
+      </Flex>
 
       <Button
         className="rounded-button"
         shape="circle"
         icon={<VscLayoutSidebarRightOff />}
-        style={{
-          marginLeft: 'auto',
-        }}
+        style={{ ...sized, marginLeft: 'auto' }}
         onClick={() => openTerminal()}
       />
 

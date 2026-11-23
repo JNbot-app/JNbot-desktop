@@ -232,6 +232,11 @@ class Settings_ extends EventEmitter {
     }
   }
 
+  /** The settings the user changed for this profile, over its defaults. */
+  getProfileAppSettingOverrides(profileKey: string): Partial<AppSettings> {
+    return clone(this.storedAppSettings.profileOverrides?.[profileKey] ?? {});
+  }
+
   getProfileAppSettings(profileKey: string): AppSettings {
     this.profileStorage(profileKey);
     return mergeProfileAppSettings(

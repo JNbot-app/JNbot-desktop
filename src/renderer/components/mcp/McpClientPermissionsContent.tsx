@@ -4,6 +4,7 @@ import {
   ApiOutlined,
   CodeOutlined,
   EyeOutlined,
+  IdcardOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import type { McpClientGrant } from '../../../common/mcp';
@@ -36,6 +37,12 @@ export const permissionRows: PermissionRow[] = [
     title: 'Manage plugins',
     description: 'Install, configure, start and stop plugins',
     icon: <ApiOutlined />,
+  },
+  {
+    key: 'profiles',
+    title: 'Manage profiles',
+    description: 'Create and edit profiles, gamemodes, ranks and alts',
+    icon: <IdcardOutlined />,
   },
 ];
 

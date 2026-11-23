@@ -36,6 +36,9 @@ import McpOperations from './McpOperations';
 import McpRelayClient, { type PairingFrame } from './McpRelayClient';
 import McpNotes from './McpNotes';
 import McpChanges from './McpChanges';
+import McpProfiles, { type AltsInput, type ProfileInput } from './McpProfiles';
+import { detectServer } from '../ServerDetector';
+import { applyServerDetection, type DetectServerInput, type ServerDetectionDraft } from '../../../../common/serverDetection';
 import { diagnoseRun } from './McpDiagnostics';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
@@ -102,6 +105,10 @@ How to use the tools:
 - Prefer a chain's setup code over writing a new plugin when the user only wants to tweak how existing steps behave (change a step's settings, skip a step, run a step when the inventory is full). Read the ChainAPI in get_jnbot_reference section "pluginApi" first.
 - "Run it every day at 8" is a schedule; "run it again as soon as it's ready" is turning on auto-run on its cooldown.
 - Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
+- Profiles: get_profile lists every profile (also ones that are not open) and shows one's server, gamemodes, ranks and gkits, join methods and dashboard plugins. save_profile creates, copies or edits one; read it first and change only what the user asked. Profiles from the marketplace or a share link are read-only because updates replace them: offer an editable copy (copyFrom) instead.
+- New server: call detect_server with its address first. A bot joins, opens the gamemode menu (or asks /server) and returns gamemodes with join methods, the version and whether it is premium; pass them to save_profile. For a premium server it asks for a premium alt (account) to look with.
+- Alts: get_alts lists a profile's alts, ranks, gkits and tags; save_alts adds, edits or removes alts and creates, edits or deletes tags (all or nothing). You cannot see or set passwords; tell the user to enter them in JNbot. Confirm before removing alts. To import many alts at once (a pasted list or file), write and run a plugin that calls script.requestAltUpdate; JNbot asks the user to confirm.
+- Profile settings (version, join delays, proxy, kick rules…): get_profile shows them under appSettings; save_app_settings changes the user's own values. The profile's defaults (save_profile appSettingsDefaults) only apply where the user changed nothing.
 
 Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). To change an existing plugin, send only edits (find/replace) with its pluginId instead of the whole source. Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval). Then test it: start it with run_plugin (it returns the runId), and use diagnose_run to read its logs and errors and fix what fails.
 
@@ -113,7 +120,7 @@ When a plugin or bot is stuck or not working:
 
 Memory and history:
 - notes in get_jnbot_context are facts saved in earlier conversations about that server. When you learn something that will help next time (a command, a warp, how a menu works, what gets alts kicked, a preference of the user), save it with save_note. Keep notes short, update instead of duplicating, and never save passwords or keys.
-- list_changes shows what assistants changed (plugins, settings, automations); revert_change undoes one. Use it when the user wants something back the way it was.
+- list_changes shows what assistants changed (plugins, settings, automations, profiles, alts); revert_change undoes one. Use it when the user wants something back the way it was.
 
 ${JNBOT_MCP_CONTEXT}`;
 
@@ -145,6 +152,7 @@ export class McpManager {
   private readonly relayClient: McpRelayClient;
   private readonly notes: McpNotes;
   private readonly changes: McpChanges;
+  private readonly profiles: McpProfiles;
   /** Delivers resource updates to clients listening with `subscriptions/listen`. */
   private readonly bus = new InMemoryServerEventBus();
   private readonly fingerprints = new Map<string, string>();
@@ -166,7 +174,8 @@ export class McpManager {
     this.pluginInstaller = new McpPluginInstaller(macros, this.storage.directory);
     this.plugins = new McpPluginService(scriptHandler);
     this.notes = new McpNotes(this.storage.directory);
-    this.changes = new McpChanges(this.storage.directory, macros, this.plugins);
+    this.profiles = new McpProfiles(scriptHandler);
+    this.changes = new McpChanges(this.storage.directory, macros, this.plugins, this.profiles.snapshotters);
     this.docs = `${PLUGIN_AUTHORING_GUIDE}\n\n${PLUGIN_API_TYPES}`;
     this.relayClient = new McpRelayClient(
       this.storage,
@@ -768,7 +777,8 @@ export class McpManager {
     execute: () => Promise<unknown>,
   ) {
     const profileKey = target?.profileKey ?? (typeof args.profileKey === 'string' ? args.profileKey : undefined);
-    if (profileKey) this.assertProfile(client, profileKey);
+    // Profile edits work on closed profiles too; bot tools check for a running profile themselves.
+    if (profileKey) this.assertGranted(client, profileKey);
 
     const policy = client.permissions.mcp[pack] as McpPermission;
     if (policy === 'deny') {
@@ -1141,14 +1151,87 @@ export class McpManager {
   }
 
   listChanges(client: McpClientContext, args: Record<string, unknown>) {
-    return { changes: this.changes.list(this.allowedProfiles(client), Number(args.limit) || 20) };
+    return { changes: this.changes.list(this.grantedProfiles(client), Number(args.limit) || 20) };
+  }
+
+  getProfile(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (!profileKey) return { profiles: this.profiles.list(this.grantedProfiles(client)) };
+    this.assertGranted(client, profileKey);
+    return this.profiles.view(profileKey);
+  }
+
+  saveProfile(client: McpClientContext, args: Record<string, unknown>) {
+    const input = args as ProfileInput;
+    if (input.profileKey) this.assertGranted(client, input.profileKey);
+    if (input.copyFrom) this.assertGranted(client, input.copyFrom);
+    const creating = !input.profileKey;
+    const device = creating && client.permissions.profiles !== '*' ? this.deviceById(client.id) : undefined;
+    if (creating && client.permissions.profiles !== '*' && !device)
+      throw new Error('permission_denied: this assistant can only use its own profile.');
+    if (input.dryRun) return this.profiles.save(input);
+    const summary = `${creating ? (input.copyFrom ? 'Copied' : 'Created') : 'Edited'} profile ${input.name ?? input.profileKey ?? ''}`.trim();
+    const target = input.profileKey ? { profileKey: input.profileKey, account: 'profile' } : undefined;
+    return this.submit(client, 'save_profile', 'profiles', target, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey: input.profileKey, snapshot: 'profile' }, async () => {
+        const result = this.profiles.save(input);
+        // A client limited to some profiles gets the one it created.
+        const granted = device?.permissions.profiles;
+        if (device && Array.isArray(granted) && result.profileKey)
+          this.scriptHandler.deviceHandler.updateDevice(device.id, {
+            permissions: { ...device.permissions, profiles: [...granted, result.profileKey] },
+          });
+        return result;
+      }));
+  }
+
+  saveAppSettings(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertGranted(client, profileKey);
+    const values = (args.values ?? {}) as Record<string, unknown>;
+    const reset = (args.reset ?? []) as string[];
+    const summary = `Changed ${[...Object.keys(values), ...reset].join(', ')} in ${profileKey}`;
+    return this.submit(client, 'save_app_settings', 'profiles', { profileKey, account: 'settings' }, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey, snapshot: 'appSettings' }, async () =>
+        this.profiles.saveAppSettings(profileKey, values, reset)));
+  }
+
+  detectServer(client: McpClientContext, args: Record<string, unknown>) {
+    return this.submit(client, 'detect_server', 'profiles', undefined, args, async () => {
+      const detection = await detectServer(args as DetectServerInput, this.scriptHandler.settings.JNdata.versions);
+      const { joinBehaviours, ...profile } = applyServerDetection({} as ServerDetectionDraft, detection);
+      // Ready for save_profile, with join methods the way it takes them.
+      return { ...detection, saveProfile: { ...profile, onlineMode: detection.onlineMode, joinBehaviours } };
+    });
+  }
+
+  getAlts(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertGranted(client, profileKey);
+    return this.profiles.alts(profileKey, args.query as string | undefined, Number(args.limit) || 100);
+  }
+
+  saveAlts(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertGranted(client, profileKey);
+    const input = args as AltsInput;
+    const parts = [
+      input.upsert?.length && `saved ${input.upsert.length} alt${input.upsert.length === 1 ? '' : 's'}`,
+      input.remove?.length && `removed ${input.remove.length} alt${input.remove.length === 1 ? '' : 's'}`,
+      input.tags?.length && `changed tag${input.tags.length === 1 ? '' : 's'} ${input.tags.map(({ name }) => name).join(', ')}`,
+    ].filter(Boolean);
+    const summary = `${parts.join(', ')} in ${profileKey}`.replace(/^./, (c) => c.toUpperCase());
+    return this.submit(client, 'save_alts', 'profiles', { profileKey, account: 'alts' }, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey, snapshot: 'alts' }, async () =>
+        this.profiles.saveAlts(profileKey, input)));
   }
 
   revertChange(client: McpClientContext, args: Record<string, unknown>) {
     const changeId = String(args.changeId);
     const profileKey = this.changes.profileOf(changeId);
     const target = profileKey ? { profileKey, account: 'changes' } : undefined;
-    return this.submit(client, 'revert_change', 'plugins', target, args, async () =>
+    const pack = this.changes.isProfileChange(changeId) ? 'profiles' : 'plugins';
+    return this.submit(client, 'revert_change', pack, target, args, async () =>
       this.changes.revert(changeId, Boolean(args.force)));
   }
 
@@ -1264,6 +1347,17 @@ export class McpManager {
     }
   }
 
+  /** Every installed profile the client may use, open or not. */
+  grantedProfiles(client: McpClientContext): string[] {
+    const all = this.scriptHandler.settings.JNdata.serverList;
+    return client.permissions.profiles === '*' ? all : all.filter((key) => client.permissions.profiles.includes(key));
+  }
+
+  assertGranted(client: McpClientContext, profileKey: string): void {
+    if (!this.grantedProfiles(client).includes(profileKey))
+      throw new Error('permission_denied: profile is not available to this client.');
+  }
+
   runtimeFor(client: McpClientContext, profileKey: string) {
     this.assertProfile(client, profileKey);
     const runtime = this.scriptHandler.getRuntimeByKey(profileKey);
@@ -1298,7 +1392,7 @@ export class McpManager {
       permissions: normalizePermissions({
         profiles: [profileKey],
         permissionMask: DEFAULT_REMOTE_PERMISSIONS,
-        mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'deny', plugins: 'allow' },
+        mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'deny', plugins: 'allow', profiles: 'allow' },
       } as ClientPermissions),
     };
     this.internalClients.set(id, client);

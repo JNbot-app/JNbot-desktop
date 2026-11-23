@@ -20,14 +20,18 @@ describe('MCP tool catalog', () => {
   test('exposes a small explicit catalog and filters denied packs', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'ask', code: 'deny', plugins: 'deny' } },
+      permissions: { mcp: { observe: 'allow', control: 'ask', code: 'deny', plugins: 'deny', profiles: 'deny' } },
     };
     const names = manager.tools(client).map((tool: any) => tool.name);
     expect(names).toEqual([
-      'get_jnbot_context', 'get_bot_state', 'wait_for_event', 'inspect_world', 'get_operation',
+      'get_jnbot_context', 'get_bot_state', 'wait_for_event', 'diagnose_run', 'get_notes', 'save_note',
+      'inspect_world', 'get_operation',
       'join_bot', 'leave_bot', 'send_bot_chat', 'move_bot', 'interact_with_world', 'manage_inventory',
-      'get_run', 'get_jnbot_reference', 'get_builder_guide', 'build_structure',
+      'get_run', 'get_profile', 'get_alts', 'list_changes', 'revert_change',
+      'get_jnbot_reference', 'get_builder_guide', 'build_structure',
     ]);
+    expect(names).not.toContain('save_profile');
+    expect(names).not.toContain('save_alts');
     expect(names).not.toContain('wait_for_approval');
     expect(names).not.toContain('describe_jnbot_operations');
     expect(names).not.toContain('run_bot_script');
@@ -36,9 +40,9 @@ describe('MCP tool catalog', () => {
   test('keeps the fully enabled catalog small', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow' } },
+      permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
     };
-    expect(manager.tools(client)).toHaveLength(22);
+    expect(manager.tools(client)).toHaveLength(33);
   });
 
   test('advertises complete flat mode schemas for inspectors', () => {

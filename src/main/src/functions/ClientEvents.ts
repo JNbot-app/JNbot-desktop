@@ -86,6 +86,8 @@ import ProfileTransfer, {
   type PortableProfilePackage,
 } from './ProfileTransfer';
 import { createCustomProfile } from '../../../common/createCustomProfile';
+import type { DetectServerInput } from '../../../common/serverDetection';
+import { detectServer } from './ServerDetector';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import type {
   InstanceTransferChunk,
@@ -425,6 +427,11 @@ class ClientEvents_ {
     return getServerStatus(host, port);
   }
 
+  /** A bot joins the server and reports its gamemodes and how to join them. */
+  DETECT_SERVER(input: DetectServerInput) {
+    return detectServer(input, this.settings.JNdata.versions);
+  }
+
   CREATE_CUSTOM_PROFILE(
     input: CreateProfileInput,
     _event?: IpcMainEvent | IpcMainInvokeEvent | null,
@@ -552,9 +559,9 @@ class ClientEvents_ {
         );
         return true;
       case 'ALT_UPSERT':
-        return this.upsertAlt(runtime, data);
+        return this.upsertAlt(runtime.profileKey, data);
       case 'ALT_DELETE':
-        return this.deleteAlt(runtime, data);
+        return this.deleteAlt(runtime.profileKey, data);
       case 'UPDATE_PLUGIN_DATA': {
         this.settings.updateProfileSettings(runtime.profileKey, {
           path: ['pluginData'],
@@ -711,8 +718,8 @@ class ClientEvents_ {
     backendMessaging.messenger.publishToProfile(runtime.profileId, event, data);
   }
 
-  private upsertAlt(
-    runtime: ProfileRuntime,
+  upsertAlt(
+    profileKey: string,
     input: { alt?: AltWithData; originalUsername?: string },
   ): AltWithData[] {
     const source = input?.alt;
@@ -722,7 +729,7 @@ class ClientEvents_ {
     if (!username || !/^[A-Za-z0-9_]{3,16}$/.test(username))
       throw new TypeError('Use a Minecraft username with 3–16 letters, numbers, or underscores.');
 
-    const current = this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    const current = this.settings.getAltsWithDataForProfile(profileKey);
     const originalUsername = input.originalUsername?.trim();
     const original = originalUsername
       ? current.find((alt) => alt.username.toLowerCase() === originalUsername.toLowerCase())
@@ -739,11 +746,11 @@ class ClientEvents_ {
     const password = source.data?.password?.trim();
     const authenticationError = accountAuthenticationError(
       { premium, password },
-      isOnlineMode(this.settings.JNdata.data?.[runtime.profileKey]),
+      isOnlineMode(this.settings.JNdata.data?.[profileKey]),
     );
     if (authenticationError) throw new TypeError(authenticationError);
 
-    const server = this.settings.JNdata.servers?.[runtime.profileKey] ?? {};
+    const server = this.settings.JNdata.servers?.[profileKey] ?? {};
     const availableGamemodes = new Map(
       Object.entries(server).map(([key, value]) => [key.toLowerCase(), value]),
     );
@@ -777,32 +784,32 @@ class ClientEvents_ {
     const rename = original && original.username !== username
       ? { from: original.username, to: username }
       : undefined;
-    this.settings.setAltsForProfile(runtime.profileKey, next, rename);
-    return this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    this.settings.setAltsForProfile(profileKey, next, rename);
+    return this.settings.getAltsWithDataForProfile(profileKey);
   }
 
-  private deleteAlt(
-    runtime: ProfileRuntime,
+  deleteAlt(
+    profileKey: string,
     input: { username?: string },
   ): AltWithData[] {
     const username = input?.username?.trim();
     if (!username) throw new TypeError('An alt username is required.');
-    const current = this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    const current = this.settings.getAltsWithDataForProfile(profileKey);
     const target = current.find((alt) => alt.username.toLowerCase() === username.toLowerCase());
     if (!target) throw new Error('This alt is no longer available.');
     this.settings.setAltsForProfile(
-      runtime.profileKey,
+      profileKey,
       current.filter((alt) => alt !== target),
     );
-    const settings = this.settings.getProfileSettings(runtime.profileKey);
-    this.settings.updateProfileSettings(runtime.profileKey, {
+    const settings = this.settings.getProfileSettings(profileKey);
+    this.settings.updateProfileSettings(profileKey, {
       path: ['altTags'],
       value: (settings.altTags ?? []).map((tag) => ({
         ...tag,
         alts: tag.alts.filter((entry) => entry.toLowerCase() !== target.username.toLowerCase()),
       })),
     });
-    return this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    return this.settings.getAltsWithDataForProfile(profileKey);
   }
 
   private importAltsFromProfile(

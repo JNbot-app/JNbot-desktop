@@ -61,7 +61,7 @@ const readStatusResponse = (buffer: Buffer): unknown | undefined => {
 
 /** The subset of the server-list status JSON the app reads. */
 interface StatusResponse {
-  version?: { name?: string };
+  version?: { name?: string; protocol?: number };
   players?: { online?: number; max?: number };
   favicon?: string;
 }
@@ -118,6 +118,8 @@ const pingServer = (
 
 export interface ServerStatus {
   version?: string;
+  /** The server's protocol; left out when it echoes the ping's, as multi-version servers do. */
+  protocol?: number;
   online?: number;
   max?: number;
   /** PNG data URL of the server icon. */
@@ -135,6 +137,7 @@ export async function getServerStatus(host: string, port: number): Promise<Serve
   const favicon = status.favicon?.startsWith('data:image/png;base64,') ? status.favicon : undefined;
   return {
     version: status.version?.name?.replace(/§./g, '').slice(0, 40),
+    protocol: Number.isInteger(status.version?.protocol) && status.version!.protocol !== STATUS_PROTOCOL_VERSION ? status.version!.protocol : undefined,
     online: status.players?.online,
     max: status.players?.max,
     favicon,

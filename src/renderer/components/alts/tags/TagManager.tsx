@@ -19,7 +19,7 @@ import {
   selectAltTags,
   setAltTags,
 } from '../../../redux/settings';
-import { TAG_COLOR_PALETTE, DEFAULT_TAG_COLOR, newTagId } from './tagConstants';
+import { TAG_COLOR_PALETTE, DEFAULT_TAG_COLOR, newTagId } from '../../../../common/altTags';
 import type { Alt, AltTag } from '../../../../main/src/types';
 
 interface TagManagerProps {

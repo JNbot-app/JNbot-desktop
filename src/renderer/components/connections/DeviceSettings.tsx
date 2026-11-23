@@ -87,6 +87,7 @@ const DeviceSettings = ({
           control: 'allow',
           code: 'ask',
           plugins: 'ask',
+          profiles: 'ask',
         },
       },
     });
