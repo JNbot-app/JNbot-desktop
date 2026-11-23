@@ -348,7 +348,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_jnbot_context',
       'Get JNbot context',
-      'Start here. List permitted profiles (with the server name to use when talking to the user and its gamemodes), account counts, active bots, and running plugins. To find a stored alt before joining it, call this tool with that profileKey and accountQuery (for example, "Zola"); it returns bounded matching account names only. Use a returned profileKey/account pair with join_bot.',
+      'Start here. List permitted profiles (with the server name to use when talking to the user and its gamemodes), account counts, active bots, and running plugins. To find a stored alt before joining it, call this tool with that profileKey and accountQuery (for example, "Zola"); it returns bounded matching account names only. Use a returned profileKey/account pair with join_bot. recentProblems lists plugins that crashed or logged errors recently, also runs that already ended.',
       jnbotContextSchema,
       (args, requestClient) => {
         const profileKey = args.profileKey as string | undefined;
@@ -392,16 +392,13 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'diagnose_run',
       'Diagnose a stuck plugin or bot',
-      'Use first when a plugin or bot is stuck, does nothing or fails. Give runId (from get_jnbot_context), pluginId (also works after the run ended), or account (one bot). Returns what each bot is doing (connection, health, whether and how long it stood still, pathfinding, open menu with its items, server prompts, recent chat and kicks/deaths), the plugin\'s recent logs and crashes with the code around the failing line, its current settings, whether its code is editable, and hints.',
+      'Use first when a plugin, script or bot is stuck, does nothing, shows errors or fails; never ask the user to paste their code or logs. Without runId, pluginId or account it picks the plugin that crashed or logged errors most recently, else the newest run or the online bots, else it lists recently edited plugins to reproduce the problem with. pluginId also works after the run ended. Returns what each bot is doing (connection, health, whether and how long it stood still, pathfinding, open menu with its items, server prompts, recent chat and kicks/deaths), the plugin\'s recent logs and crashes with the code around the failing line, its current settings, whether its code is editable, and hints.',
       z.object({
         profileKey: profileKeyInput,
         runId: z.number().int().positive().optional(),
         pluginId: z.string().regex(/^[a-z0-9]+$/i).optional(),
         account: z.string().min(1).max(64).optional(),
-      }).strict().superRefine((value, ctx) => {
-        if (!value.runId && !value.pluginId && !value.account)
-          ctx.addIssue({ code: 'custom', path: ['runId'], message: 'Provide runId, pluginId or account.' });
-      }),
+      }).strict(),
       (args, requestClient) => manager.diagnose(requestClient, args),
     ),
 

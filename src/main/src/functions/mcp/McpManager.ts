@@ -112,8 +112,12 @@ How to use the tools:
 
 Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). To change an existing plugin, send only edits (find/replace) with its pluginId instead of the whole source. Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval). Then test it: start it with run_plugin (it returns the runId), and use diagnose_run to read its logs and errors and fix what fails.
 
-When a plugin or bot is stuck or not working:
-- Call diagnose_run (with the runId, the pluginId, or the bot's account) before guessing. It shows what the bots are doing, the latest logs, crashes with the code around the failing line, the settings and hints.
+When a plugin, script or bot is stuck, shows errors or is not working:
+- You can see everything yourself: the plugins, their code, logs, crashes and the bots. Never ask the user to paste code, errors or logs; start with diagnose_run.
+- diagnose_run with only profileKey picks what failed most recently (recentProblems in get_jnbot_context; crashes are kept across restarts), else the running plugin or the online bots. It returns the logs, crashes with the code around the failing line, the settings and what each bot is doing (open menu, recent chat, kicks and deaths, moving or standing still).
+- Nothing failed recently: reproduce it. Take the plugin the user means (recentlyEditedPlugins helps), start it with run_plugin and call diagnose_run with its pluginId.
+- First the logs: an error usually explains itself. For a code error in an editable plugin, read the whole source with get_plugin mode "source", explain the cause in plain words and save the fix with save_plugin edits.
+- No error, but the logs repeat or stop: the plugin is waiting for something. Look at the bot while it is stuck: its open menu, chat (server messages often explain it), inventory and events with get_bot_state, the world with inspect_world, and wait_for_event to see what happens next. Then compare with what the code expects.
 - Fix the cause with the smallest change: help the bot (close a menu, respawn, move it, rejoin), change a setting with save_plugin mode "options", or restart the run. Only edit the code when the plugin is editable and the code is wrong.
 - Some plugins (profile scripts and built-ins) are not editable. Never offer to change their code; use settings and the bot tools, and if it is a bug in the plugin, give the user a short, plain report they can send to its author: what they ran, what happened and the last error.
 - After a fix, check again with diagnose_run or wait_for_event that it works.
@@ -756,8 +760,8 @@ export class McpManager {
       `Build a JNbot chain: ${request}\n\nCall get_jnbot_context, get_plugin mode "actions" for the available actions and mode "automations" for alt tags. Use setup code only when the steps alone cannot do it. Then save it with save_automation.`);
     prompt('schedule', 'Schedule a plugin', 'Run a plugin or chain at a set time, or whenever its cooldown is ready.', ({ request }) =>
       `Set this up in JNbot: ${request}\n\nCall get_jnbot_context, list_plugins and get_plugin mode "automations". Use a schedule for fixed times, or turn on auto-run on an existing cooldown for "as soon as it's ready", then save it with save_automation.`);
-    prompt('debug-run', 'Fix a stuck plugin', 'Find out why a plugin or bot is stuck or not working, and fix it.', ({ request }) =>
-      `Help me with this in JNbot: ${request}\n\nUse get_jnbot_context to find the run or bot, then diagnose_run. Explain the cause simply, fix it with the smallest change (help the bot, change a setting, restart, or edit the code only if the plugin is editable), and check again that it works.`);
+    prompt('debug-run', 'Fix a stuck plugin', 'Find out why a plugin or bot is stuck, shows errors or is not working, and fix it.', ({ request }) =>
+      `Help me with this in JNbot: ${request}\n\nDo not ask me for code or logs: call get_jnbot_context (see recentProblems and activeRuns), then diagnose_run, and read the plugin source with get_plugin mode "source" if the code is wrong. Explain the cause simply, fix it with the smallest change (help the bot, change a setting, restart, or edit the code only if the plugin is editable), and check again that it works.`);
   }
 
   tools(client: McpClientContext): McpToolDefinition[] {

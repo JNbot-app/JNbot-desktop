@@ -189,7 +189,7 @@ function Notifications(): React.JSX.Element {
       open={open}
       onOpenChange={openChange}
     >
-      <Badge count={unread} overflowCount={99} offset={[-8, 8]}>
+      <Badge size="small" count={unread} overflowCount={99} offset={[-2, 2]}>
         <Button
           type="text"
           shape="circle"

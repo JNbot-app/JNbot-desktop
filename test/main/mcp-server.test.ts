@@ -95,7 +95,10 @@ describe('MCP tool catalog', () => {
       profileId: 1,
       profileKey: 'jartex',
       activeBots: { toArray: () => [{ botId: 1, origin: 'mcp', username: 'BotOne', status: 'connected', version: '1.8.9' }] },
-      activeScripts: { toObject: () => ({}) },
+      activeScripts: Object.assign([{ pluginId: 'farm', scriptId: 'farm' }], { toObject: () => ({}) }),
+      consoleHandler: {
+        recentProblems: () => [{ pluginId: 'farm', name: 'Farm', crashes: 1, errors: 0, warnings: 0, lastAt: 0, lastMessage: 'boom' }],
+      },
     };
     const bridge = new McpBotBridge({
       getRuntimeSummaries: () => [{ profileKey: 'jartex', bots: 1, scripts: 0 }],
@@ -110,6 +113,9 @@ describe('MCP tool catalog', () => {
       bots: [expect.objectContaining({ target: { profileKey: 'jartex', account: 'BotOne' } })],
     })]);
     expect(bridge.context(['jartex'])[0]).not.toHaveProperty('accounts');
+    expect(bridge.context(['jartex'])[0].recentProblems).toEqual([
+      expect.objectContaining({ pluginId: 'farm', crashes: 1, running: true, lastMessage: 'boom' }),
+    ]);
     expect(bridge.context(['jartex'], 'zola')[0]).toMatchObject({
       accountMatches: {
         query: 'zola',

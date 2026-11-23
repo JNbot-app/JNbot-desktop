@@ -1,6 +1,8 @@
 import type ScriptHandler from '../ScriptHandler';
 import type Bot from '../Bot';
 import type Script from '../Script';
+import type ProfileRuntime from '../ProfileRuntime';
+import { redactMcpValue } from './security';
 import { backendMessaging } from '../../messaging';
 import { randomUUID } from 'node:crypto';
 import type { McpBotTarget } from '../../../../common/mcp';
@@ -126,12 +128,28 @@ export class McpBotBridge {
             port: bot.port,
           })),
           activeRuns: this.listActiveRuns(runtime.profileId).map((run) => ({
-            runId: run.id ?? run.instanceId,
-            name: run.name ?? run.scriptName,
-            status: run.status,
+            runId: run.instanceId,
+            pluginId: run.pluginId,
+            name: run.name,
           })),
+          ...this.recentProblems(runtime),
         };
       });
+  }
+
+  /** Plugins that crashed or logged errors recently; diagnose_run explains one. */
+  private recentProblems(runtime: ProfileRuntime) {
+    const problems = runtime.consoleHandler.recentProblems();
+    if (!problems.length) return {};
+    const running = new Set([...runtime.activeScripts].flatMap((run) => [run.pluginId, run.scriptId]));
+    return {
+      recentProblems: problems.slice(0, 5).map(({ lastAt, lastMessage, ...problem }) => ({
+        ...problem,
+        running: running.has(problem.pluginId),
+        lastAt: new Date(lastAt).toISOString(),
+        lastMessage: redactMcpValue(lastMessage),
+      })),
+    };
   }
 
   target(target: McpBotTarget): BotTarget {
