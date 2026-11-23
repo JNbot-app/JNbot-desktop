@@ -14,6 +14,8 @@ import DiscordStatsGrid from '../components/discord/DiscordStatsGrid';
 import DiscordRoleManager from '../components/discord/DiscordRoleManager';
 import DiscordActivityFeed from '../components/discord/DiscordActivityFeed';
 import DiscordCommandsGrid from '../components/discord/DiscordCommandsGrid';
+import DiscordWelcome from '../components/discord/DiscordWelcome';
+import { useWelcome } from '../components/other/FeatureWelcome';
 
 const MAX_ACTIVITY = 60;
 
@@ -29,6 +31,7 @@ const Discord: React.FC = () => {
   const savedRoles: string[] = discord.roles ?? [];
   const blockedRoles: string[] = discord.blockedRoles ?? [];
 
+  const [welcome, dismissWelcome] = useWelcome(!savedToken && !isActive);
   const [stats, setStats] = useState<DiscordStats>({ online: false });
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -92,6 +95,8 @@ const Discord: React.FC = () => {
       ? `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot+applications.commands&permissions=2147485696`
       : null;
   }, [stats]);
+
+  if (welcome) return <DiscordWelcome onStart={dismissWelcome} />;
 
   return (
     <Flex vertical gap={token.marginLG}>

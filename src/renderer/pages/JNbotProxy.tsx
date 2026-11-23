@@ -3,6 +3,8 @@ import { Col, Flex, Row, theme } from 'antd';
 import ProxyHeader from '../components/proxy/ProxyHeader';
 import ProxyCard from '../components/proxy/ProxyCard';
 import RecordingList from '../components/proxy/RecordingList';
+import ProxyWelcome from '../components/proxy/ProxyWelcome';
+import { useWelcome } from '../components/other/FeatureWelcome';
 import {
   useSettingsStore,
   selectScripts,
@@ -17,6 +19,7 @@ const JNbotProxy: React.FC = () => {
   const sessions = proxyInfo?.sessions ?? [];
   const proxyInstanceId = scripts.getInstanceIdsByName('jnbotproxy')[0];
   const isActive = !!proxyInstanceId;
+  const [welcome, dismissWelcome] = useWelcome(!isActive, 'proxy');
 
   useEffect(() => {
     const scriptInstanceId = scripts.getInstanceIdsByName('jnbotproxy')[0];
@@ -32,6 +35,8 @@ const JNbotProxy: React.FC = () => {
   const stopProxy = () => {
     scripts.stop(proxyInstanceId);
   };
+
+  if (welcome) return <ProxyWelcome onStart={dismissWelcome} />;
 
   return (
     <Flex vertical gap={token.marginLG} style={{ width: '100%' }}>

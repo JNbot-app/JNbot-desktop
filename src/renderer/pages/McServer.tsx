@@ -23,6 +23,8 @@ import type {
   ShareWorldValues,
 } from '../components/mcServer/types';
 import useAppApi from '../hooks/useAppApi';
+import ServerWelcome from '../components/mcServer/ServerWelcome';
+import { useWelcome } from '../components/other/FeatureWelcome';
 
 type DialogType = 'create' | 'join' | 'share';
 
@@ -294,6 +296,10 @@ const McServer: React.FC = () => {
     });
   };
 
+  const [welcome, dismissWelcome] = useWelcome(
+    !loading && !loadError && servers.length === 0,
+  );
+
   const hosted = useMemo(
     () => servers.filter((server) => server.role === 'host'),
     [servers],
@@ -312,6 +318,8 @@ const McServer: React.FC = () => {
       />
     );
   }
+
+  if (welcome) return <ServerWelcome onStart={dismissWelcome} />;
 
   return (
     <Flex vertical gap={token.marginLG}>
