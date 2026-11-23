@@ -1,7 +1,8 @@
-import React, { useContext, useState } from 'react';
+import React, { lazy, Suspense, useContext, useState } from 'react';
 import {
   Avatar,
   Badge,
+  Skeleton,
   Space,
   Tooltip,
   Typography,
@@ -18,6 +19,9 @@ import { formatJoinCountdown } from '../../../utils/joinQueue';
 import ActiveBotActions from './ActiveBotActions';
 import type { ActiveBotCardProps } from './types';
 
+// Only loaded (and subscribed to the bot) once the user opens it.
+const Activity = lazy(() => import('./activity/Activity'));
+
 export const ActiveBotCard: React.FC<ActiveBotCardProps> = ({
   bot,
   selected = false,
@@ -28,6 +32,7 @@ export const ActiveBotCard: React.FC<ActiveBotCardProps> = ({
   const { token } = antTheme.useToken();
   const { openAccountProfile } = useContext(AppContext);
   const [isHovered, setIsHovered] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
 
   const status = bot.status;
   const isPaused = bot.paused;
@@ -35,7 +40,7 @@ export const ActiveBotCard: React.FC<ActiveBotCardProps> = ({
   const isOnline = status === 'connected';
   const isFailed = status === 'failed';
   const isQueued = status === 'queued';
-  const isDisabled = bot.origin === 'minecraft' || bot.status !== "connected";
+  const isDisabled = bot.origin === 'minecraft' || bot.status !== 'connected';
   const isClickable = Boolean(onSelect) && !isDisabled;
 
   const getStatusIcon = () => {
@@ -49,7 +54,9 @@ export const ActiveBotCard: React.FC<ActiveBotCardProps> = ({
       case 'paused':
         return <PauseOutlined style={{ color: token.colorInfo }} />;
       default:
-        return <ClockCircleOutlined style={{ color: token.colorTextSecondary }} />;
+        return (
+          <ClockCircleOutlined style={{ color: token.colorTextSecondary }} />
+        );
     }
   };
 
@@ -91,105 +98,144 @@ export const ActiveBotCard: React.FC<ActiveBotCardProps> = ({
 
   return (
     <div
-      onClick={handleClick}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: compact ? '8px 10px' : '10px 12px',
         borderRadius: token.borderRadius,
         border: `1px solid ${borderColor}`,
         backgroundColor: bgColor,
-        cursor: isDisabled ? 'not-allowed' : isClickable ? 'pointer' : 'default',
         opacity: isDisabled ? 0.6 : 1,
         transition: 'all 0.15s ease',
-        gap: compact ? 8 : 10,
         width: '100%',
         boxSizing: 'border-box',
       }}
     >
       <div
+        onClick={handleClick}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
         style={{
           display: 'flex',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: compact ? '8px 10px' : '10px 12px',
+          cursor: isDisabled
+            ? 'not-allowed'
+            : isClickable
+              ? 'pointer'
+              : 'default',
           gap: compact ? 8 : 10,
-          flex: 1,
-          minWidth: 0,
         }}
       >
-        <div style={{ position: 'relative', flexShrink: 0 }}>
-          <Badge status={badgeStatus} offset={compact ? [-4, 4] : [-6, 6]}>
-            <Avatar
-              shape="square"
-              size={compact ? 36 : 40}
-              src={`https://crafthead.net/avatar/${bot.username || 'steve'}?size=128&default=MHF_Steve`}
-            />
-          </Badge>
-        </div>
-
         <div
           style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: compact ? 8 : 10,
             flex: 1,
             minWidth: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
           }}
         >
-          <Typography.Text
-            strong
-            ellipsis
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <Badge status={badgeStatus} offset={compact ? [-4, 4] : [-6, 6]}>
+              <Avatar
+                shape="square"
+                size={compact ? 36 : 40}
+                src={`https://crafthead.net/avatar/${bot.username || 'steve'}?size=128&default=MHF_Steve`}
+              />
+            </Badge>
+          </div>
+
+          <div
             style={{
-              cursor: !isClickable ? 'pointer' : undefined,
-              fontSize: compact ? 13 : 14,
-              lineHeight: '18px',
-            }}
-            onClick={(e) => {
-              if (!isClickable && openAccountProfile) {
-                e.stopPropagation();
-                openAccountProfile(bot.username);
-              }
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
             }}
           >
-            {bot.username}
-          </Typography.Text>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            {displayStatus !== 'connected' && (
-              <Space size={4} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-                {getStatusIcon()}
-                <Tooltip
-                  title={
-                    displayStatus === 'queued'
-                      ? 'You can change the queue delay in settings > scripts > Bot join delay'
-                      : undefined
-                  }
-                >
-                  <Typography.Text
-                    type={isFailed ? 'danger' : 'secondary'}
-                    style={{
-                      fontSize: 12,
-                      color: isPaused ? token.colorInfo : undefined,
-                    }}
-                  >
-                    {displayStatus}
-                    {displayStatus === 'queued' && now && (
-                      <> · joins in {formatJoinCountdown(bot.joinAt, now)}</>
-                    )}
-                  </Typography.Text>
-                </Tooltip>
-              </Space>
-            )}
-            <Typography.Text type="secondary" ellipsis style={{ fontSize: 12, minWidth: 0 }}>
-              {bot.SCRIPT_ID || bot.SCRIPT_NAME}
+            <Typography.Text
+              strong
+              ellipsis
+              style={{
+                cursor: !isClickable ? 'pointer' : undefined,
+                fontSize: compact ? 13 : 14,
+                lineHeight: '18px',
+              }}
+              onClick={(e) => {
+                if (!isClickable && openAccountProfile) {
+                  e.stopPropagation();
+                  openAccountProfile(bot.username);
+                }
+              }}
+            >
+              {bot.username}
             </Typography.Text>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                minWidth: 0,
+              }}
+            >
+              {displayStatus !== 'connected' && (
+                <Space size={4} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                  {getStatusIcon()}
+                  <Tooltip
+                    title={
+                      displayStatus === 'queued'
+                        ? 'You can change the queue delay in settings > scripts > Bot join delay'
+                        : undefined
+                    }
+                  >
+                    <Typography.Text
+                      type={isFailed ? 'danger' : 'secondary'}
+                      style={{
+                        fontSize: 12,
+                        color: isPaused ? token.colorInfo : undefined,
+                      }}
+                    >
+                      {displayStatus}
+                      {displayStatus === 'queued' && now && (
+                        <> · joins in {formatJoinCountdown(bot.joinAt, now)}</>
+                      )}
+                    </Typography.Text>
+                  </Tooltip>
+                </Space>
+              )}
+              <Typography.Text
+                type="secondary"
+                ellipsis
+                style={{ fontSize: 12, minWidth: 0 }}
+              >
+                {bot.SCRIPT_ID || bot.SCRIPT_NAME}
+              </Typography.Text>
+            </div>
           </div>
         </div>
-      </div>
 
-      <ActiveBotActions bot={bot} compact={compact} />
+        <ActiveBotActions
+          bot={bot}
+          compact={compact}
+          activityOpen={activityOpen}
+          onToggleActivity={() => setActivityOpen((open) => !open)}
+        />
+      </div>
+      {activityOpen && (
+        <div
+          style={{
+            padding: compact ? '8px 10px' : '10px 12px',
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <Suspense
+            fallback={<Skeleton active paragraph={{ rows: 2 }} title={false} />}
+          >
+            <Activity botId={bot.botId} />
+          </Suspense>
+        </div>
+      )}
     </div>
   );
 };

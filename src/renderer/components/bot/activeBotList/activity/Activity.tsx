@@ -8,7 +8,6 @@ import {
   type BotActivitySnapshot,
 } from 'common/botActivity';
 import useNow from 'renderer/hooks/useNow';
-import type { BotInfo } from '../../types';
 import useBotActivity from '../../useBotActivity';
 import ActivityTaskRow from './ActivityTaskRow';
 import RecentTrail from './RecentTrail';
@@ -21,8 +20,8 @@ const STATE_TAG: Record<BotActivitySnapshot['state'], { color: string; label: st
   finished: { color: 'default', label: 'Finished' },
 };
 
-const Activity: FC<{ selectedBot: BotInfo }> = ({ selectedBot }) => {
-  const activity = useBotActivity(selectedBot.botId);
+const Activity: FC<{ botId: number }> = ({ botId }) => {
+  const activity = useBotActivity(botId);
   const now = useNow(1000);
 
   if (!activity)

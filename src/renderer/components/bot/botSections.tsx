@@ -7,7 +7,6 @@ import {
   EnvironmentOutlined,
   InfoCircleOutlined,
   MessageOutlined,
-  NodeIndexOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import botEvents from '../../utils/botEvents';
@@ -15,7 +14,6 @@ import type { BotInfo, ChatData, TabKey } from './types';
 
 // Sections are code-split so only the one being viewed is ever loaded.
 const Chat = lazy(() => import('./tabs/Chat'));
-const Activity = lazy(() => import('./tabs/activity/Activity'));
 const Actions = lazy(() => import('./tabs/Actions'));
 const Inventory = lazy(() => import('./tabs/Inventory'));
 const Movement = lazy(() => import('./tabs/Movement'));
@@ -37,12 +35,6 @@ export const BOT_SECTIONS: BotSection[] = [
     label: 'Chat',
     icon: <MessageOutlined />,
     render: (bot, small) => <Chat selectedBot={bot} small={small} />,
-  },
-  {
-    key: 'activity',
-    label: 'Activity',
-    icon: <NodeIndexOutlined />,
-    render: (bot) => <Activity selectedBot={bot} />,
   },
   {
     key: 'actions',
