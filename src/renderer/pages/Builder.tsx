@@ -8,6 +8,8 @@ import type { BuildSpec } from 'common/builder/spec';
 import BlueprintPreview from '../components/builder/BlueprintPreview';
 import BuilderToolbar from '../components/builder/BuilderToolbar';
 import BuildAssistant from '../components/builder/BuildAssistant';
+import BuilderWelcome from '../components/builder/BuilderWelcome';
+import { useWelcome } from '../components/other/FeatureWelcome';
 import SpecEditor from '../components/builder/SpecEditor';
 
 const STORAGE_KEY = 'builder.spec';
@@ -23,6 +25,15 @@ const loadText = () => {
     return localStorage.getItem(STORAGE_KEY) ?? pretty(EXAMPLE_SPECS.cottage);
   } catch {
     return pretty(EXAMPLE_SPECS.cottage);
+  }
+};
+
+/** First visit: nothing designed here yet. */
+const isNew = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === null;
+  } catch {
+    return false;
   }
 };
 
@@ -44,6 +55,7 @@ function build(text: string): Result {
 
 const Builder = () => {
   const { token } = theme.useToken();
+  const [welcome, dismissWelcome] = useWelcome(isNew(), 'builder');
   const [text, setText] = useState(loadText);
   const [imported, setImported] = useState<Blueprint>();
   const [layer, setLayer] = useState<number>();
@@ -67,11 +79,17 @@ const Builder = () => {
   };
   // Builds sent by an MCP client (e.g. Claude), also one sent before this page opened.
   useEffect(() => {
-    const load = (spec?: BuildSpec) => spec && edit(pretty(spec));
+    const load = (spec?: BuildSpec) => {
+      if (!spec) return;
+      dismissWelcome();
+      edit(pretty(spec));
+    };
     window.ipcRenderer.get('BUILDER_TAKE_SPEC').then(load).catch(() => undefined);
     return window.ipcRenderer.on('BUILDER_SPEC', load);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (welcome) return <BuilderWelcome onStart={dismissWelcome} />;
 
   return (
     <Card styles={{ body: { padding: 0, height: '100%' } }} style={{ height: 'calc(100vh - 8rem)', overflow: 'hidden' }}>
