@@ -22,6 +22,7 @@ const files = [
   'profileCreation.ts',
   'profileUiSchema.ts',
   'scriptKinds.ts',
+  'serverDetection.ts',
   'share.ts',
   'statsHistory.ts',
   'triggers.ts',

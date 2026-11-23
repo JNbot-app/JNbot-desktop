@@ -47,7 +47,11 @@ function join(value: unknown, reference: (raw: unknown) => ProfilePluginReferenc
   if (v.kind === 'command') return { kind: 'command', command: text(v.command, 'gamemodes', 'a join command') };
   if (v.kind !== 'selector' || (v.pick !== 'name' && v.pick !== 'slot')) fail('gamemodes', 'Choose a valid join method.');
   const hotbarSlot = number(v.hotbarSlot, 'gamemodes', 'hotbar slot (1–9)', 1, 9, true);
-  return v.pick === 'name' ? { kind: 'selector', hotbarSlot, pick: 'name' } : {
+  // A name pick may keep a menu slot to fall back on.
+  return v.pick === 'name' ? {
+    kind: 'selector', hotbarSlot, pick: 'name',
+    ...(v.staticSlot !== undefined && { staticSlot: number(v.staticSlot, 'gamemodes', 'menu slot (0–53)', 0, 53, true) }),
+  } : {
     kind: 'selector', hotbarSlot, pick: 'slot', staticSlot: number(v.staticSlot, 'gamemodes', 'menu slot (0–53)', 0, 53, true),
   };
 }

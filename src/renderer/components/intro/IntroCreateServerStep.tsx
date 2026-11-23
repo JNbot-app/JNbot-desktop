@@ -13,6 +13,8 @@ import { createCustomProfile } from '../../../common/createCustomProfile';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import ServerAddressField from '../profiles/ServerAddressField';
 import { guessServerName, iconColor } from '../profiles/wizardUtils';
+import ServerGamemodeFinder from '../profiles/ServerGamemodeFinder';
+import { applyServerDetection } from '../../../common/serverDetection';
 
 const { Text } = Typography;
 
@@ -107,6 +109,22 @@ const IntroCreateServerStep = ({ onBack, onCreated }: IntroCreateServerStepProps
           />
         </Flex>
       </Form>
+
+      <div>
+        <ServerGamemodeFinder
+          host={draft.host}
+          port={draft.port}
+          onApply={(detection, names) =>
+            patch({
+              onlineMode: detection.onlineMode,
+              advanced: applyServerDetection(draft.advanced ?? {}, detection, names),
+            })
+          }
+        />
+        {!!draft.advanced?.gamemodes?.length && (
+          <Text type="secondary">Gamemodes: {draft.advanced.gamemodes.join(', ')}</Text>
+        )}
+      </div>
 
       <Flex justify="space-between" gap={token.marginSM}>
         <Button icon={<LeftOutlined />} onClick={onBack}>

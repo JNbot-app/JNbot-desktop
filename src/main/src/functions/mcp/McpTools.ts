@@ -6,7 +6,7 @@ import type McpManager from './McpManager';
 import { buildStructure, builderGuide, type BuildToolArgs } from './McpBuilder';
 import { MAX_NOTE_KEY, MAX_NOTE_TEXT } from './McpNotes';
 
-export type McpPack = 'observe' | 'control' | 'code' | 'plugins';
+export type McpPack = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
 
 export interface McpClientContext {
   id: string;
@@ -104,6 +104,86 @@ export const scheduleSchema = z.object({
   enabled: z.boolean().optional().describe('Defaults to true. A disabled schedule does not run.'),
   options: z.record(z.string(), z.unknown()).optional().describe('Plugin option overrides for these runs, e.g. { "$preset": "<preset id>" } to use a preset.'),
 }).strict();
+
+const plainPluginId = z.string().regex(/^[a-z0-9]+$/i).describe('Plugin ID from list_plugins.');
+const hexColor = z.string().regex(/^#[\da-f]{6}$/i).describe('Hex color like #E6BF4C.');
+const itemName = z.string().trim().min(1).max(40);
+const accountName = z.string().trim().regex(/^[A-Za-z0-9_]{3,16}$/, 'Use a Minecraft username: 3–16 letters, digits or underscores.');
+
+export const joinBehaviourSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('auto') }).strict(),
+  z.object({ kind: z.literal('direct') }).strict(),
+  z.object({ kind: z.literal('command'), command: z.string().trim().min(1).max(256) }).strict(),
+  z.object({
+    kind: z.literal('selector'),
+    hotbarSlot: z.number().int().min(1).max(9),
+    pick: z.enum(['name', 'slot']).describe('name: click the menu item named like the gamemode; slot: click staticSlot.'),
+    staticSlot: z.number().int().min(0).max(53).optional().describe('Menu slot; required when pick is slot.'),
+  }).strict(),
+  z.object({ kind: z.literal('action'), pluginId: plainPluginId.describe('Action plugin that joins the gamemode; it gets the gamemode as its first arg.') }).strict(),
+]);
+
+export const saveProfileSchema = z.object({
+  profileKey: profileKeyInput.optional().describe('Profile to edit. Omit to create one.'),
+  copyFrom: profileKeyInput.optional().describe('Create an editable copy of this profile (for example a built-in one) instead of an empty profile.'),
+  name: z.string().trim().min(1).max(60).optional().describe('Display name. Required to create without copyFrom.'),
+  host: z.string().trim().min(1).max(253).regex(/^[^\s/:]+$/, 'Give the address without port or protocol.').optional().describe('Server address without port. Required to create without copyFrom.'),
+  port: z.number().int().min(1).max(65535).optional().describe('Defaults to 25565.'),
+  onlineMode: z.boolean().optional().describe('true for premium (Microsoft) servers, false for cracked ones.'),
+  shortName: z.string().trim().max(12).optional(),
+  icon: z.string().max(2000).nullable().optional().describe('HTTP(S) image URL, or null for none.'),
+  color: hexColor.optional(),
+  ips: z.array(z.string().trim().min(1).max(253)).max(20).optional().describe('Other addresses of the server; host is always included.'),
+  gamemodes: z.array(z.string().regex(/^[a-z\d]+$/i, 'Letters and digits only.').max(40)).min(1).max(50).optional().describe('The full gamemode list. Removing a gamemode also removes its ranks, gkits and join method.'),
+  kitGamemodes: z.array(z.string().max(40)).max(50).optional().describe('Full list of gamemodes that have gkits.'),
+  defaultGamemode: z.string().max(40).optional(),
+  ranksGkits: z.record(z.string().max(40), z.object({
+    ranks: z.record(itemName, z.object({ price: z.number().min(0), color: hexColor }).strict()).optional().describe('The gamemode\'s full rank list: { name: { price, color } }.'),
+    gkits: z.record(itemName, z.number().min(0)).optional().describe('The gamemode\'s full gkit list: { name: price }.'),
+  }).strict().nullable()).optional().describe('Per gamemode. Gamemodes and lists left out keep theirs; null clears a gamemode\'s ranks and gkits.'),
+  joinBehaviours: z.record(z.string().max(40), joinBehaviourSchema.nullable()).optional().describe('How bots get into each gamemode after joining the server: auto (detect), direct (the server puts them there), command, selector (hotbar menu) or action (plugin). Gamemodes left out keep theirs; null resets to auto.'),
+  scripts: z.array(z.object({ pluginId: plainPluginId, hidden: z.boolean().optional().describe('Hide from the dashboard; still usable by chains.') }).strict()).max(100).optional().describe('The full, ordered list of plugins on the profile\'s dashboard.'),
+  disallowedPlugins: z.array(plainPluginId).max(200).optional().describe('Full list of plugins that may not run on this profile.'),
+  botExtension: plainPluginId.nullable().optional().describe('Plugin loaded into every bot of this profile to extend or override bot methods; null removes it.'),
+  appSettingsDefaults: z.record(z.string(), z.unknown()).optional().describe('Replaces the profile\'s default app settings. Keys: version, ip, port, serverIpRotation, retryOnLoginFail, auto_v4guard, autoResourcePackAccept, joinServerTimeout, join_delay, join_delay_premium, delay_between_actions (ms), kickBehaviour { defaultAction, rules: [{ id, kickMessage, action }] } with action 0|1|2, proxy { enabled, urls }.'),
+  dryRun: z.boolean().optional().describe('Only validate and return the resulting profile; nothing is saved.'),
+  requestKey,
+}).strict().superRefine((value, ctx) => {
+  if (value.profileKey && value.copyFrom)
+    ctx.addIssue({ code: 'custom', path: ['copyFrom'], message: 'copyFrom creates a new profile; leave out profileKey.' });
+  if (!value.profileKey && !value.copyFrom)
+    for (const field of ['name', 'host'] as const) if (!value[field])
+      ctx.addIssue({ code: 'custom', path: [field], message: `Creating a profile requires ${field}.` });
+});
+
+export const saveAltsSchema = z.object({
+  profileKey: profileKeyInput,
+  upsert: z.array(z.object({
+    account: accountName.describe('Alt to add, or the stored alt to edit.'),
+    rename: accountName.optional().describe('New username for an existing alt.'),
+    premium: z.boolean().optional().describe('Microsoft account. New alts default to the server\'s onlineMode.'),
+    ranks: z.record(z.string().max(40), itemName.nullable()).optional().describe('{ gamemode: rank } from get_profile ranksGkits; null removes. Gamemodes left out keep theirs.'),
+    gkits: z.record(z.string().max(40), z.array(itemName).max(50)).optional().describe('{ gamemode: [gkit names] } replaces that gamemode\'s gkits; [] clears.'),
+  }).strict()).max(200).optional(),
+  remove: z.array(z.string().trim().min(1).max(16)).max(200).optional().describe('Accounts to remove from this profile. Always confirm with the user first.'),
+  tags: z.array(z.object({
+    name: z.string().trim().min(1).max(40).describe('Tag to change; a new name creates it.'),
+    rename: z.string().trim().min(1).max(40).optional(),
+    color: hexColor.optional(),
+    alts: z.array(z.string().trim().min(1).max(16)).max(1000).optional().describe('The tag\'s full account list.'),
+    add: z.array(z.string().trim().min(1).max(16)).max(1000).optional(),
+    remove: z.array(z.string().trim().min(1).max(16)).max(1000).optional(),
+    delete: z.boolean().optional().describe('Delete the tag (not its alts). Confirm with the user first.'),
+  }).strict()).max(50).optional().describe('Alt tags, used by chains, triggers and schedules to pick alts. Applied after upsert and remove.'),
+  requestKey,
+}).strict().refine((value) => value.upsert?.length || value.remove?.length || value.tags?.length, { message: 'Provide upsert, remove or tags.', path: ['upsert'] });
+
+export const saveAppSettingsSchema = z.object({
+  profileKey: profileKeyInput,
+  values: z.record(z.string(), z.unknown()).optional().describe('Settings to change: version, ip, port, serverIpRotation, retryOnLoginFail, auto_v4guard, autoResourcePackAccept, joinServerTimeout, join_delay, join_delay_premium, delay_between_actions (ms), kickBehaviour { defaultAction, rules: [{ id, kickMessage, action }] } with action 0|1|2, proxy { enabled, urls }.'),
+  reset: z.array(z.string().max(40)).max(20).optional().describe('Settings to set back to the profile\'s default.'),
+  requestKey,
+}).strict().refine((value) => Object.keys(value.values ?? {}).length || value.reset?.length, { message: 'Provide values or reset.', path: ['values'] });
 
 const missingForMode = (ctx: z.RefinementCtx, mode: string, field: string) =>
   ctx.addIssue({ code: 'custom', path: [field], message: `mode "${mode}" requires ${field}.` });
@@ -629,30 +709,94 @@ Returns an operation immediately; poll get_operation until terminal.`,
     ),
 
     // ---------------------------------------------------------------------------
+    // Profiles & Alts
+    // ---------------------------------------------------------------------------
+    read(
+      'get_profile',
+      'Get profile',
+      'Without profileKey: every profile this client may use (also ones not open), with whether it is editable. With profileKey: its settings as save_profile takes them: server address, gamemodes, ranks and gkits per gamemode, join methods, dashboard plugins, blocked plugins and default app settings, plus appSettings: the settings in use and which ones the user changed (save_app_settings). Profiles installed from the marketplace or a share link are read-only.',
+      z.object({ profileKey: profileKeyInput.optional() }).strict(),
+      (args, requestClient) => manager.getProfile(requestClient, args),
+    ),
+
+    write(
+      'save_profile',
+      'Save profile',
+      'Create a profile (name and host), make an editable copy of one (copyFrom), or edit one (profileKey). Fields left out keep their value; lists replace the whole list. Read get_profile first. Everything is checked before saving, and a profile from the marketplace or a share link cannot be edited: offer an editable copy instead. Every save can be undone with revert_change. Returns an operation immediately; poll get_operation until terminal.',
+      'profiles',
+      saveProfileSchema,
+      (args) => manager.saveProfile(client, args),
+    ),
+
+    read(
+      'get_alts',
+      'Get alts',
+      'List a profile\'s alt tags and stored alts with premium, whether a password is set (never the password), ranks and gkits per gamemode, and tags. query filters by name.',
+      z.object({
+        profileKey: profileKeyInput,
+        query: z.string().trim().max(64).optional(),
+        limit: z.number().int().min(1).max(500).optional().describe('Defaults to 100.'),
+      }).strict(),
+      (args, requestClient) => manager.getAlts(requestClient, args),
+    ),
+
+    write(
+      'detect_server',
+      'Detect server',
+      'Set up a server from its address: a bot joins it, opens its gamemode menu (or asks /server) and leaves. Returns the gamemodes with how to join each, the Minecraft version, whether it is premium, and saveProfile: those fields ready for save_profile. A premium server returns needsAccount; ask the user which premium alt to look with and call again with account. Takes up to a minute. Returns an operation immediately; poll get_operation until terminal.',
+      'profiles',
+      z.object({
+        host: z.string().trim().min(1).max(253).regex(/^[^\s/:]+$/, 'Give the address without port or protocol.'),
+        port: z.number().int().min(1).max(65535).optional().default(25565),
+        account: accountName.optional().describe('A stored premium alt, signed in to Microsoft in JNbot, to look with.'),
+        requestKey,
+      }).strict(),
+      (args) => manager.detectServer(client, args),
+    ),
+
+    write(
+      'save_app_settings',
+      'Save profile settings',
+      'Change the user\'s own settings for one profile (Minecraft version, join delays, timeouts, proxy, kick rules), or reset them to the profile\'s defaults. get_profile shows the current values under appSettings. Works on built-in profiles too. Can be undone with revert_change. Returns an operation immediately; poll get_operation until terminal.',
+      'profiles',
+      saveAppSettingsSchema,
+      (args) => manager.saveAppSettings(client, args),
+    ),
+
+    write(
+      'save_alts',
+      'Save alts',
+      'Add, edit (rename, premium, ranks, gkits) or remove a profile\'s alts, and create, edit or delete alt tags, in one change: if one fails, nothing is saved. Ranks and gkits must exist in the profile (get_profile). Passwords cannot be set here; the user sets them in JNbot. For a bulk import (a pasted list or file), write a plugin that calls script.requestAltUpdate instead. Works on built-in profiles too. Can be undone with revert_change. Returns an operation immediately; poll get_operation until terminal.',
+      'profiles',
+      saveAltsSchema,
+      (args) => manager.saveAlts(client, args),
+    ),
+
+    // ---------------------------------------------------------------------------
     // Change History
     // ---------------------------------------------------------------------------
     {
       name: 'list_changes',
       title: 'List changes',
-      description: 'What assistants changed recently (plugins, plugin settings, triggers, chains, cooldowns, schedules), newest first, with a changeId for revert_change.',
-      pack: 'plugins',
+      description: 'What assistants changed recently (plugins, plugin settings, triggers, chains, cooldowns, schedules, profiles, alts, alt tags, profile settings), newest first, with a changeId for revert_change.',
+      // No pack: lists only summaries, and only for this client's profiles.
       readOnly: true,
       schema: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Defaults to 20.') }).strict(),
       handler: (args, requestClient) => manager.listChanges(requestClient, args),
     },
 
-    write(
-      'revert_change',
-      'Undo change',
-      'Undo one change from list_changes: put back what it replaced, or remove what it created. Fails when the same things were changed again since; only pass force after the user agrees to lose those newer changes. Undoing a created plugin deletes it, so confirm with the user first. Returns an operation immediately; poll get_operation until terminal.',
-      'plugins',
-      z.object({
+    // No pack: the plugins or profiles permission is checked per change.
+    {
+      name: 'revert_change',
+      title: 'Undo change',
+      description: 'Undo one change from list_changes: put back what it replaced, or remove what it created. Fails when the same things were changed again since; only pass force after the user agrees to lose those newer changes. Undoing a created plugin or profile deletes it, so confirm with the user first. Returns an operation immediately; poll get_operation until terminal.',
+      schema: z.object({
         changeId: z.string().uuid(),
         force: z.boolean().optional(),
         requestKey,
       }).strict(),
-      (args) => manager.revertChange(client, args),
-    ),
+      handler: (args) => manager.revertChange(client, args),
+    },
 
     // ---------------------------------------------------------------------------
     // Documentation & Reference Tools

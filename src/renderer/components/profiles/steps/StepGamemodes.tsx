@@ -7,6 +7,8 @@ import {
   type GamemodeJoinBehaviour,
 } from '../../../../common/joinBehaviour';
 import { gamemodeKey } from '../../../../common/profiles';
+import type { ServerDetection } from '../../../../common/serverDetection';
+import ServerGamemodeFinder from '../ServerGamemodeFinder';
 import GamemodeJoinConfig from '../shared/GamemodeJoinConfig';
 import SectionHeader from '../SectionHeader';
 
@@ -22,9 +24,12 @@ export interface GamemodesValues {
 interface Props {
   value: GamemodesValues;
   onChange: (patch: Partial<GamemodesValues>) => void;
+  host: string;
+  port: number;
+  onDetected: (detection: ServerDetection, names: string[]) => void;
 }
 
-const StepGamemodes = ({ value, onChange }: Props) => {
+const StepGamemodes = ({ value, onChange, host, port, onDetected }: Props) => {
   const { token } = theme.useToken();
   const [draft, setDraft] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -60,6 +65,8 @@ const StepGamemodes = ({ value, onChange }: Props) => {
         The parts of the server bots can join. Skip this if the server has just
         one.
       </SectionHeader>
+
+      <ServerGamemodeFinder host={host} port={port} onApply={onDetected} />
 
       <Space.Compact style={{ width: '100%' }}>
         <Input

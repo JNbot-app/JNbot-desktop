@@ -193,7 +193,7 @@ function Notifications(): React.JSX.Element {
         <Button
           type="text"
           shape="circle"
-          style={{ margin: 0 }}
+          size="small"
           icon={<BellOutlined />}
           onClick={openNotifications}
           id="notifications"

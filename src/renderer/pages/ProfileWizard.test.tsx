@@ -22,6 +22,7 @@ jest.mock('../redux/settings', () => ({
   useSettingsStore: (select: (s: any) => unknown) => select({}),
   selectJNdata: () => ({ serverList: [] }),
   selectCustomProfiles: () => [],
+  selectSharedAlts: () => [],
   switchServer: jest.fn(),
   upsertCustomProfile: (p: unknown) => upsertCustomProfile(p),
 }));

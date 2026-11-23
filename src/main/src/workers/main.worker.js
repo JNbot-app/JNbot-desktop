@@ -142,6 +142,7 @@ const SCRIPTS = {
   jnbotproxy: () => require('./scripts/JNbotProxy/startProxy').default,
   mcpSession: () => require('./scripts/mcpSession').default,
   brainTask: () => require('./brain/task').default,
+  serverProbe: () => require('./serverProbe').default,
 };
 
 const missingFromScripts = ALL_SCRIPT_NAMES.filter(

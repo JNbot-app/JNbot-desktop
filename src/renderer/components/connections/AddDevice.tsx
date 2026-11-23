@@ -69,6 +69,7 @@ const AddDevice = ({ open, server, onClose }: AddDeviceProps) => {
             control: 'allow',
             code: 'ask',
             plugins: 'ask',
+            profiles: 'ask',
           },
         },
       });
