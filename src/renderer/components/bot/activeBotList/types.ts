@@ -29,4 +29,7 @@ export interface ActiveBotCardProps {
 export interface ActiveBotActionsProps {
   bot: ActiveBot;
   compact?: boolean;
+  activityOpen?: boolean;
+  /** Shows the activity button when set. */
+  onToggleActivity?: () => void;
 }

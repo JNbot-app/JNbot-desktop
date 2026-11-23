@@ -6,6 +6,7 @@ import {
   ArrowRightOutlined,
   ReloadOutlined,
   PauseOutlined,
+  NodeIndexOutlined,
 } from '@ant-design/icons';
 import { MdPlayArrow } from 'react-icons/md';
 import type { ActiveBotActionsProps } from './types';
@@ -23,6 +24,8 @@ import {
 export const ActiveBotActions: React.FC<ActiveBotActionsProps> = ({
   bot,
   compact = false,
+  activityOpen = false,
+  onToggleActivity,
 }) => {
   if (bot.origin === 'minecraft') return null;
 
@@ -55,6 +58,17 @@ export const ActiveBotActions: React.FC<ActiveBotActionsProps> = ({
       onClick={(e) => e.stopPropagation()}
       style={{ flexShrink: 0 }}
     >
+      {onToggleActivity && status === 'connected' && (
+        <Tooltip title="Activity" key="activity">
+          <Button
+            icon={<NodeIndexOutlined />}
+            onClick={onToggleActivity}
+            type={activityOpen ? 'default' : 'text'}
+            size={btnSize}
+          />
+        </Tooltip>
+      )}
+
       {config?.pause && (
         <>
           {isPaused ? (
