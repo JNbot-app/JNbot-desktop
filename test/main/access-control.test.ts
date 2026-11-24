@@ -401,6 +401,36 @@ describe('remote active-bot access', () => {
     harness.dispose();
   });
 
+  test('publishes AI access activity only while the device may manage access', () => {
+    const harness = createHarness(MANAGE_ACCESS);
+    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
+      target: { broadcast: 'clients' },
+    });
+    const publish = () =>
+      harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
+
+    publish();
+    expect(harness.received.map(({ envelope }) => envelope.event)).toEqual(['MCP_ACTIVITY']);
+
+    harness.settings.shared.devices[0].permissions = normalizePermissions({
+      profiles: ['jartexnetwork'],
+      permissionMask: 0,
+    });
+    publish();
+    expect(harness.received).toHaveLength(1);
+    harness.dispose();
+  });
+
+  test('does not publish AI access activity to devices without access management', () => {
+    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
+    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
+      target: { broadcast: 'clients' },
+    });
+    harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
+    expect(harness.received.some(({ envelope }) => envelope.type === 'publish')).toBe(false);
+    harness.dispose();
+  });
+
   test('migrates the previous standard mask and exposes client capabilities', () => {
     const permissions = normalizePermissions({ permissionMask: 1 });
 

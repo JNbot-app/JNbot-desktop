@@ -1,4 +1,5 @@
 import { createServer, Server, Client } from 'minecraft-protocol';
+import { workerData } from 'worker_threads';
 
 import { raceAbort } from './Barrier';
 import { Participant } from './Participant';
@@ -53,8 +54,12 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
 
   constructor(config: ProxyRuntimeConfig = {}) {
     super();
-    const host = config.host || global.appSettings?.ip || '127.0.0.1';
-    const port = config.port || Number(global.appSettings?.port || 25565) || 25565;
+    // Same upstream as a direct join: the profile's IP, else the server's default.
+    const server = workerData?.profile?.data;
+    const [ip, ipPort] = (global.appSettings?.ip || server?.defaultIp || '127.0.0.1').trim().split(':');
+    const host = config.host || ip;
+    const port =
+      config.port || Number(ipPort || global.appSettings?.port || server?.defaultPort) || 25565;
     const isLocalServer = (host === '127.0.0.1' || host === 'localhost') && port === 25565;
     this.config = {
       ...config,

@@ -40,6 +40,7 @@ import McpProfiles, { type AltsInput, type ProfileInput } from './McpProfiles';
 import { detectServer } from '../ServerDetector';
 import { applyServerDetection, type DetectServerInput, type ServerDetectionDraft } from '../../../../common/serverDetection';
 import { diagnoseRun } from './McpDiagnostics';
+import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
 import { PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
@@ -1648,7 +1649,10 @@ export class McpManager {
   }
 
   private emitActivity() {
-    this.scriptHandler.windowHandler.sendToAll('MCP_ACTIVITY', this.snapshot());
+    const snapshot = this.snapshot();
+    this.scriptHandler.windowHandler.sendToAll('MCP_ACTIVITY', snapshot);
+    // Phones (paired or running this backend) manage AI access too.
+    backendMessaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, snapshot);
   }
 }
 
