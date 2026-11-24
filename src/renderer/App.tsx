@@ -13,6 +13,7 @@ if (window.web === undefined) {
   } else {
     window.web = true;
     if (
+      window.desktopRemote ||
       window.location.host.endsWith('.netlify.app') ||
       window.location.href.includes('p2p=true')
     ) {

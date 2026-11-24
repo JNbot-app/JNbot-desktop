@@ -5,7 +5,8 @@ import ErrorPage from './pages/ErrorPage';
 import FileDropOverlay from './components/other/FileDropOverlay';
 import * as Sentry from '@sentry/react';
 import useAppApi from './hooks/useAppApi';
-import { Button, Spin, Typography } from 'antd';
+import { Button, Flex, Spin, Typography } from 'antd';
+import { switchToLocal } from '../common/desktopRemote';
 import { LoadingOutlined } from '@ant-design/icons';
 
 const App = () => {
@@ -215,17 +216,12 @@ const App = () => {
             <Typography.Text strong style={{ fontSize: '1.3em' }}>
               {connectState}
             </Typography.Text>
-            {connectState === 'Disconnected' && (
-              <>
-                <br />
-                <Button
-                  onClick={() => window.location.reload()}
-                  style={{ marginTop: '1rem' }}
-                >
-                  Reconnect
-                </Button>
-              </>
-            )}
+            <Flex justify="center" gap="small" style={{ marginTop: '1rem' }}>
+              {connectState === 'Disconnected' && (
+                <Button onClick={() => window.location.reload()}>Reconnect</Button>
+              )}
+              {window.desktopRemote && <Button onClick={switchToLocal}>Back to local</Button>}
+            </Flex>
           </div>
         </div>
       </Sentry.ErrorBoundary>
