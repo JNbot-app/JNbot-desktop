@@ -99,6 +99,8 @@ declare global {
     web: boolean;
     /** The backend runs in this browser (jnbot-web), with full access. */
     localBackend?: boolean;
+    /** Electron window controlling a remote JNbot (see common/desktopRemote). */
+    desktopRemote?: boolean;
     peering: boolean;
     platform: NodeJS.Platform;
   }

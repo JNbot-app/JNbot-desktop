@@ -7,6 +7,8 @@ import {
   BugOutlined,
   CodeOutlined,
   MobileOutlined,
+  CloudServerOutlined,
+  DesktopOutlined,
 } from '@ant-design/icons';
 import BugReport from './other/ReportBug';
 import { CHANGELOG_TAB } from './other/botSideBar/panelTabs';
@@ -17,9 +19,12 @@ import { usePanelContext } from './other/botSideBar/SidePanelContextProvider';
 import { VscLayoutSidebarRightOff } from 'react-icons/vsc';
 import DropboxStorageIndicator from './other/DropboxStorageIndicator';
 import HelpNavButton from './other/HelpNavButton';
+import ConnectRemote from './connections/ConnectRemote';
+import { switchToLocal } from '../../common/desktopRemote';
 
 const Nav: React.FC = () => {
   const [openDialog, setOpenDialog] = useState<null | number>(null);
+  const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   const serverStatusRef = useRef<any>(null);
   const sidePanel = usePanelContext();
 
@@ -41,7 +46,9 @@ const Nav: React.FC = () => {
   };
 
   const exitApp = () => {
-    if (window.web) {
+    if (window.desktopRemote) {
+      switchToLocal();
+    } else if (window.web) {
       localStorage.removeItem('token');
       localStorage.removeItem('id');
       location.reload();
@@ -107,9 +114,18 @@ const Nav: React.FC = () => {
       onClick: openServerStatus,
       icon: <AlertOutlined />,
     },
+    ...(!window.web
+      ? [{
+          key: 'connectRemote',
+          label: 'Connect to remote',
+          icon: <CloudServerOutlined />,
+          onClick: () => setConnectRemoteOpen(true),
+        }]
+      : []),
     {
       key: 'exit',
-      label: window.web ? 'Logout' : 'Exit app',
+      label: window.desktopRemote ? 'Back to local' : window.web ? 'Logout' : 'Exit app',
+      icon: window.desktopRemote ? <DesktopOutlined /> : undefined,
       onClick: exitApp,
     },
   ];
@@ -155,6 +171,7 @@ const Nav: React.FC = () => {
 
       <ServerStatus ref={serverStatusRef} />
       <BugReport open={openDialog} toggle={toggleBugReport} />
+      <ConnectRemote open={connectRemoteOpen} onClose={() => setConnectRemoteOpen(false)} />
     </Space>
   );
 };
