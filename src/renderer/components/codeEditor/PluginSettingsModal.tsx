@@ -20,6 +20,7 @@ import { MacroInfo } from '../macros/types';
 import SettingsBuilder from '../general/scriptSettings/SettingsBuilder';
 import type { ScriptSettingsSection } from '../general/scriptSettings/ScriptSettingsProps.d';
 import { useNavigate } from 'react-router-dom';
+import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../common/pluginInfoLimits';
 
 const { TextArea } = Input;
 const { Text, Title } = Typography;
@@ -66,7 +67,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
     form.validateFields().then((values) => {
       const updatedMacro: MacroInfo = {
         ...macroData,
-        name: values.name,
+        name: values.name.trim(),
         description: values.description,
         scriptType: values.scriptType,
         banner: values.banner || undefined,
@@ -129,25 +130,25 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
                     label="Plugin Name"
                     rules={[
                       { required: true, message: 'Please enter a plugin name' },
-                      { max: 60, message: 'Name must be 60 characters or fewer' },
+                      { max: PLUGIN_NAME_MAX, message: `Name must be ${PLUGIN_NAME_MAX} characters or fewer` },
                       { whitespace: true, message: 'Name cannot be blank' },
                     ]}
                   >
-                    <Input placeholder="Enter plugin name" showCount maxLength={60} />
+                    <Input placeholder="Enter plugin name" showCount maxLength={PLUGIN_NAME_MAX} />
                   </Form.Item>
 
                   <Form.Item
                     name="description"
                     label="Description"
                     rules={[
-                      { max: 300, message: 'Description must be 300 characters or fewer' },
+                      { max: PLUGIN_DESCRIPTION_MAX, message: `Description must be ${PLUGIN_DESCRIPTION_MAX} characters or fewer` },
                     ]}
                   >
                     <TextArea
                       rows={4}
                       placeholder="Describe what your plugin does..."
                       showCount
-                      maxLength={300}
+                      maxLength={PLUGIN_DESCRIPTION_MAX}
                     />
                   </Form.Item>
 

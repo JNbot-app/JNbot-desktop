@@ -29,7 +29,6 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { MacroInfoValidator } from '../../validators/MacroValidator';
 import { savePlugin, setChain, useSettingsStore } from '../../redux/settings';
 import PlayButton from '../PlayButton';
 import PluginSettingsModal from './PluginSettingsModal';
@@ -114,7 +113,6 @@ const Nav: FC<{
   };
 
   const handlePluginSave = (updatedMacro: MacroInfo) => {
-    if (MacroInfoValidator(updatedMacro.name, updatedMacro.description)) return;
     savePlugin(updatedMacro);
     setMacroInfo(updatedMacro);
     window.localStorage.removeItem('macros_cache');

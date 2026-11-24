@@ -44,6 +44,32 @@ export interface BrainDriver {
   close(): void;
 }
 
+const INFO_CACHE = 'info-cache.json';
+
+/** changes whenever what info reads changes: the brain's files, its takes, the settings and the app build */
+function infoKey(dir: string, learn?: BrainLearnSettings) {
+  const stamp = (file: string) => {
+    try {
+      const { size, mtimeMs } = fs.statSync(file);
+      return `${path.basename(file)}:${size}:${mtimeMs}`;
+    } catch {
+      return '';
+    }
+  };
+  const list = (folder: string) =>
+    fs.existsSync(folder)
+      ? fs.readdirSync(folder).map((file) => path.join(folder, file))
+      : [];
+  return JSON.stringify([
+    stamp(workerEntryPath()),
+    learn ?? null,
+    ...list(dir)
+      .filter((file) => !file.endsWith(INFO_CACHE))
+      .map(stamp),
+    ...list(path.join(dir, 'recordings')).map(stamp),
+  ]);
+}
+
 export default class BrainTrainer {
   readonly #training = new Map<string, Promise<BrainReport>>();
 
@@ -53,13 +79,30 @@ export default class BrainTrainer {
     ) => Promise<BrainLearnSettings | undefined>,
   ) {}
 
-  /** `learn` overrides the saved settings (e.g. a goal the editor hasn't saved yet) */
+  /**
+   * `learn` overrides the saved settings (e.g. a goal the editor hasn't saved
+   * yet). Reading every take takes seconds, so the result is kept on disk
+   * until a take, the model or the settings change.
+   */
   async info(pluginId: string, learn?: BrainLearnSettings): Promise<BrainInfo> {
-    return this.#run<BrainInfo>({
+    const settings = learn ?? (await this.learnOf(pluginId));
+    const dir = brainDir(devicePath('ai'), recordingBrainName(pluginId));
+    const cacheFile = path.join(dir, INFO_CACHE);
+    const key = infoKey(dir, settings);
+    try {
+      const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+      if (cached.key === key) return cached.info as BrainInfo;
+    } catch {
+      // no cache yet
+    }
+    const info = await this.#run<BrainInfo>({
       task: 'info',
       pluginId,
-      learn: learn ?? (await this.learnOf(pluginId)),
+      learn: settings,
     });
+    if (fs.existsSync(dir))
+      fs.writeFile(cacheFile, JSON.stringify({ key, info }), () => undefined);
+    return info;
   }
 
   /** The saved model, trees included, for the "How it decides" view. */

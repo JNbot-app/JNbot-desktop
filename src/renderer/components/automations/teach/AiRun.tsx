@@ -46,7 +46,7 @@ interface AiRunProps {
   onOpenLauncher: () => void;
 }
 
-/** "Play with AI": how far it learned from the takes, and the ways to run it. */
+/** "Play with AI" (titled by the fold it sits in): how far it learned from the takes, and the ways to run it. */
 export default function AiRun({
   pluginId,
   info,
@@ -76,16 +76,9 @@ export default function AiRun({
 
   return (
     <Flex vertical gap={token.marginSM}>
-      <Flex vertical gap={token.marginXXS}>
-        <Flex align="center" gap={token.marginXS}>
-          <RobotOutlined style={{ color: token.colorPrimary }} />
-          <Text strong>Play with AI</Text>
-        </Flex>
-        <Text type="secondary">
-          Learns from all your takes and reacts to what's around it, even in a
-          different spot.
-        </Text>
-      </Flex>
+      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+        Learns from your takes and adapts to where it is.
+      </Text>
 
       {hasTakes && (
         <Flex vertical gap={token.marginXXS}>
@@ -109,8 +102,7 @@ export default function AiRun({
         <Flex gap={token.marginXS} align="baseline">
           <BulbOutlined style={{ color: token.colorWarning }} />
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {rare.name}: {rare.times} time{rare.times === 1 ? '' : 's'} so far.
-            Doing it a few more times helps the AI pick it up.
+            Do {rare.name.toLowerCase()} a few more times ({rare.times} so far).
           </Text>
         </Flex>
       )}

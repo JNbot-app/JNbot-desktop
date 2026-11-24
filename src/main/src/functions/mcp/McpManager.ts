@@ -40,6 +40,7 @@ import McpProfiles, { type AltsInput, type ProfileInput } from './McpProfiles';
 import { detectServer } from '../ServerDetector';
 import { applyServerDetection, type DetectServerInput, type ServerDetectionDraft } from '../../../../common/serverDetection';
 import { diagnoseRun } from './McpDiagnostics';
+import McpRecordings, { type ReadRecordingArgs } from './McpRecordings';
 import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
@@ -111,7 +112,18 @@ How to use the tools:
 - Alts: get_alts lists a profile's alts, ranks, gkits and tags; save_alts adds, edits or removes alts and creates, edits or deletes tags (all or nothing). You cannot see or set passwords; tell the user to enter them in JNbot. Confirm before removing alts. To import many alts at once (a pasted list or file), write and run a plugin that calls script.requestAltUpdate; JNbot asks the user to confirm.
 - Profile settings (version, join delays, proxy, kick rules…): get_profile shows them under appSettings; save_app_settings changes the user's own values. The profile's defaults (save_profile appSettingsDefaults) only apply where the user changed nothing.
 
-Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). To change an existing plugin, send only edits (find/replace) with its pluginId instead of the whole source. Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval). Then test it: start it with run_plugin (it returns the runId), and use diagnose_run to read its logs and errors and fix what fails.
+Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []).
+
+Do not guess how a server looks: a plugin that reads a menu, chat message, scoreboard or sign must match the server's real format (for example how /ah shows item names, prices and sellers). Check notes and the reference first. If the format is still unknown and you cannot safely assume it, do not write a plugin that guesses or tries to handle every possible format. Ask once: "I don't know how <thing> looks on <server>. Can I join with <alt> and look myself, or can you tell me or show me?" If the user said not to join with a bot, ask them for the details instead; if they want you to continue anyway, write it with the simplest assumption and say what you assumed.
+- Looking is read-only: join, go where needed, open the menu or run the read-only command, and read it with get_bot_state or inspect_world. Never click items, buy, sell, bid, confirm, trade, drop or use anything while looking; close the menu when done. If a step to get there could cost something (a paid warp, a confirm screen), ask first.
+- Join with an alt the user already picked for this server (see notes). Otherwise ask which alt to use once, and save it with save_note (key "alt for testing") so you do not ask again.
+- Save what you learned (the menu title, how a row or item lore is laid out, example values) with save_note, then write the plugin for exactly that format, and test it against the real server. To change an existing plugin, send only edits (find/replace) with its pluginId instead of the whole source. Poll get_operation and tell the user, in plain words, that the plugin was added (or is waiting for their approval). Then test it: start it with run_plugin (it returns the runId), and use diagnose_run to read its logs and errors and fix what fails.
+
+Plugins from recordings: a recording (a plugin with language "recording") is the user doing a task by hand; replaying it repeats the exact moves, which breaks as soon as anything is somewhere else. When the user wants a plugin from one:
+- Read it with read_recording (never get_plugin source). Start with the summary: what was done to which kinds of blocks, mobs, menus and items, which actions repeat (loop), how targets were grouped and picked, how far the player went, and the world and inventory before and after. Read the timeline or the steps of a moment only for what the summary leaves open, and other takes to see what stays the same between examples.
+- Find the goal and the rule behind it, not the coordinates: which kinds of things were targeted (and which similar ones were left alone), how the next target was picked (usually the nearest), when the player stopped (nothing left, inventory full, a count, a time), and what came before or after (a command, a menu, a tool). Menus are found by title and item name, never by slot number. If the recording stopped while there was still work nearby, it was cut short: do not copy where it ended.
+- Turn what can change into options with the recorded values as defaults: target block, mob or item types (including related kinds, like other log or ore types, when unsure), search radius (a bit beyond how far the player went), commands, menu titles, item names, counts and delays.
+- Write it as a BotMachine with one task per repeated action, guarded on what the bot sees (a target nearby, a menu open, the inventory), using bot.findBlockGroups, bot.goto and bot.mine for the world. Say in one or two plain sentences what the plugin will do and what you assumed, then save and test it as in the plugin workflow.
 
 When a plugin, script or bot is stuck, shows errors or is not working:
 - You can see everything yourself: the plugins, their code, logs, crashes and the bots. Never ask the user to paste code, errors or logs; start with diagnose_run.
@@ -158,6 +170,7 @@ export class McpManager {
   private readonly notes: McpNotes;
   private readonly changes: McpChanges;
   private readonly profiles: McpProfiles;
+  private readonly recordings: McpRecordings;
   /** Delivers resource updates to clients listening with `subscriptions/listen`. */
   private readonly bus = new InMemoryServerEventBus();
   private readonly fingerprints = new Map<string, string>();
@@ -180,6 +193,10 @@ export class McpManager {
     this.plugins = new McpPluginService(scriptHandler);
     this.notes = new McpNotes(this.storage.directory);
     this.profiles = new McpProfiles(scriptHandler);
+    this.recordings = new McpRecordings(
+      (id) => scriptHandler.automationService.get(id),
+      (id) => scriptHandler.automationService.takesDir(id),
+    );
     this.changes = new McpChanges(this.storage.directory, macros, this.plugins, this.profiles.snapshotters);
     this.docs = `${PLUGIN_AUTHORING_GUIDE}\n\n${PLUGIN_API_TYPES}`;
     this.relayClient = new McpRelayClient(
@@ -497,12 +514,18 @@ export class McpManager {
     if (pairing) {
       this.relayPairings.delete(operationId);
       if (approved) {
-        const client = this.createClient({
-          name: pairing.clientName,
-          provider: /chatgpt/i.test(pairing.clientName) ? 'chatgpt' : /claude/i.test(pairing.clientName) ? 'claude' : 'custom',
-          profileKeys: profileKeys?.length ? profileKeys : [this.scriptHandler.settings.bootstrapProfileKey],
-        });
-        this.relayClient.sendPairingDecision(pairing.pairingId, true, client.client.id, pairing.requestedScopes);
+        // Reconnecting the same assistant keeps its existing client and permissions.
+        const existing = this.clients().find(({ name }) => name === pairing.clientName);
+        const clientId = existing
+          ? profileKeys?.length
+            ? this.updateClient(existing.id, { profileKeys }).id
+            : existing.id
+          : this.createClient({
+              name: pairing.clientName,
+              provider: /chatgpt/i.test(pairing.clientName) ? 'chatgpt' : /claude/i.test(pairing.clientName) ? 'claude' : 'custom',
+              profileKeys: profileKeys?.length ? profileKeys : [this.scriptHandler.settings.bootstrapProfileKey],
+            }).client.id;
+        this.relayClient.sendPairingDecision(pairing.pairingId, true, clientId, pairing.requestedScopes);
       } else {
         this.relayClient.sendPairingDecision(pairing.pairingId, false);
       }
@@ -616,7 +639,14 @@ export class McpManager {
             };
           } catch (error) {
             console.error(`[MCP] Tool ${tool.name} failed:`, error);
-            throw error;
+            // The SDK keeps only error.message; send input problems with their details so the model can fix them.
+            if (!(error instanceof McpInputError) || !error.details) throw error;
+            const structuredContent = asStructuredContent({ error: error.message, ...error.details });
+            return {
+              content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+              structuredContent,
+              isError: true,
+            };
           }
         },
       );
@@ -755,6 +785,8 @@ export class McpManager {
     if (client.permissions.mcp.plugins === 'deny') return;
     prompt('write-plugin', 'Write a plugin', 'Create a JNbot plugin or action from a description.', ({ request }) =>
       `Create a JNbot plugin: ${request}\n\nFirst call get_plugin mode "authoring", read any reference section you need, add options for adjustable behaviour, then save it with save_plugin.`);
+    prompt('plugin-from-recording', 'Plugin from a recording', 'Turn something you recorded into a plugin that also works when things are somewhere else.', ({ request }) =>
+      `Make a JNbot plugin from my recording: ${request}\n\nFind the recording in list_plugins (language "recording"; if I did not say which, take the most recently edited one) and read it with read_recording. Work out the goal behind what I did, not the exact moves, then write the plugin as described under "Plugins from recordings".`);
     prompt('create-trigger', 'Create a trigger', 'Create a trigger that reacts to a bot event.', ({ request }) =>
       `Create a JNbot trigger: ${request}\n\nCall get_jnbot_context and get_plugin mode "automations" first, then save it with save_automation.`);
     prompt('build-chain', 'Build a chain', 'Build a chain of actions that runs on every selected alt.', ({ request }) =>
@@ -945,7 +977,11 @@ export class McpManager {
   getPlugin(client: McpClientContext, args: Record<string, unknown>) {
     const mode = String(args.mode);
     if (mode === 'source') {
-      return this.macros.getMacro(String(args.pluginId));
+      const result = this.macros.getMacro(String(args.pluginId));
+      // a recording is thousands of motion frames: never hand it over whole
+      if (result.status === 'success' && result.info?.language === 'recording')
+        return { ...result, code: undefined, recording: 'This plugin is a recording of the player. Read it with read_recording.' };
+      return result;
     }
     if (mode === 'actions') {
       const runtime = this.runtimeFor(client, String(args.profileKey));
@@ -963,6 +999,10 @@ export class McpManager {
       guide: PLUGIN_AUTHORING_GUIDE,
       referenceSections: JNBOT_REFERENCE_SECTION_IDS,
     };
+  }
+
+  readRecording(args: Record<string, unknown>) {
+    return this.recordings.read(args as unknown as ReadRecordingArgs);
   }
 
   async savePlugin(client: McpClientContext, args: Record<string, unknown>) {
@@ -1516,20 +1556,27 @@ export class McpManager {
         };
       });
 
-    const pairingApprovals: McpApprovalRequest[] = [...this.relayPairings.entries()].map(([id, pairing]) => ({
-      id,
-      clientId: '',
-      clientName: pairing.clientName,
-      tool: 'pair_mcp_client',
-      capability: 'bot_status' as const,
-      arguments: { requestedScopes: pairing.requestedScopes },
-      argumentHash: id,
-      summary: `Allow ${pairing.clientName} to connect to JNbot`,
-      risk: 'medium' as const,
-      status: 'pending' as const,
-      createdAt: Date.now(),
-      expiresAt: pairing.expiresAt,
-    }));
+    const clients = this.clients();
+    const pairingApprovals: McpApprovalRequest[] = [...this.relayPairings.entries()].map(([id, pairing]) => {
+      const existing = clients.find(({ name }) => name === pairing.clientName);
+      return {
+        id,
+        clientId: existing?.id ?? '',
+        clientName: pairing.clientName,
+        tool: 'pair_mcp_client',
+        capability: 'bot_status' as const,
+        arguments: {
+          requestedScopes: pairing.requestedScopes,
+          ...(existing && { profileKeys: this.publicClient(existing).profileKeys }),
+        },
+        argumentHash: id,
+        summary: `Allow ${pairing.clientName} to ${existing ? 'reconnect' : 'connect'} to JNbot`,
+        risk: 'medium' as const,
+        status: 'pending' as const,
+        createdAt: Date.now(),
+        expiresAt: pairing.expiresAt,
+      };
+    });
 
     return [...operationApprovals, ...pairingApprovals];
   }

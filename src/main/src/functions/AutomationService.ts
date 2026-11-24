@@ -411,7 +411,8 @@ export default class AutomationService {
     return saved;
   }
 
-  private takesDir(pluginId: string) {
+  /** where a recording's takes (examples with world snapshots) are saved */
+  takesDir(pluginId: string) {
     return path.join(
       brainDir(devicePath('ai'), recordingBrainName(pluginId)),
       'recordings',
