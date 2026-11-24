@@ -91,11 +91,14 @@ declare global {
       webRTC?: PeerSocket['webRTC'];
       setSnackbar?: PeerSocket['setSnackbar'];
       setLoadingScreen?: PeerSocket['setLoadingScreen'];
+      bootstrap?: PeerSocket['bootstrap'];
       UID?: string;
     };
     __JNdata: JNdata;
     v4guardWindow: [Window, NodeJS.Timeout, string] | null;
     web: boolean;
+    /** The backend runs in this browser (jnbot-web), with full access. */
+    localBackend?: boolean;
     peering: boolean;
     platform: NodeJS.Platform;
   }
