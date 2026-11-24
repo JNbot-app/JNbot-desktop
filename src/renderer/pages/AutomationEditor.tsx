@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Col, Flex, Row, theme } from 'antd';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Col, Flex, Row, Skeleton, theme } from 'antd';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   isRecordingSession,
@@ -21,13 +21,12 @@ import {
 } from '../redux/automationSessions';
 import { usePanelContext } from '../components/other/botSideBar/SidePanelContextProvider';
 import PluginSettingsModal from '../components/codeEditor/PluginSettingsModal';
-import { MacroInfoValidator } from '../validators/MacroValidator';
 import RecordingHeader from '../components/automations/RecordingHeader';
 import RecordingGetStarted from '../components/automations/RecordingGetStarted';
 import TakesCard from '../components/automations/TakesCard';
 import ReplayStepsCard from '../components/automations/ReplayStepsCard';
 import RunCard from '../components/automations/RunCard';
-import AiRun from '../components/automations/teach/AiRun';
+import PluginFromRecordingCard from '../components/automations/PluginFromRecordingCard';
 import useRecordingDocument from '../components/automations/hooks/useRecordingDocument';
 import useBrainInfo from '../components/automations/hooks/useBrainInfo';
 import {
@@ -35,6 +34,9 @@ import {
   newStep,
   type EditableKind,
 } from '../components/automations/automationUtils';
+
+// only loads when "Play with AI" is unfolded
+const AiRun = lazy(() => import('../components/automations/teach/AiRun'));
 
 /** A recording plugin: record takes, then replay one exactly or let the AI learn from all of them. */
 export default function AutomationEditor() {
@@ -49,7 +51,8 @@ export default function AutomationEditor() {
   const profileId = useSettingsStore((state) => state.selectedProfileId);
   const session = useActiveAutomationSession(id);
   const [editingPlugin, setEditingPlugin] = useState(false);
-  const { plugin, setPlugin, document, mutate, reload } = useRecordingDocument(id);
+  const { plugin, setPlugin, document, mutate, reload } =
+    useRecordingDocument(id);
   const {
     info,
     training,
@@ -159,7 +162,6 @@ export default function AutomationEditor() {
 
   const handleSavePlugin = useCallback(
     (updated: MacroInfo) => {
-      if (MacroInfoValidator(updated.name, updated.description)) return;
       savePlugin(updated);
       setPlugin(updated);
       window.localStorage.removeItem('macros_cache');
@@ -207,9 +209,11 @@ export default function AutomationEditor() {
     [document, mutate],
   );
 
-  if (!id || !document || !info) return null;
+  // the takes and AI state can take a moment to read: show the page without them
+  if (!id || !document) return null;
 
-  const takes = info.examples;
+  const takes = info?.examples ?? [];
+  const aiLoading = <Skeleton active paragraph={{ rows: 2 }} title={false} />;
   const replayIndex = takes.findIndex(
     (take) => take.file === document.replayTake,
   );
@@ -244,7 +248,7 @@ export default function AutomationEditor() {
         onControl={handleControl}
       />
 
-      {!takes.length && !document.steps.length && !session ? (
+      {info && !takes.length && !document.steps.length && !session ? (
         <RecordingGetStarted
           clientName={client?.username}
           onRecord={handleRecord}
@@ -256,6 +260,7 @@ export default function AutomationEditor() {
             <Flex vertical gap={token.marginLG}>
               <TakesCard
                 takes={takes}
+                loading={!info}
                 replayTake={document.replayTake}
                 onUse={async (file) => {
                   if (
@@ -279,37 +284,53 @@ export default function AutomationEditor() {
             </Flex>
           </Col>
           <Col xs={24} xl={9} xxl={8}>
-            <RunCard
-              session={running}
-              hasSteps={document.steps.length > 0}
-              takeLabel={takeLabel}
-              onReplay={() => void handleReplay('exact')}
-              onControl={handleControl}
-              ai={
-                <AiRun
-                  pluginId={id}
-                  info={info}
-                  training={training}
-                  learn={document.learn}
-                  onLearnChange={(learn) =>
-                    mutate((draft) => {
-                      draft.learn = learn;
-                    })
-                  }
-                  clientConnected={!!client}
-                  hasBot={hasBot}
-                  busy={!!session}
-                  onPractice={() =>
-                    void request('START_BRAIN_PRACTICE', {
-                      clientId: String(client?.id),
-                      pluginId: id,
-                    })
-                  }
-                  onPlayBot={() => void handleReplay('ai')}
-                  onOpenLauncher={() => navigate('/launcher')}
-                />
-              }
-            />
+            <Flex
+              vertical
+              gap={token.marginLG}
+              style={{ position: 'sticky', top: token.marginMD }}
+            >
+              <RunCard
+                session={running}
+                hasSteps={document.steps.length > 0}
+                takeLabel={takeLabel}
+                onReplay={() => void handleReplay('exact')}
+                onControl={handleControl}
+                ai={
+                  info ? (
+                    <Suspense fallback={aiLoading}>
+                      <AiRun
+                        pluginId={id}
+                        info={info}
+                        training={training}
+                        learn={document.learn}
+                        onLearnChange={(learn) =>
+                          mutate((draft) => {
+                            draft.learn = learn;
+                          })
+                        }
+                        clientConnected={!!client}
+                        hasBot={hasBot}
+                        busy={!!session}
+                        onPractice={() =>
+                          void request('START_BRAIN_PRACTICE', {
+                            clientId: String(client?.id),
+                            pluginId: id,
+                          })
+                        }
+                        onPlayBot={() => void handleReplay('ai')}
+                        onOpenLauncher={() => navigate('/launcher')}
+                      />
+                    </Suspense>
+                  ) : (
+                    aiLoading
+                  )
+                }
+              />
+              <PluginFromRecordingCard
+                name={plugin?.name ?? document.name}
+                onSetUp={() => navigate('/mcp')}
+              />
+            </Flex>
           </Col>
         </Row>
       )}

@@ -23,6 +23,7 @@ const chunkCacheExtension = require('./extensions/chunkCacheExtension.js');
 const realisticMotionExtension = require('./extensions/realisticMotionExtension.js');
 const mouseExtension = require('./extensions/mouseExtension.js');
 const abilitiesExtension = require('./extensions/abilitiesExtension.js');
+const worldExtension = require('./extensions/worldExtension.js');
 const packetThreadExtension = require('./extensions/packetThreadExtension.js');
 
 /** Built-in plugins applied to every bot. Built once so we don't recreate it
@@ -31,7 +32,7 @@ const packetThreadExtension = require('./extensions/packetThreadExtension.js');
  *  plugins installed.
  */
 // chunkCacheExtension must precede packetThreadExtension (see its header).
-const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension];
+const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension, worldExtension];
 
 function nextBotId() {
   if (!workerData?.sharedArray) return 1;

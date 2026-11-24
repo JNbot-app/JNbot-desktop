@@ -45,7 +45,12 @@ const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide })
   const { token } = theme.useToken();
   const [remember, setRemember] = useState(false);
   const activeProfileId = useSettingsStore(selectActiveServerId);
-  const [profileKeys, setProfileKeys] = useState<string[]>(activeProfileId ? [activeProfileId] : []);
+  // A reconnecting client starts from the profiles it already had.
+  const [profileKeys, setProfileKeys] = useState<string[]>(() =>
+    Array.isArray(approval.arguments.profileKeys)
+      ? (approval.arguments.profileKeys as string[])
+      : activeProfileId ? [activeProfileId] : [],
+  );
   const [deciding, setDeciding] = useState<'approve' | 'deny'>();
 
   const risk = riskStyle[approval.risk];

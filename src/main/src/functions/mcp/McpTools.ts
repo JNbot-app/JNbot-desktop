@@ -5,6 +5,7 @@ import { JNBOT_REFERENCE_SECTION_IDS } from '../../../../common/pluginMcpReferen
 import type McpManager from './McpManager';
 import { buildStructure, builderGuide, type BuildToolArgs } from './McpBuilder';
 import { MAX_NOTE_KEY, MAX_NOTE_TEXT } from './McpNotes';
+import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../../common/pluginInfoLimits';
 
 export type McpPack = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
 
@@ -222,7 +223,7 @@ export const getPluginSchema = z.object({
 
 export const savePluginSchema = z.object({
   mode: z.enum(['source', 'schema', 'options']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values.'),
-  name: z.string().min(1).max(100).optional().describe('Plugin display name. Required to create a plugin; an update keeps the current name.'),
+  name: z.string().trim().min(1).max(PLUGIN_NAME_MAX).optional().describe('Plugin display name. Required to create a plugin; an update keeps the current name.'),
   source: z.string().min(1).max(512 * 1024).optional().describe('Complete JavaScript or TypeScript plugin source. To change an existing plugin, prefer edits.'),
   edits: z.array(z.object({
     find: z.string().min(1).max(64 * 1024).describe('Exact text in the current source; must occur exactly once.'),
@@ -230,7 +231,7 @@ export const savePluginSchema = z.object({
   }).strict()).min(1).max(50).optional().describe('Source mode with pluginId: find/replace edits applied in order to the current source, instead of sending the whole source.'),
   scriptType: z.enum(['script', 'action']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []). Required to create a plugin.'),
   language: z.enum(['js', 'ts']).optional().describe('Source language. Defaults to js.'),
-  description: z.string().max(500).optional().describe('Optional short plugin description.'),
+  description: z.string().max(PLUGIN_DESCRIPTION_MAX).optional().describe('Optional short plugin description.'),
   pluginId: optionsPluginId.optional(),
   optionSchema: pluginOptionSchemaArgument.optional(),
   profileKey: profileKeyInput.optional(),
@@ -613,6 +614,24 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
       savePluginSchema,
       (args) => manager.savePlugin(client, args),
     ),
+
+    {
+      name: 'read_recording',
+      title: 'Read recording',
+      description: 'Read a recording (a plugin with language "recording" in list_plugins) without filling your context: summary (default, about 1–2k tokens however long it is) has what was done to which kinds of blocks, mobs, menus and items, the repeating loop, groups of touching blocks the player worked on and the order they were picked in, movement, and the world, inventory and held items before and after. timeline pages one line per phase (a group, a menu, a fight, a chat message); steps pages the compacted raw steps. Use fromSec/toSec to zoom in and offset/nextOffset to page. take reads another example of the same task (summary "otherTakes").',
+      pack: 'plugins',
+      readOnly: true,
+      schema: z.object({
+        pluginId,
+        detail: z.enum(['summary', 'timeline', 'steps']).optional().describe('Defaults to summary.'),
+        take: z.string().max(80).optional().describe('Another take from the summary\'s otherTakes. Defaults to the one the recording replays.'),
+        fromSec: z.number().min(0).optional().describe('timeline/steps: only from this many seconds into the recording.'),
+        toSec: z.number().min(0).optional().describe('timeline/steps: only until this many seconds into the recording.'),
+        offset: z.number().int().min(0).optional().describe('timeline/steps: nextOffset from the previous page.'),
+        limit: z.number().int().min(1).max(200).optional().describe('timeline/steps: page size (defaults 60 phases / 40 steps).'),
+      }).strict(),
+      handler: (args) => manager.readRecording(args),
+    },
 
     write(
       'run_plugin',

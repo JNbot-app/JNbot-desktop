@@ -5,7 +5,7 @@ import {
   FileTextOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { MacroInfoValidator } from '../validators/MacroValidator';
+import { pluginInfoError } from '../../common/pluginInfoLimits';
 import DisplayMacros from '../components/macros/DisplayMacros';
 import { useSettingsStore } from '../redux/settings';
 import { usePluginActions } from '../components/macros/usePluginActions';
@@ -40,7 +40,7 @@ const CreateMacroDialog: React.FC<{
     const { name, description, language } = form.getFieldsValue();
     const scriptType =
       language === 'recording' ? 'script' : form.getFieldValue('scriptType');
-    const err = MacroInfoValidator(name, description);
+    const err = pluginInfoError(name, description);
     if (err) {
       setError(err);
       return;

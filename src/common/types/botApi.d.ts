@@ -816,5 +816,46 @@ type BotPluginExtensions = {
   countInventoryItems(): number;
   dumpChunk(chunk: unknown): number[];
   dumpChunkWithPos(chunk: unknown, position: Vec3): number[];
+  /**
+   * Walk to a position, block or entity with the pathfinder. Resolves to false
+   * when it can't get there in time instead of throwing.
+   *
+   * @example
+   *   if (!(await bot.goto(chest, { range: 2 }))) return console.warn('Chest unreachable');
+   */
+  goto(
+    target: Vec3 | { x: number; y: number; z: number } | Block | Entity,
+    options?: { range?: number; timeoutMs?: number },
+  ): Promise<boolean>;
+  /**
+   * Break a block like a player: walk until it is in reach and visible, hold
+   * the best tool, dig, and pick up the drops. Resolves to false when there is
+   * nothing to break or it couldn't (unreachable, protected).
+   *
+   * @example
+   *   for (const pos of group.blocks) await bot.mine(pos);
+   */
+  mine(
+    target: Vec3 | { x: number; y: number; z: number } | Block,
+    options?: { collect?: boolean; equipTool?: boolean; timeoutMs?: number },
+  ): Promise<boolean>;
+  /** The inventory item that breaks this block fastest (and drops it); null means the empty hand. */
+  bestTool(block: Block): Item | null;
+  /**
+   * Loaded blocks that match, grouped into blocks that touch each other (also
+   * diagonally): a tree, an ore vein, a field, a build. Nearest group first;
+   * each group's blocks are sorted bottom to top, then by distance.
+   * `matching` takes block names, `*` patterns (`'*_log'`), ids or a filter.
+   *
+   * @example
+   *   const [tree] = bot.findBlockGroups({ matching: '*_log', maxDistance: 32, count: 1 });
+   *   if (tree) for (const pos of tree.blocks) await bot.mine(pos);
+   */
+  findBlockGroups(options: {
+    matching: string | number | (string | number)[] | ((block: Block) => boolean);
+    maxDistance?: number;
+    count?: number;
+    maxBlocks?: number;
+  }): { blocks: Vec3[]; base: Vec3; size: number; distance: number }[];
   actions: BotActions;
 };

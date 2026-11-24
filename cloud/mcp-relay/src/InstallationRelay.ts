@@ -10,7 +10,27 @@ import type { DesktopAttachment, DesktopFrame, RelayFrame } from './types';
 type PendingResponse = {
   resolve(response: Response): void;
   timeout: ReturnType<typeof setTimeout>;
+  /** Set for discovery calls, whose result is replayed while the desktop is offline. */
+  cacheKey?: string;
 };
+
+type JsonRpcMessage = {
+  id?: string | number | null;
+  method?: string;
+  params?: { protocolVersion?: string; cursor?: string };
+};
+
+/** Answers that let a client stay connected while JNbot is closed; tool calls explain why they fail. */
+const CACHED_METHODS = new Set([
+  'initialize',
+  'server/discover',
+  'tools/list',
+  'prompts/list',
+  'resources/list',
+  'resources/templates/list',
+]);
+const OFFLINE_MESSAGE =
+  'JNbot is not open on the computer. Ask the user to open JNbot, then try again.';
 
 type PairingRow = {
   id: string;
@@ -66,6 +86,11 @@ export class InstallationRelay extends DurableObject<Env> {
         bucket INTEGER PRIMARY KEY,
         count INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS discovery_cache (
+        key TEXT PRIMARY KEY,
+        result TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS audit (
         id TEXT PRIMARY KEY,
         timestamp INTEGER NOT NULL,
@@ -110,6 +135,8 @@ export class InstallationRelay extends DurableObject<Env> {
       if (!pending) return;
       this.pending.delete(frame.id);
       clearTimeout(pending.timeout);
+      if (pending.cacheKey && frame.status === 200)
+        this.cacheDiscovery(pending.cacheKey, frame);
       pending.resolve(
         new Response(frame.body, {
           status: Math.min(599, Math.max(200, frame.status)),
@@ -280,14 +307,21 @@ export class InstallationRelay extends DurableObject<Env> {
     const body = await request.text();
     if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES)
       return secureJson({ error: 'payload_too_large' }, 413);
+    const clientId = request.headers.get('x-jnbot-local-client') ?? '';
+    const message = this.jsonRpc(body);
+    const cacheKey = await this.discoveryKey(clientId, message, request.headers);
     const sockets = this.ctx.getWebSockets('desktop');
-    if (!sockets.length) return secureJson({ error: 'desktop_offline' }, 503);
+    if (!sockets.length)
+      return (
+        this.offlineResponse(message, cacheKey) ??
+        secureJson({ error: 'desktop_offline' }, 503)
+      );
     const id = crypto.randomUUID();
     const frame: RelayFrame = {
       type: 'request',
       id,
       installationId: request.headers.get('x-jnbot-installation') ?? '',
-      clientId: request.headers.get('x-jnbot-local-client') ?? '',
+      clientId,
       scopes: JSON.parse(request.headers.get('x-jnbot-scopes') ?? '[]'),
       nonce: crypto.randomUUID(),
       timestamp: Date.now(),
@@ -300,9 +334,78 @@ export class InstallationRelay extends DurableObject<Env> {
         this.pending.delete(id);
         resolve(secureJson({ error: 'desktop_timeout' }, 504));
       }, FORWARD_TIMEOUT_MS);
-      this.pending.set(id, { resolve, timeout });
+      this.pending.set(id, { resolve, timeout, cacheKey });
       sockets[0].send(JSON.stringify(frame));
     });
+  }
+
+  private jsonRpc(body: string): JsonRpcMessage | undefined {
+    try {
+      const message = JSON.parse(body) as unknown;
+      return message && typeof message === 'object' && !Array.isArray(message)
+        ? (message as JsonRpcMessage)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async discoveryKey(
+    clientId: string,
+    message: JsonRpcMessage | undefined,
+    headers: Headers,
+  ): Promise<string | undefined> {
+    if (!message?.method || !CACHED_METHODS.has(message.method) || message.params?.cursor)
+      return undefined;
+    const version =
+      headers.get('mcp-protocol-version') ?? message.params?.protocolVersion ?? '';
+    return `${await sha256(clientId)}|${message.method}|${version}`;
+  }
+
+  private cacheDiscovery(
+    key: string,
+    frame: Extract<DesktopFrame, { type: 'response' }>,
+  ): void {
+    // Streamed replies carry the JSON-RPC message on their last data line.
+    const json = frame.headers['content-type']?.includes('text/event-stream')
+      ? frame.body
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .pop()
+          ?.slice(5)
+      : frame.body;
+    const result = json ? (this.jsonRpc(json) as { result?: unknown } | undefined) : undefined;
+    if (!result || result.result === undefined) return;
+    this.ctx.storage.sql.exec(
+      `INSERT INTO discovery_cache (key, result, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET result = excluded.result, updated_at = excluded.updated_at`,
+      key,
+      JSON.stringify(result.result),
+      Date.now(),
+    );
+  }
+
+  /** Keeps a client connected while JNbot is closed; undefined when there is nothing to replay. */
+  private offlineResponse(
+    message: JsonRpcMessage | undefined,
+    cacheKey: string | undefined,
+  ): Response | undefined {
+    if (!message?.method) return undefined;
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    const reply = (payload: Record<string, unknown>) =>
+      secureJson({ jsonrpc: '2.0', id: message.id, ...payload });
+    if (cacheKey) {
+      const cached = this.ctx.storage.sql
+        .exec<{ result: string }>('SELECT result FROM discovery_cache WHERE key = ?', cacheKey)
+        .toArray()[0];
+      return cached ? reply({ result: JSON.parse(cached.result) }) : undefined;
+    }
+    if (message.method === 'ping') return reply({ result: {} });
+    if (message.method === 'tools/call')
+      return reply({
+        result: { content: [{ type: 'text', text: OFFLINE_MESSAGE }], isError: true },
+      });
+    return reply({ error: { code: -32000, message: OFFLINE_MESSAGE } });
   }
 
   private async revoke(request: Request): Promise<Response> {

@@ -10,6 +10,7 @@ import {
   validatePluginOptionSchema,
   type PluginOptionSchema,
 } from '../../../../common/pluginOptions';
+import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../../common/pluginInfoLimits';
 
 const NETWORK_MODULES = new Set([
   'axios',
@@ -238,8 +239,8 @@ export class McpPluginInstaller {
     const imports = this.imports(source);
     return {
       clientId: input.clientId,
-      name: input.name.slice(0, 100),
-      description: (input.description ?? '').slice(0, 500),
+      name: input.name.trim().slice(0, PLUGIN_NAME_MAX),
+      description: (input.description ?? '').slice(0, PLUGIN_DESCRIPTION_MAX),
       language: input.language ?? 'js',
       scriptType: input.scriptType ?? 'script',
       source,
@@ -286,8 +287,10 @@ export class McpPluginInstaller {
       true,
       language === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS,
     );
-    for (const diagnostic of sourceFile.parseDiagnostics)
-      errors.push(`Syntax error: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`);
+    for (const diagnostic of sourceFile.parseDiagnostics) {
+      const { line, character } = sourceFile.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
+      errors.push(`Syntax error at line ${line + 1}, column ${character + 1}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`);
+    }
 
     if (scriptType === 'action') {
       errors.push(...this.actionContract(sourceFile));
