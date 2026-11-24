@@ -220,6 +220,9 @@ function SocketHandler(): null {
       }
     };
     window.addEventListener('jnbot:remote-bootstrap', remoteBootstrap);
+    // The connection may have bootstrapped before this component mounted.
+    if (window.ipcRenderer.bootstrap)
+      remoteBootstrap(new CustomEvent('jnbot:remote-bootstrap', { detail: window.ipcRenderer.bootstrap }));
     removeListeners.push(() => window.removeEventListener('jnbot:remote-bootstrap', remoteBootstrap));
     const remoteStats = (event: Event) => {
       const data = (event as CustomEvent).detail;

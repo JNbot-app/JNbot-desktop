@@ -75,6 +75,9 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
       };
       onSave(updatedMacro);
       onClose();
+    }, () => {
+      // Invalid fields already show their error; jump to the tab holding them.
+      setActiveTab('general');
     });
   };
 
