@@ -233,7 +233,12 @@ export default class AccessControl {
   ): boolean {
     principal = this.effectivePrincipal(principal);
     try {
-      const source = decodeAddress(frame.envelope.from);
+      const { from, to, event } = frame.envelope;
+      // Re-checked on delivery: access may be revoked after subscribing.
+      if (typeof to !== 'number' && to.broadcast === 'clients') {
+        this.assertOperation(principal, remoteRestriction.clientSubscription(event));
+      }
+      const source = decodeAddress(from);
       if (source.kind === 'worker' && source.profileId > 0) {
         this.assertRuntimeProfileForPrincipal(principal, source.profileId);
         this.assertOperation(
@@ -241,14 +246,14 @@ export default class AccessControl {
           source.leafId > 0 ? USE_ACTIVE_BOTS : USE_SCRIPTS,
         );
       }
-      if (frame.envelope.event === 'profile:event') {
+      if (event === 'profile:event') {
         const publication = frame.envelope.data;
         if (publication && typeof publication === 'object') {
-          const event = Reflect.get(publication, 'event');
-          if (typeof event === 'string') {
+          const published = Reflect.get(publication, 'event');
+          if (typeof published === 'string') {
             this.assertOperation(
               principal,
-              remoteRestriction.profilePublication(event),
+              remoteRestriction.profilePublication(published),
             );
           }
         }
