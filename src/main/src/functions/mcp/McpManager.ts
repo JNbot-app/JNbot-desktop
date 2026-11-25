@@ -41,6 +41,7 @@ import { detectServer } from '../ServerDetector';
 import { applyServerDetection, type DetectServerInput, type ServerDetectionDraft } from '../../../../common/serverDetection';
 import { diagnoseRun } from './McpDiagnostics';
 import McpRecordings, { type ReadRecordingArgs } from './McpRecordings';
+import McpMarketplace, { type MarketSearchArgs } from './McpMarketplace';
 import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
@@ -87,7 +88,7 @@ Talking with the user (most important):
 
 What you can and cannot do:
 - You can only use the tools listed here. You cannot change JNbot itself: its screens, buttons, menus, settings pages or features. Never suggest that the app should be changed, redesigned or extended, and never tell the user to "add a feature".
-- When a request is not simple, solve it with what exists, in this order: 1) an existing plugin, action, chain, trigger, schedule, cooldown or preset; 2) a chain's setup code or options; 3) a new plugin or action you write with save_plugin. Combine these when needed.
+- When a request is not simple, solve it with what exists, in this order: 1) an existing plugin, action, chain, trigger, schedule, cooldown or preset; 2) one from the marketplace (get_marketplace); 3) a chain's setup code or options; 4) a new plugin or action you write with save_plugin. Combine these when needed.
 - If none of that can do it, say plainly which part is not possible and offer the closest thing that is. Do not invent features, settings or tools, and do not ask the user to wait for an app update.
 
 What things are, in app words:
@@ -108,6 +109,7 @@ How to use the tools:
 - "Run it every day at 8" is a schedule; "run it again as soon as it's ready" is turning on auto-run on its cooldown.
 - Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
 - Profiles: get_profile lists every profile (also ones that are not open) and shows one's server, gamemodes, ranks and gkits, join methods and dashboard plugins. save_profile creates, copies or edits one; read it first and change only what the user asked. Profiles from the marketplace or a share link are read-only because updates replace them: offer an editable copy (copyFrom) instead.
+- Marketplace: get_marketplace searches plugins, bundles, profiles, chains and triggers other users shared, and shows one with its code. Look there before writing something new, and read similar items as examples for how to write a plugin or chain. Say what you found and ask before installing it with install_marketplace_item. A server with a marketplace profile is installed from there instead of being created with save_profile.
 - New server: call detect_server with its address first. A bot joins, opens the gamemode menu (or asks /server) and returns gamemodes with join methods, the version and whether it is premium; pass them to save_profile. For a premium server it asks for a premium alt (account) to look with.
 - Alts: get_alts lists a profile's alts, ranks, gkits and tags; save_alts adds, edits or removes alts and creates, edits or deletes tags (all or nothing). You cannot see or set passwords; tell the user to enter them in JNbot. Confirm before removing alts. To import many alts at once (a pasted list or file), write and run a plugin that calls script.requestAltUpdate; JNbot asks the user to confirm.
 - Profile settings (version, join delays, proxy, kick rules…): get_profile shows them under appSettings; save_app_settings changes the user's own values. The profile's defaults (save_profile appSettingsDefaults) only apply where the user changed nothing.
@@ -155,6 +157,14 @@ export function asStructuredContent(result: unknown): Record<string, unknown> {
 }
 
 /** Stateless Streamable HTTP MCP endpoint backed by normal JNbot clients. */
+/** `["*"]` (or any list containing it) grants every profile; a grant needs at least one profile. */
+export function profileGrant(profileKeys: string[]): '*' | string[] {
+  if (profileKeys.includes('*')) return '*';
+  const keys = [...new Set(profileKeys.filter(Boolean))];
+  if (!keys.length) throw new Error('Choose at least one profile.');
+  return keys;
+}
+
 export class McpManager {
   private readonly storage = new McpStorage();
   private readonly botBridge: McpBotBridge;
@@ -171,6 +181,7 @@ export class McpManager {
   private readonly changes: McpChanges;
   private readonly profiles: McpProfiles;
   private readonly recordings: McpRecordings;
+  private readonly marketplace = new McpMarketplace(() => this.scriptHandler.clientEvents.shares);
   /** Delivers resource updates to clients listening with `subscriptions/listen`. */
   private readonly bus = new InMemoryServerEventBus();
   private readonly fingerprints = new Map<string, string>();
@@ -359,11 +370,7 @@ export class McpManager {
   // ===========================================================================
 
   createClient(input: { name: string; provider: McpClientGrant['provider']; profileKeys: string[] }) {
-    const profiles = input.profileKeys.includes('*') ? '*' : input.profileKeys;
-    if (profiles !== '*' && profiles.length === 0) {
-      throw new Error('Choose at least one profile.');
-    }
-
+    const profiles = profileGrant(input.profileKeys);
     const device = this.scriptHandler.deviceHandler.createDevice(input.name, {
       profiles,
       permissionMask: DEFAULT_REMOTE_PERMISSIONS,
@@ -386,7 +393,7 @@ export class McpManager {
 
     const permissions = normalizePermissions({
       ...device.permissions,
-      profiles: update.profileKeys ?? device.permissions.profiles,
+      profiles: update.profileKeys ? profileGrant(update.profileKeys) : device.permissions.profiles,
       mcp: this.permissionsFromLegacy(update, device.permissions),
     });
 
@@ -812,10 +819,11 @@ export class McpManager {
     target: McpBotTarget | undefined,
     args: Record<string, unknown>,
     execute: () => Promise<unknown>,
+    options: { summary?: string; requireApproval?: boolean } = {},
   ) {
     const profileKey = target?.profileKey ?? (typeof args.profileKey === 'string' ? args.profileKey : undefined);
     // Profile edits work on closed profiles too; bot tools check for a running profile themselves.
-    if (profileKey) this.assertGranted(client, profileKey);
+    if (profileKey) this.assertProfile(client, profileKey);
 
     const policy = client.permissions.mcp[pack] as McpPermission;
     if (policy === 'deny') {
@@ -829,8 +837,8 @@ export class McpManager {
       target,
       args,
       requestKey: typeof args.requestKey === 'string' ? args.requestKey : undefined,
-      summary: this.summary(tool, target),
-      requiresApproval: policy === 'ask',
+      summary: options.summary ?? this.summary(tool, target),
+      requiresApproval: policy === 'ask' || !!options.requireApproval,
       execute: safeExecute,
     });
 
@@ -1196,20 +1204,20 @@ export class McpManager {
   }
 
   listChanges(client: McpClientContext, args: Record<string, unknown>) {
-    return { changes: this.changes.list(this.grantedProfiles(client), Number(args.limit) || 20) };
+    return { changes: this.changes.list(this.allowedProfiles(client), Number(args.limit) || 20) };
   }
 
   getProfile(client: McpClientContext, args: Record<string, unknown>) {
     const profileKey = args.profileKey as string | undefined;
-    if (!profileKey) return { profiles: this.profiles.list(this.grantedProfiles(client)) };
-    this.assertGranted(client, profileKey);
+    if (!profileKey) return { profiles: this.profiles.list(this.allowedProfiles(client)) };
+    this.assertProfile(client, profileKey);
     return this.profiles.view(profileKey);
   }
 
   saveProfile(client: McpClientContext, args: Record<string, unknown>) {
     const input = args as ProfileInput;
-    if (input.profileKey) this.assertGranted(client, input.profileKey);
-    if (input.copyFrom) this.assertGranted(client, input.copyFrom);
+    if (input.profileKey) this.assertProfile(client, input.profileKey);
+    if (input.copyFrom) this.assertProfile(client, input.copyFrom);
     const creating = !input.profileKey;
     const device = creating && client.permissions.profiles !== '*' ? this.deviceById(client.id) : undefined;
     if (creating && client.permissions.profiles !== '*' && !device)
@@ -1220,11 +1228,13 @@ export class McpManager {
     return this.submit(client, 'save_profile', 'profiles', target, args, () =>
       this.changes.track({ clientName: client.name, summary, profileKey: input.profileKey, snapshot: 'profile' }, async () => {
         const result = this.profiles.save(input);
-        // A client limited to some profiles gets the one it created.
-        const granted = device?.permissions.profiles;
-        if (device && Array.isArray(granted) && result.profileKey)
-          this.scriptHandler.deviceHandler.updateDevice(device.id, {
-            permissions: { ...device.permissions, profiles: [...granted, result.profileKey] },
+        // A client limited to some profiles gets the one it created. Read the grant again:
+        // it may have changed while the change waited for approval.
+        const current = device && this.deviceById(device.id);
+        const granted = current?.permissions.profiles;
+        if (current && Array.isArray(granted) && result.profileKey && !granted.includes(result.profileKey))
+          this.scriptHandler.deviceHandler.updateDevice(current.id, {
+            permissions: { ...current.permissions, profiles: [...granted, result.profileKey] },
           });
         return result;
       }));
@@ -1232,7 +1242,7 @@ export class McpManager {
 
   saveAppSettings(client: McpClientContext, args: Record<string, unknown>) {
     const profileKey = String(args.profileKey);
-    this.assertGranted(client, profileKey);
+    this.assertProfile(client, profileKey);
     const values = (args.values ?? {}) as Record<string, unknown>;
     const reset = (args.reset ?? []) as string[];
     const summary = `Changed ${[...Object.keys(values), ...reset].join(', ')} in ${profileKey}`;
@@ -1250,15 +1260,43 @@ export class McpManager {
     });
   }
 
+  getMarketplace(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (profileKey) this.assertProfile(client, profileKey);
+    if (typeof args.id === 'string') return this.marketplace.view(args.id, profileKey, args.pluginId as string | undefined);
+    return this.marketplace.search(args as MarketSearchArgs);
+  }
+
+  async installMarketplaceItem(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (profileKey) this.assertProfile(client, profileKey);
+    const prepared = await this.marketplace.prepare(String(args.id), profileKey);
+    // A new profile is outside a limited grant, like creating one with save_profile.
+    if (prepared.kind === 'profile' && client.permissions.profiles !== '*')
+      throw new Error('permission_denied: this assistant cannot install profiles.');
+    const pack = prepared.kind === 'profile' ? 'profiles' : 'plugins';
+    const target = prepared.input.profileKey ? { profileKey: prepared.input.profileKey, account: 'automations' } : undefined;
+    // The approval shows what gets installed; anything the user should check first always asks.
+    return this.submit(
+      client,
+      'install_marketplace_item',
+      pack,
+      target,
+      { ...args, kind: prepared.kind, title: prepared.title },
+      prepared.install,
+      { summary: `Install ${prepared.kind} ${prepared.title} from the marketplace`, requireApproval: prepared.needsReview },
+    );
+  }
+
   getAlts(client: McpClientContext, args: Record<string, unknown>) {
     const profileKey = String(args.profileKey);
-    this.assertGranted(client, profileKey);
+    this.assertProfile(client, profileKey);
     return this.profiles.alts(profileKey, args.query as string | undefined, Number(args.limit) || 100);
   }
 
   saveAlts(client: McpClientContext, args: Record<string, unknown>) {
     const profileKey = String(args.profileKey);
-    this.assertGranted(client, profileKey);
+    this.assertProfile(client, profileKey);
     const input = args as AltsInput;
     const parts = [
       input.upsert?.length && `saved ${input.upsert.length} alt${input.upsert.length === 1 ? '' : 's'}`,
@@ -1379,11 +1417,11 @@ export class McpManager {
   // Profile, Client & Device Helpers
   // ===========================================================================
 
+  /** Every installed profile the client may use, whether or not the app has it open. */
   allowedProfiles(client: McpClientContext): string[] {
-    const all = this.scriptHandler.getRuntimeSummaries().map(({ profileKey }) => profileKey);
-    return client.permissions.profiles === '*'
-      ? all
-      : all.filter((key) => client.permissions.profiles.includes(key));
+    const all = this.scriptHandler.settings.JNdata.serverList ?? [];
+    const granted = client.permissions.profiles;
+    return granted === '*' ? all : all.filter((key) => granted.includes(key));
   }
 
   assertProfile(client: McpClientContext, profileKey?: string): void {
@@ -1392,21 +1430,14 @@ export class McpManager {
     }
   }
 
-  /** Every installed profile the client may use, open or not. */
-  grantedProfiles(client: McpClientContext): string[] {
-    const all = this.scriptHandler.settings.JNdata.serverList;
-    return client.permissions.profiles === '*' ? all : all.filter((key) => client.permissions.profiles.includes(key));
-  }
-
-  assertGranted(client: McpClientContext, profileKey: string): void {
-    if (!this.grantedProfiles(client).includes(profileKey))
-      throw new Error('permission_denied: profile is not available to this client.');
-  }
-
+  /** The profile's runtime, opened like the app opens it when it is not open yet. */
   runtimeFor(client: McpClientContext, profileKey: string) {
     this.assertProfile(client, profileKey);
-    const runtime = this.scriptHandler.getRuntimeByKey(profileKey);
-    if (!runtime) throw new Error('Profile is not currently available.');
+    const open = this.scriptHandler.getRuntimeByKey(profileKey);
+    if (open) return open;
+    const runtime = this.scriptHandler.enableProfile(profileKey);
+    void this.scriptHandler.updateActiveIps(runtime.profileId).catch((error) =>
+      console.warn('[MCP] Failed to refresh active IPs', error));
     return runtime;
   }
 

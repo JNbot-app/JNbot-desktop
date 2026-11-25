@@ -27,7 +27,7 @@ describe('MCP tool catalog', () => {
       'get_jnbot_context', 'get_bot_state', 'wait_for_event', 'diagnose_run', 'get_notes', 'save_note',
       'inspect_world', 'get_operation',
       'join_bot', 'leave_bot', 'send_bot_chat', 'move_bot', 'interact_with_world', 'manage_inventory',
-      'get_run', 'get_profile', 'get_alts', 'list_changes', 'revert_change',
+      'get_run', 'get_marketplace', 'install_marketplace_item', 'get_profile', 'get_alts', 'list_changes', 'revert_change',
       'get_jnbot_reference', 'get_builder_guide', 'build_structure',
     ]);
     expect(names).not.toContain('save_profile');
@@ -42,7 +42,7 @@ describe('MCP tool catalog', () => {
     const client = {
       permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
     };
-    expect(manager.tools(client)).toHaveLength(33);
+    expect(manager.tools(client)).toHaveLength(36);
   });
 
   test('advertises complete flat mode schemas for inspectors', () => {

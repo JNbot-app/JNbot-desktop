@@ -805,7 +805,7 @@ const inject = (bot) => {
    * filters chat messages and kick/disconnect reasons: text or `/regex/i`.
    */
   function mcpWaitForEvent({ event, match, timeoutMs } = {}) {
-    const timeout = Math.min(25_000, Math.max(1, Number(timeoutMs) || 25_000));
+    const timeout = Math.min(15_000, Math.max(1, Number(timeoutMs) || 15_000));
     const eventMap = {
       chat: 'messagestr',
       window: 'windowOpen',

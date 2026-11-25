@@ -6,6 +6,7 @@ import type McpManager from './McpManager';
 import { buildStructure, builderGuide, type BuildToolArgs } from './McpBuilder';
 import { MAX_NOTE_KEY, MAX_NOTE_TEXT } from './McpNotes';
 import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../../common/pluginInfoLimits';
+import { SHARE_KINDS } from '../../../../common/share';
 
 export type McpPack = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
 
@@ -353,7 +354,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
       jnbotContextSchema,
       (args, requestClient) => {
         const profileKey = args.profileKey as string | undefined;
-        if (profileKey) manager.runtimeFor(requestClient, profileKey);
+        if (profileKey) manager.assertProfile(requestClient, profileKey);
         return manager.getBotBridge().context(
           profileKey ? [profileKey] : manager.allowedProfiles(requestClient),
           args.accountQuery as string | undefined,
@@ -376,12 +377,13 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'wait_for_event',
       'Wait for bot event',
-      'Wait up to 25 seconds for the next event on one active bot instead of polling. Returns the event data, or timedOut: true. Use match to wait for specific chat text (for example a server reply) or kick reason.',
+      'Wait up to 15 seconds for the next event on one active bot instead of polling. Returns the event data, or timedOut: true. Use match to wait for specific chat text (for example a server reply) or kick reason.',
       z.object({
         ...targetSchema,
         event: z.enum(['chat', 'window', 'inventory', 'gamemode', 'health', 'death', 'spawn', 'kicked', 'disconnect']),
         match: z.string().max(200).optional().describe('Only resolve when the chat message or reason contains this text, or matches /regex/i.'),
-        timeoutMs: z.number().int().min(100).max(25_000).optional().describe('Defaults to 25000.'),
+        // The relay gives up after 20 seconds, so a wait must end well before that.
+        timeoutMs: z.number().int().min(100).max(15_000).optional().describe('Defaults to 15000.'),
       }).strict(),
       (args, requestClient) => {
         manager.assertProfile(requestClient, String(args.profileKey));
@@ -469,7 +471,13 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         'control',
         manager.target(args),
         args,
-        () => manager.getBotBridge().joinLogical(client.id, manager.target(args), manager.joinInput(args)),
+        // Joining opens the profile when the app has not opened it yet.
+        async () => manager.getBotBridge().joinLogical(
+          client.id,
+          manager.runtimeFor(client, String(args.profileKey)),
+          manager.target(args),
+          manager.joinInput(args),
+        ),
       ),
     ),
 
@@ -591,7 +599,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
       readOnly: true,
       schema: z.object({ profileKey: profileKeyInput }).strict(),
       handler: (args, requestClient) => {
-        manager.runtimeFor(requestClient, String(args.profileKey));
+        manager.assertProfile(requestClient, String(args.profileKey));
         return manager.getMacros().toList();
       },
     },
@@ -723,6 +731,37 @@ Returns an operation immediately; poll get_operation until terminal.`,
       }).strict(),
       (args) => manager.stopRun(client, args),
     ),
+
+    // ---------------------------------------------------------------------------
+    // Marketplace
+    // ---------------------------------------------------------------------------
+    read(
+      'get_marketplace',
+      'Search marketplace',
+      'Search the JNbot marketplace: plugins, plugin bundles, profiles, chains and triggers other users shared and the JNbot team reviewed. Check it before writing a plugin or chain the user asks for, and use its items as examples. Without id: matching items (query words must all match; profileKey keeps the ones made for that profile or for every profile), with whether they are installed. With id: one item with what it contains, what it adds (trigger rules, chain steps, profile settings) and its plugins\' code (shortened; pluginId returns one plugin\'s full code). Also reads share links the user pastes.',
+      z.object({
+        id: z.string().trim().min(1).max(300).optional().describe('Item id from a search, or a share link.'),
+        query: z.string().trim().max(100).optional(),
+        kind: z.enum(SHARE_KINDS).optional(),
+        profileKey: profileKeyInput.optional().describe('Profile a chain or trigger is meant for or would install into.'),
+        pluginId: z.string().max(80).optional().describe('With id: return this plugin\'s full code.'),
+        limit: z.number().int().min(1).max(50).optional().describe('Defaults to 20.'),
+      }).strict(),
+      (args, requestClient) => manager.getMarketplace(requestClient, args),
+    ),
+
+    // No pack: plugins or profiles permission is checked per kind.
+    {
+      name: 'install_marketplace_item',
+      title: 'Install from marketplace',
+      description: 'Install a marketplace item (or a share link) from get_marketplace: a plugin, bundle or profile, or a chain or trigger into profileKey. Plugins the user already has with other code are kept and the shared one is added as a copy. Items the JNbot team did not review, new publishers and plugin updates always wait for the user\'s approval. Installing the same version again changes nothing. Tell the user what you install and why first. Returns an operation immediately; poll get_operation until terminal.',
+      schema: z.object({
+        id: z.string().trim().min(1).max(300).describe('Item id from get_marketplace, or a share link.'),
+        profileKey: profileKeyInput.optional().describe('Required for chains and triggers: the profile to install into.'),
+        requestKey,
+      }).strict(),
+      handler: (args) => manager.installMarketplaceItem(client, args),
+    },
 
     // ---------------------------------------------------------------------------
     // Profiles & Alts

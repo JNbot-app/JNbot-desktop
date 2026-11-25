@@ -143,8 +143,10 @@ export class McpOperations {
     }));
   }
 
+  /** A retry after a failure, denial or cancellation runs again instead of returning the old outcome. */
   private reusable(operation: McpOperation): boolean {
-    return !this.terminal(operation.status) || Date.now() - operation.updatedAt < DEDUPLICATION_MS;
+    if (!this.terminal(operation.status)) return true;
+    return operation.status === 'succeeded' && Date.now() - operation.updatedAt < DEDUPLICATION_MS;
   }
 
   private terminal(status: McpOperationStatus): boolean {

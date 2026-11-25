@@ -191,14 +191,14 @@ export class McpRelayClient {
       );
     }
     try {
-      const headers = new Headers(frame.headers);
-      headers.set('authorization', `Bearer ${token}`);
-      headers.set(
-        'content-type',
-        headers.get('content-type') ?? 'application/json',
-      );
+      // A plain record (the relay sends lowercase names): the mobile fetch shim ignores `Headers` instances.
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        ...frame.headers,
+        authorization: `Bearer ${token}`,
+      };
       // Responses are relayed whole, so a long-lived listen stream cannot pass.
-      if (headers.get('mcp-method') === 'subscriptions/listen') {
+      if (headers['mcp-method'] === 'subscriptions/listen') {
         let id = null;
         try {
           id = JSON.parse(frame.body).id ?? null;
@@ -281,7 +281,8 @@ export class McpRelayClient {
 
   private disconnected(): void {
     this.stopPairingSync();
-    if (this.socket) this.socket.removeAllListeners();
+    // Keep a no-op error listener: an unhandled late `error` would crash the backend.
+    if (this.socket) this.socket.removeAllListeners().on('error', () => {});
     this.socket = undefined;
     this.onStatus(false);
     if (!this.running || this.reconnectTimer) return;

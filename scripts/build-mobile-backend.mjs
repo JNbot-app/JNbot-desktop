@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
 import AdmZip from 'adm-zip';
 import esbuild from 'esbuild';
@@ -18,6 +19,8 @@ const mobileBackend = path.join(
   'nodejs-assets',
   'nodejs-project',
 );
+
+const mcpNodePath = createRequire(import.meta.url).resolve('@modelcontextprotocol/node');
 
 const electronMockPlugin = {
   name: 'electron-mock',
@@ -37,11 +40,12 @@ const electronMockPlugin = {
     build.onLoad({ filter: /.*/, namespace: 'mobile-launcher-disabled' }, () => ({
       contents: 'const Unsupported=class { constructor(){ throw new Error("Minecraft launcher/server management is not supported by the mobile runtime."); } }; module.exports=new Proxy({}, { get(){ return Unsupported; } });', loader: 'js',
     }));
-    // Only serves MCP over HTTP, which the phone never starts. Loading it subclasses
-    // the global `Request`, which makes Node load undici and its WebAssembly client.
-    build.onResolve({ filter: /^@modelcontextprotocol\/node$/ }, () => ({ path: 'mcp-node', namespace: 'mobile-mcp-http-disabled' }));
-    build.onLoad({ filter: /.*/, namespace: 'mobile-mcp-http-disabled' }, () => ({
-      contents: 'module.exports={ toNodeHandler(){ throw new Error("MCP over HTTP is not supported by the mobile runtime."); } };', loader: 'js',
+    // Serves MCP over HTTP for the relay. Loading it subclasses the global `Request`, which
+    // makes Node load undici, so defer it to the first MCP request instead of app start.
+    build.onResolve({ filter: /^@modelcontextprotocol\/node$/ }, () => ({ path: 'mcp-node', namespace: 'mobile-mcp-http-lazy' }));
+    build.onLoad({ filter: /.*/, namespace: 'mobile-mcp-http-lazy' }, () => ({
+      contents: `module.exports={ toNodeHandler: (handler) => require(${JSON.stringify(mcpNodePath)}).toNodeHandler(handler) };`,
+      loader: 'js', resolveDir: root,
     }));
     build.onResolve({ filter: /^xxhash-wasm$/ }, () => ({ path: 'xxhash-wasm', namespace: 'mobile-wasm-disabled' }));
     build.onLoad({ filter: /.*/, namespace: 'mobile-wasm-disabled' }, () => ({

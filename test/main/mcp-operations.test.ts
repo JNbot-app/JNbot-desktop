@@ -41,4 +41,28 @@ describe('MCP operations', () => {
     operations.cancelClient('client-a');
     expect(operations.get('client-a', operation.operationId)).toMatchObject({ status: 'cancelled' });
   });
+
+  test('a retry after a failure runs again', async () => {
+    const operations = new McpOperations();
+    const execute = jest.fn()
+      .mockRejectedValueOnce(new Error('Profile is busy'))
+      .mockResolvedValueOnce({ joined: true });
+    const input = { clientId: 'client', tool: 'join_bot', target, args: {}, summary: 'join', requiresApproval: false, execute };
+    const first = operations.create(input);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(operations.get('client', first.operationId)).toMatchObject({ status: 'failed' });
+
+    const retry = operations.create(input);
+    expect(retry.operationId).not.toBe(first.operationId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(operations.get('client', retry.operationId)).toMatchObject({ status: 'succeeded', result: { joined: true } });
+  });
+
+  test('a retry after a denial asks again', () => {
+    const operations = new McpOperations();
+    const input = { clientId: 'client', tool: 'save_plugin', args: { name: 'Farm' }, summary: 'save', requiresApproval: true, execute: async () => ({}) };
+    const first = operations.create(input);
+    operations.deny(first.operationId);
+    expect(operations.create(input)).toMatchObject({ status: 'awaiting_approval', deduplicated: false });
+  });
 });
