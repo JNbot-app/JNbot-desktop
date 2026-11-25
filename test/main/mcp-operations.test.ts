@@ -65,4 +65,25 @@ describe('MCP operations', () => {
     operations.deny(first.operationId);
     expect(operations.create(input)).toMatchObject({ status: 'awaiting_approval', deduplicated: false });
   });
+
+  test('wait returns as soon as an approved operation finishes', async () => {
+    const operations = new McpOperations();
+    const execute = jest.fn(async () => ({ sent: true }));
+    const operation = operations.create({
+      clientId: 'client', tool: 'control_bot', target, args: {}, summary: 'chat', requiresApproval: true, execute,
+    });
+    const waiting = operations.wait('client', operation.operationId, 5_000);
+    operations.approve(operation.operationId, execute);
+    await expect(waiting).resolves.toMatchObject({ status: 'succeeded', result: { sent: true } });
+    await expect(operations.wait('client', operation.operationId, 5_000)).resolves.toMatchObject({ status: 'succeeded' });
+    await expect(operations.wait('other', operation.operationId, 5_000)).resolves.toBeUndefined();
+  });
+
+  test('wait gives up after its timeout', async () => {
+    const operations = new McpOperations();
+    const operation = operations.create({
+      clientId: 'client', tool: 'save_plugin', args: {}, summary: 'save', requiresApproval: true, execute: async () => ({}),
+    });
+    await expect(operations.wait('client', operation.operationId, 10)).resolves.toMatchObject({ status: 'awaiting_approval' });
+  });
 });

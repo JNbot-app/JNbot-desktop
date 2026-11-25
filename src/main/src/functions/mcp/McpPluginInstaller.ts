@@ -299,7 +299,7 @@ export class McpPluginInstaller {
       for (const member of directBotMembers)
         if (!supportedBotMembers.has(member))
           errors.push(
-            `Unknown bot API: bot.${member}. Read get_plugin(mode: "authoring") or get_jnbot_reference(section: "botApi") before retrying.`,
+            `Unknown bot API: bot.${member}. Read get_jnbot_reference section "authoring" or "botApi" before retrying.`,
           );
       if (/bot\.chat\s*\(\s*['"]\//.test(source) && /(?:onceWithTimeout|\.once)\s*\(\s*['"]windowOpen['"]/.test(source))
         errors.push(
@@ -310,7 +310,7 @@ export class McpPluginInstaller {
     for (const member of this.directScriptMembers(sourceFile))
       if (!supportedScriptMembers.has(member))
         errors.push(
-          `Unknown script API: script.${member}. Read get_plugin(mode: "authoring") or get_jnbot_reference(section: "pluginApi") before retrying.`,
+          `Unknown script API: script.${member}. Read get_jnbot_reference section "authoring" or "pluginApi" before retrying.`,
         );
     if (language === 'ts') errors.push(...this.typeDiagnostics(fileName, source, language));
     return [...new Set(errors)];

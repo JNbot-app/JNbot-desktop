@@ -264,6 +264,6 @@ function hints(input: {
     result.push('Read the whole source with get_plugin mode "source" and fix it with save_plugin edits.');
   if (input.pluginId && !input.editable)
     result.push('You cannot change this plugin\'s code. Fix it through its settings, by helping the bot (close a menu, move it, respawn, rejoin) or by restarting the run. If it keeps failing, give the user a short report for the plugin\'s author.');
-  if (!result.length) result.push('Nothing looks wrong in the logs. Check the bots\' chat and menus, or watch them with wait_for_event.');
+  if (!result.length) result.push('Nothing looks wrong in the logs. Check the bots\' chat and menus, or watch them with get_bot_state waitFor.');
   return result;
 }

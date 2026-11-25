@@ -29,13 +29,13 @@ import { TRIGGER_ACTION_TYPES, TRIGGER_EVENTS, newTrigger, triggerProblem, type 
 import { backendMessaging } from '../../messaging';
 import type ScriptHandler from '../ScriptHandler';
 import type McpManager from '../mcp/McpManager';
-import { MCP_INSTRUCTIONS } from '../mcp/McpManager';
+import type { McpClientContext } from '../mcp/McpManager';
+import { MCP_GUIDE, MCP_INSTRUCTIONS } from '../mcp/McpManager';
 import { pluginOptionChoices } from '../pluginOptionChoices';
 import { describeOptions, groundOptionValues } from './groundOptions';
 import { PLUGIN_TOOLS, describePluginTool, jsonSchema, pluginSystemPrompt } from './pluginContext';
 import { STOPPED, bearer, claudeClient, completeClaude, completeOpenAi, fetchOpenAi } from './providers';
 
-const TERMINAL = ['succeeded', 'failed', 'denied', 'cancelled'];
 /** Listed models that can't chat (speech, images, embeddings...). */
 const NON_CHAT_MODEL = /embed|tts|audio|image|imagen|veo|banana|lyria|whisper|dall-e|moderation|transcribe|translate|realtime|live|aqa|robotics|computer-use|research|antigravity/i;
 /** Streamed text is batched so remote clients get a few messages a second, not one per token. */
@@ -307,7 +307,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     return this.streamed(origin, input.streamId, async (stream) => {
       const type = input.scriptType === 'action' ? 'an action (runs on one connected bot)' : 'a normal plugin (owns its bot lifecycle)';
       const request: LlmRequest = {
-        system: pluginSystemPrompt(input.description, (section) => this.mcp.getReference(section).content, this.config?.provider === 'ollama'),
+        system: pluginSystemPrompt(input.description, (section) => String(this.mcp.getReference(section).content), this.config?.provider === 'ollama'),
         messages: [{
           role: 'user',
           content: input.source
@@ -386,7 +386,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     const client = this.mcp.internalClient(`ai:${input.via}:${input.profileKey}`, `JNbot AI (${input.via})`, input.profileKey);
     const tools = this.mcp.tools(client);
     const request: LlmRequest = {
-      system: `${MCP_INSTRUCTIONS}\n\nYou are JNbot's assistant, asked by ${input.caller} through ${input.via}. Only use profileKey "${input.profileKey}". Write operations finish before you get their result. Answer briefly (under 1500 characters) and say what you did.`,
+      system: `${MCP_INSTRUCTIONS}\n\n${MCP_GUIDE}\n\nYou are JNbot's assistant, asked by ${input.caller} through ${input.via}. Only use profileKey "${input.profileKey}". Write operations finish before you get their result. Answer briefly (under 1500 characters) and say what you did.`,
       messages: [{ role: 'user', content: input.prompt }],
       tools: tools.map((tool): LlmToolSpec => ({
         name: tool.name,
@@ -397,20 +397,14 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     return runLlmAgent((r, o) => this.complete(r, o), request, async (call) => {
       const tool = tools.find(({ name }) => name === call.name);
       if (!tool) throw new Error(`Unknown tool ${call.name}`);
-      return this.settle(client.id, await tool.handler(tool.schema.parse(call.input) as Record<string, unknown>, client));
+      return this.settle(client, await tool.handler(tool.schema.parse(call.input) as Record<string, unknown>, client));
     }, { maxSteps: 20 });
   }
 
   /** Wait for an MCP write operation to finish so the model sees its result. */
-  private async settle(clientId: string, result: unknown) {
+  private async settle(client: McpClientContext, result: unknown) {
     const operationId = (result as { operationId?: string } | null)?.operationId;
-    if (!operationId) return result;
-    for (let waited = 0; waited < 60_000; waited += 300) {
-      const operation = this.mcp.getOperations().get(clientId, operationId);
-      if (!operation || TERMINAL.includes(operation.status)) return operation;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    return this.mcp.getOperations().get(clientId, operationId);
+    return operationId ? this.mcp.awaitOperation(client, operationId, 60_000) : result;
   }
 }
 

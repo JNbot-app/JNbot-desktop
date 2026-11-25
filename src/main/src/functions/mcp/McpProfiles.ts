@@ -261,7 +261,7 @@ export class McpProfiles {
       const kept = existing.find((script) => script.pluginId === pluginId);
       if (kept) return kept;
       const plugin = library.find((candidate) => candidate.pluginId === pluginId);
-      if (!plugin) throw new McpInputError(`Unknown plugin ${pluginId}.`, { field, correction: 'Use a pluginId from list_plugins.' });
+      if (!plugin) throw new McpInputError(`Unknown plugin ${pluginId}.`, { field, correction: 'Use a pluginId from get_plugin mode "list".' });
       if (!types.includes(plugin.scriptType))
         throw new McpInputError(`${plugin.name} is a ${plugin.scriptType} plugin; this needs a ${types.join(' or ')} plugin.`, { field });
       return { id: newScriptId(), pluginId, source: { kind: 'plugin', pluginId } };
@@ -288,7 +288,7 @@ export class McpProfiles {
     }
     if (input.disallowedPlugins) {
       const unknown = input.disallowedPlugins.find((id) => !library.some(({ pluginId }) => pluginId === id) && !profile.disallowedPlugins?.includes(id));
-      if (unknown) throw new McpInputError(`Unknown plugin ${unknown}.`, { field: 'disallowedPlugins', correction: 'Use a pluginId from list_plugins.' });
+      if (unknown) throw new McpInputError(`Unknown plugin ${unknown}.`, { field: 'disallowedPlugins', correction: 'Use a pluginId from get_plugin mode "list".' });
       profile.disallowedPlugins = input.disallowedPlugins;
     }
     if (input.botExtension !== undefined)

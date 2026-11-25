@@ -120,8 +120,8 @@ Use `valueByFieldId` only to make an eligible `select`, `gamemodeSelect`, `altSe
 1. Determine whether the request is a normal plugin or an action.
 2. Create the source and an option schema together when settings are needed.
 3. Call `save_plugin` with `mode: "source"`; include `pluginId` only when updating.
-4. Poll `get_operation` rather than resubmitting a pending save.
-5. Report the installed plugin ID or the actionable validation/approval result.
+4. The save waits for its result. If it is still waiting for approval, call `get_operation` until it is done; never resubmit a pending save.
+5. Test it: start it with `run_plugin` and read its logs and errors with `diagnose_run`.
 
 
 

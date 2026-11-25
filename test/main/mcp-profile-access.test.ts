@@ -117,12 +117,12 @@ describe('MCP profile access', () => {
 
   test('reading context does not open profiles', () => {
     const { manager, scriptHandler, tool } = setup({ profiles: '*' });
-    tool('get_jnbot_context').handler({ profileKey: 'minemen', accountQuery: 'zo' }, manager.clientById('client'));
-    tool('list_plugins').handler({ profileKey: 'minemen' }, manager.clientById('client'));
+    tool('get_jnbot_context').handler({ profileKey: 'minemen' }, manager.clientById('client'));
+    tool('get_plugin').handler({ mode: 'list', profileKey: 'minemen' }, manager.clientById('client'));
     expect(scriptHandler.enableProfile).not.toHaveBeenCalled();
   });
 
-  test('join_bot opens a profile the app has not opened yet', async () => {
+  test('control_bot join opens a profile the app has not opened yet', async () => {
     const { manager, runtimes, tool } = setup({ profiles: ['hypixel'] });
     const joinBot = jest.spyOn(manager.botBridge, 'joinBot').mockResolvedValue({ state: 'connecting' });
     let execute: () => Promise<unknown> = async () => undefined;
@@ -132,14 +132,15 @@ describe('MCP profile access', () => {
       return { status: 'queued' };
     };
 
-    tool('join_bot').handler({ profileKey: 'hypixel', account: 'Zola' }, manager.clientById('client'));
+    tool('control_bot').handler({ profileKey: 'hypixel', account: 'Zola', action: 'join' }, manager.clientById('client'));
     await expect(execute()).resolves.toEqual({ target: { profileKey: 'hypixel', account: 'Zola' }, state: 'connecting', alreadyActive: false });
     expect(joinBot).toHaveBeenCalledWith('client', runtimes.get('hypixel').profileId, { username: 'Zola', version: undefined, login: true, gamemode: undefined });
   });
 
-  test('bot tools on a closed profile say the bot is not active', () => {
+  test('bot tools on a closed profile say how to get the bot online', () => {
     const { manager } = setup({ profiles: ['hypixel'] });
-    expect(() => manager.botBridge.target({ profileKey: 'hypixel', account: 'Zola' })).toThrow('Bot not found or no longer active.');
+    expect(() => manager.botBridge.target({ profileKey: 'hypixel', account: 'Zola' }))
+      .toThrow('Zola is not online in hypixel. No bots are online there. Connect it first with control_bot action "join".');
   });
 
   test('a created profile is added to the grant as it is when the change runs', async () => {

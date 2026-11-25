@@ -241,7 +241,7 @@ export class McpChanges {
 
   private find(changeId: string) {
     const change = this.changes.find(({ id }) => id === changeId);
-    if (!change) throw new McpInputError('Unknown change.', { field: 'changeId', correction: 'Use a changeId from list_changes.' });
+    if (!change) throw new McpInputError('Unknown change.', { field: 'changeId', correction: 'Use a changeId from the changes tool.' });
     return change;
   }
 

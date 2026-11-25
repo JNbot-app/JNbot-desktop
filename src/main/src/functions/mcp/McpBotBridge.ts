@@ -87,38 +87,24 @@ export class McpBotBridge {
   }
 
   /**
-   * Model-facing context is compact unless an account search is requested.
-   * Profiles that are not open yet are listed too, just without bots or runs.
+   * Compact model-facing context. Profiles that are not open yet are listed
+   * too, just without bots or runs.
    */
-  context(profileKeys: string[], accountQuery?: string) {
-    const normalizedQuery = accountQuery?.trim().toLowerCase();
+  context(profileKeys: string[]) {
     return profileKeys.map((profileKey) => {
       const runtime = this.scriptHandler.getRuntimeByKey(profileKey);
       const accounts = this.scriptHandler.settings.getAltsWithDataForProfile(profileKey);
       const server = this.scriptHandler.settings.JNdata?.data?.[profileKey];
-      const matches = normalizedQuery
-        ? accounts.filter(({ username }) => username.toLowerCase().includes(normalizedQuery))
-        : undefined;
       return {
         profileKey,
         name: server?.name,
         gamemodes: server?.gamemodes,
         defaultGamemode: server?.defaultGamemode || undefined,
         accountCount: accounts.length,
-        ...(matches ? {
-          accountMatches: {
-            query: accountQuery,
-            accounts: matches.slice(0, 100).map(({ username }) => ({ account: username })),
-            total: matches.length,
-            truncated: matches.length > 100,
-          },
-        } : {}),
         bots: runtime ? this.listBots(runtime.profileId).map((bot) => ({
-          target: { profileKey, account: bot.username },
+          account: bot.username,
           status: bot.status,
           version: bot.version,
-          host: bot.host,
-          port: bot.port,
         })) : [],
         activeRuns: runtime ? this.listActiveRuns(runtime.profileId).map((run) => ({
           runId: run.instanceId,
@@ -148,7 +134,7 @@ export class McpBotBridge {
   target(target: McpBotTarget): BotTarget {
     const runtime = this.scriptHandler.getRuntimeByKey(target.profileKey);
     // A profile that is not open has no bots yet.
-    if (!runtime) throw new Error('Bot not found or no longer active.');
+    if (!runtime) throw this.offline(target, []);
     const matching = runtime.activeBots
       .toArray()
       .filter(
@@ -160,8 +146,14 @@ export class McpBotBridge {
     if (matching.length > 1)
       throw new Error('ambiguous_target: multiple bots use this account.');
     const bot = matching[0];
-    if (!bot) throw new Error('Bot not found or no longer active.');
+    if (!bot) throw this.offline(target, this.activeAccounts(target.profileKey));
     return { profileId: runtime.profileId, botId: bot.botId };
+  }
+
+  /** Says which bots are online, so the model can pick one or join the alt. */
+  private offline(target: McpBotTarget, online: string[]) {
+    const list = online.length ? `Online: ${online.slice(0, 30).join(', ')}.` : 'No bots are online there.';
+    return new Error(`${target.account} is not online in ${target.profileKey}. ${list} Connect it first with control_bot action "join".`);
   }
 
   async joinLogical(

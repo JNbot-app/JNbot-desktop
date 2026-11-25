@@ -272,7 +272,7 @@ export class McpPluginService {
     if (!(await this.scriptHandler.getPluginInfo(profileId, schedule.pluginId)))
       throw new McpInputError(`Unknown plugin or chain: ${schedule.pluginId || '(none)'}`, {
         field: 'pluginId',
-        correction: 'Use a pluginId from list_plugins, or chain:<id> from get_plugin mode "automations".',
+        correction: 'Use a pluginId from get_plugin mode "list", or chain:<id> from get_plugin mode "automations".',
       });
     const problem = scheduleError(schedule);
     if (problem) throw new McpInputError(problem, { field: 'schedule' });
