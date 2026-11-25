@@ -1,4 +1,5 @@
 import type { CustomProfile } from '../../../common/profiles';
+import { saturatedColor } from '../../../common/iconColor';
 
 export const BRAND_COLORS = [
   '#FED53E',
@@ -83,7 +84,7 @@ export function guessServerName(host: string): string {
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
-/** The most saturated colour of an image, as hex — used to tint a profile after its icon. */
+/** The most saturated colour of an image, as hex. */
 export function iconColor(src: string): Promise<string | undefined> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -94,26 +95,11 @@ export function iconColor(src: string): Promise<string | undefined> {
       if (!ctx) return resolve(undefined);
       ctx.canvas.width = ctx.canvas.height = size;
       ctx.drawImage(img, 0, 0, size, size);
-      let px: Uint8ClampedArray;
       try {
-        px = ctx.getImageData(0, 0, size, size).data;
+        resolve(saturatedColor(ctx.getImageData(0, 0, size, size).data));
       } catch {
-        return resolve(undefined); // cross-origin image
+        resolve(undefined); // cross-origin image
       }
-      let r = 0, g = 0, b = 0, total = 0;
-      for (let i = 0; i < px.length; i += 4) {
-        if (px[i + 3] < 200) continue;
-        const max = Math.max(px[i], px[i + 1], px[i + 2]);
-        const min = Math.min(px[i], px[i + 1], px[i + 2]);
-        const weight = ((max - min) / 255) ** 2;
-        r += px[i] * weight;
-        g += px[i + 1] * weight;
-        b += px[i + 2] * weight;
-        total += weight;
-      }
-      if (total < 1) return resolve(undefined);
-      const hex = (v: number) => Math.round(v / total).toString(16).padStart(2, '0');
-      resolve(`#${hex(r)}${hex(g)}${hex(b)}`.toUpperCase());
     };
     img.src = src;
   });

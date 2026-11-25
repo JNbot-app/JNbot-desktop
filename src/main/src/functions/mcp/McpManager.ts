@@ -1,7 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app } from 'electron';
+import { app, nativeImage } from 'electron';
 import { createMcpHandler, InMemoryServerEventBus, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -38,6 +38,8 @@ import McpNotes from './McpNotes';
 import McpChanges from './McpChanges';
 import McpProfiles, { type AltsInput, type ProfileInput } from './McpProfiles';
 import { detectServer } from '../ServerDetector';
+import { getServerStatus } from '../minecraft/pingServer';
+import { saturatedColor } from '../../../../common/iconColor';
 import { applyServerDetection, type ServerDetectionDraft } from '../../../../common/serverDetection';
 import { diagnoseRun } from './McpDiagnostics';
 import McpRecordings, { type ReadRecordingArgs } from './McpRecordings';
@@ -1249,7 +1251,7 @@ export class McpManager {
     const store = (profile: ProfileInput) => profile.dryRun
       ? this.profiles.save(profile)
       : this.changes.track({ clientName: client.name, summary, profileKey: profile.profileKey, snapshot: 'profile' }, async () => {
-        const result = this.profiles.save(profile);
+        const result = this.profiles.save(creating && !profile.copyFrom ? await withServerIcon(profile) : profile);
         // A client limited to some profiles gets the one it created. Read the grant again:
         // it may have changed while the change waited for approval.
         const current = device && this.deviceById(device.id);
@@ -1738,3 +1740,12 @@ export class McpManager {
 }
 
 export default McpManager;
+
+/** Like the profile wizard: a new profile without an icon gets the server's, and its colour. */
+async function withServerIcon(profile: ProfileInput): Promise<ProfileInput> {
+  if (profile.icon !== undefined || !profile.host) return profile;
+  const { favicon } = await getServerStatus(profile.host.trim(), profile.port ?? 25565).catch(() => ({ favicon: undefined }));
+  if (!favicon) return profile;
+  const color = profile.color ?? saturatedColor(nativeImage.createFromDataURL(favicon).resize({ width: 16, height: 16 }).toBitmap(), true);
+  return { ...profile, icon: favicon, ...(color && { color }) };
+}
