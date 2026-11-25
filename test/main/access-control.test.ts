@@ -182,8 +182,45 @@ describe('remote active-bot access', () => {
       'future-invoke',
       { value: 1 },
       harness.remote.address,
+      [{ value: 1 }],
     );
     expect(harness.received[0]?.envelope.data).toEqual({ invoked: true });
+    harness.dispose();
+  });
+
+  test('passes every argument of a multi-argument invoke', async () => {
+    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
+    harness.receive(
+      'request',
+      'client:invoke',
+      0,
+      { channel: 'future-invoke', data: 'code', args: ['code', 'verifier'] },
+      'future-invoke',
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(harness.invoke).toHaveBeenCalledWith(
+      'future-invoke',
+      'code',
+      harness.remote.address,
+      ['code', 'verifier'],
+    );
+    harness.dispose();
+  });
+
+  test('keeps storage channels away from remote clients', async () => {
+    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
+    harness.receive(
+      'request',
+      'client:invoke',
+      0,
+      { channel: 'storage:select', data: 'local' },
+      'storage:select',
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(harness.invoke).not.toHaveBeenCalled();
+    expect(harness.received[0]?.envelope.error).toBeDefined();
     harness.dispose();
   });
 

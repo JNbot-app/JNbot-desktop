@@ -186,7 +186,12 @@ const invokes = buildRestrictions([
   ],
   [
     'unsupported-remote',
-    ['profile-script-pick-file', 'profile-export', 'profile-import'],
+    [
+      'profile-script-pick-file', 'profile-export', 'profile-import',
+      // Storage belongs to the device running JNbot, never to a remote client.
+      'storage:status', 'storage:begin-login', 'storage:complete-login', 'storage:open-login',
+      'storage:select', 'storage:disconnect', 'storage:transfer', 'storage:flush', 'storage:retry',
+    ],
   ],
 ]);
 

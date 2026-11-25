@@ -47,3 +47,23 @@ test('real storage writes are coalesced, failed writes keep session state, and a
   expect(remote.upload.mock.calls.at(-1)?.[1]).toBe('stats.json');
   setPortableWrites();
 });
+
+test('deletes only files Dropbox has', async () => {
+  const root = freshUserData();
+  bootElectron(root);
+  const { PortableWrites } = require('../../src/main/src/functions/storage/PortableWrites');
+  const remote = {
+    upload: jest.fn(async () => undefined),
+    delete: jest.fn(async () => undefined),
+  };
+  // Neither file exists locally, so each change is a delete.
+  const writes = new PortableWrites(remote, async () => 'token', 20, undefined, ['stats.json']);
+  writes.changed(path.join(root, 'stats.json'));
+  writes.changed(path.join(root, 'profiles.json'));
+  await writes.flush();
+  expect(remote.delete.mock.calls.map((call) => call[1])).toEqual(['stats.json']);
+  // Already gone from Dropbox: not deleted twice.
+  writes.changed(path.join(root, 'stats.json'));
+  await writes.flush();
+  expect(remote.delete).toHaveBeenCalledTimes(1);
+});

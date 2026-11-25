@@ -17,7 +17,7 @@ function DropboxStorageIndicator() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (window.web) return undefined;
+    if (window.web && !window.localBackend) return undefined;
     let cancelled = false;
 
     window.ipcRenderer

@@ -1355,3 +1355,36 @@ textarea.mc-field {
     opacity: 1;
   }
 }
+/* Phone safety net: keep Ant Design content inside the screen. */
+@media (max-width: 576px) {
+  .ant-table-wrapper .ant-table-container {
+    overflow-x: auto;
+  }
+
+  .ant-modal {
+    max-width: calc(100vw - 16px);
+    margin: 8px auto;
+  }
+
+  .ant-card .ant-card-body {
+    padding: 12px;
+  }
+
+  .ant-form-horizontal .ant-form-item .ant-row {
+    flex-direction: column;
+  }
+
+  .ant-form-horizontal .ant-form-item .ant-form-item-label {
+    text-align: start;
+  }
+
+  .ant-tabs-nav {
+    max-width: 100%;
+  }
+
+  img,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+}
