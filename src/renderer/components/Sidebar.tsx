@@ -6,7 +6,9 @@ import React, {
   useState,
 } from 'react';
 import {
+  Button,
   ConfigProvider,
+  Grid,
   Layout,
   Menu,
   type MenuProps,
@@ -14,6 +16,7 @@ import {
 } from 'antd';
 import {
   HomeOutlined,
+  MenuOutlined,
   TeamOutlined,
   DiscordOutlined,
   CloudServerOutlined,
@@ -47,6 +50,7 @@ import {
   updateAppSetting,
 } from '../redux/settings';
 import PinnedSidePanel from './other/botSideBar/PinnedSidePanel';
+import SidePanel from './other/botSideBar/SidePanel';
 import { usePanelContext } from './other/botSideBar/SidePanelContextProvider';
 import { IoCubeOutline } from 'react-icons/io5';
 import { lazy, Suspense } from 'react';
@@ -74,7 +78,7 @@ export type NavigationKey =
   | 'jnbotserver'
   | 'jnbotproxy'
   | 'mcp'
-  | 'settings'
+  | 'settings';
 
 type NavigationSection = 'profiles-and-bots' | 'minecraft' | 'developer-tools';
 
@@ -124,8 +128,12 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
   const canManageAccessPermission = useSettingsStore(selectCanManageAccess);
   const canUseHostToolsPermission = useSettingsStore(selectCanUseHostTools);
   const [isViewportNarrow, setIsViewportNarrow] = useState(false);
+  // Phones: the sidebar becomes an overlay and the side panel goes full screen.
+  const isMobile = Grid.useBreakpoint().md === false;
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const sidebarCollapsed = appSettings.sidebarCollapsed === true;
-  const isSidebarCollapsed = sidebarCollapsed || isViewportNarrow;
+  const isSidebarCollapsed =
+    !isMobile && (sidebarCollapsed || isViewportNarrow);
 
   const handleSidebarCollapse = useCallback(
     (collapsed: boolean, type: 'clickTrigger' | 'responsive') => {
@@ -142,7 +150,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
   const reduceMotion = Boolean(appSettings?.reduceMotion);
   const [panelMounted, setPanelMounted] = useState(panel.active);
   const expandedSizeRef = useRef<number>(SIDE_PANEL_SIZE);
-  const showPanel = panel.active || panelMounted;
+  const showPanel = isMobile ? panel.active : panel.active || panelMounted;
   const handlePanelExited = useCallback(() => setPanelMounted(false), []);
 
   useEffect(() => {
@@ -155,6 +163,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
     colorBgContainer,
     colorBorderSecondary,
     colorBgLayout,
+    colorBgMask,
     colorBgTextHover,
     colorPrimaryBg,
     colorPrimaryText,
@@ -300,7 +309,6 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             icon: <LuCastle style={{ fontSize: fontSizeLG }} />,
             label: 'Builder',
           },
-          
         ],
       },
 
@@ -309,7 +317,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
         icon: <CloudServerOutlined style={{ fontSize: fontSizeLG }} />,
         label: 'Advanced',
         children: [
-           {
+          {
             key: 'mcp',
             icon: <LuSparkles style={{ fontSize: fontSizeLG }} />,
             label: 'AI Assistant',
@@ -359,6 +367,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
 
   const handleMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(
     ({ key }) => {
+      setMobileNavOpen(false);
       if (key === 'settings') {
         openSettings();
         return;
@@ -430,20 +439,42 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
       style={{ height: '100vh', overflow: 'hidden', background: colorBgLayout }}
     >
       <Layout style={{ height: '100vh', background: 'transparent' }}>
+        {isMobile && mobileNavOpen && (
+          <div
+            onClick={() => setMobileNavOpen(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1000,
+              background: colorBgMask,
+            }}
+          />
+        )}
         <Sider
           breakpoint="md"
           collapsible
-          collapsed={isSidebarCollapsed}
+          collapsed={isMobile ? !mobileNavOpen : isSidebarCollapsed}
           onCollapse={handleSidebarCollapse}
           width={siderWidth}
-          collapsedWidth={collapsedSiderWidth}
+          collapsedWidth={isMobile ? 0 : collapsedSiderWidth}
+          trigger={isMobile ? null : undefined}
           className="floating-panel"
           style={{
             background: colorBgContainer,
-            border: `1px solid ${colorBorderSecondary}`,
+            border:
+              isMobile && !mobileNavOpen
+                ? 'none'
+                : `1px solid ${colorBorderSecondary}`,
             margin: `${marginSM}px 0 ${marginSM}px ${marginSM}px`,
             borderRadius: borderRadiusLG,
             overflow: 'hidden',
+            ...(isMobile && {
+              position: 'fixed',
+              top: 0,
+              bottom: 0,
+              left: 0,
+              zIndex: 1001,
+            }),
           }}
         >
           <div
@@ -504,9 +535,9 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             ref={headerRef}
             className={`drag-region floating-header ${
               isWin ? 'windows-controls-space' : ''
-            } app-header`}
+            } ${isMobile && isMac ? 'mac-traffic-lights-space' : ''} app-header`}
             style={{
-              padding: '8px 16px',
+              padding: isMobile ? '8px 12px' : '8px 16px',
               display: 'flex',
               justifyContent: 'space-between',
               width: '100%',
@@ -516,12 +547,26 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
               zIndex: 999,
               height: headerHeight,
               paddingRight:
-                (isSidebarCollapsed ? collapsedSiderWidth : siderWidth) +
+                (isMobile
+                  ? 0
+                  : isSidebarCollapsed
+                    ? collapsedSiderWidth
+                    : siderWidth) +
                 marginSM * 2 +
                 (isWin ? 136 : 0),
             }}
           >
-            <PageBreadCrumbs />
+            {isMobile ? (
+              <Button
+                className="no-drag"
+                type="text"
+                icon={<MenuOutlined />}
+                aria-label="Open menu"
+                onClick={() => setMobileNavOpen(true)}
+              />
+            ) : (
+              <PageBreadCrumbs />
+            )}
             <div className="no-drag">
               <Nav />
             </div>
@@ -529,7 +574,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
           <Content
             ref={contentRef}
             style={{
-              padding: '24px 8px',
+              padding: isMobile ? '24px 0' : '24px 8px',
               height: '100vh',
               overflow: 'auto',
               paddingTop: headerHeight + sizeLG,
@@ -544,52 +589,77 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             >
               <AnnouncementBanner />
             </div>
-            <div
-              style={{
-                boxShadow: showPanel ? '0 0 10px rgba(0, 0, 0, 0.08)' : 'none',
-                borderRadius: borderRadiusLG,
-              }}
-            >
-              <PanelGroup
-                direction="horizontal"
-                autoSaveId="sidebar-panel-split"
-                // The side panel is position:fixed, so the resize handle only
-                // spans the page content; match the panel height on short pages.
-                style={showPanel ? { minHeight: 'calc(100vh - 5rem)' } : undefined}
+            {isMobile ? (
+              children
+            ) : (
+              <div
+                style={{
+                  boxShadow: showPanel
+                    ? '0 0 10px rgba(0, 0, 0, 0.08)'
+                    : 'none',
+                  borderRadius: borderRadiusLG,
+                }}
               >
-                <Panel
-                  defaultSize={65}
-                  minSize={30}
-                  id="sidebar-main-content"
-                  order={1}
+                <PanelGroup
+                  direction="horizontal"
+                  autoSaveId="sidebar-panel-split"
+                  // The side panel is position:fixed, so the resize handle only
+                  // spans the page content; match the panel height on short pages.
+                  style={
+                    showPanel ? { minHeight: 'calc(100vh - 5rem)' } : undefined
+                  }
                 >
-                  {children}
-                </Panel>
-                {showPanel && (
-                  <>
-                    <PanelResizeHandle style={{ width: '0.5rem' }} />
-                    <Panel
-                      defaultSize={expandedSizeRef.current}
-                      onResize={(size) => {
-                        if (size > 1) expandedSizeRef.current = size;
-                      }}
-                      minSize={0}
-                      id="sidebar-side-panel"
-                      order={2}
-                    >
-                      <PinnedSidePanel
-                        active={panel.active}
-                        onExited={handlePanelExited}
-                        tab={panel.tab}
-                        onTabChange={(tab) => setPanel({ ...panel, tab })}
-                        onClose={() => setPanel({ ...panel, active: false })}
-                        reduceMotion={reduceMotion}
-                      />
-                    </Panel>
-                  </>
-                )}
-              </PanelGroup>
-            </div>
+                  <Panel
+                    defaultSize={65}
+                    minSize={30}
+                    id="sidebar-main-content"
+                    order={1}
+                  >
+                    {children}
+                  </Panel>
+                  {showPanel && (
+                    <>
+                      <PanelResizeHandle style={{ width: '0.5rem' }} />
+                      <Panel
+                        defaultSize={expandedSizeRef.current}
+                        onResize={(size) => {
+                          if (size > 1) expandedSizeRef.current = size;
+                        }}
+                        minSize={0}
+                        id="sidebar-side-panel"
+                        order={2}
+                      >
+                        <PinnedSidePanel
+                          active={panel.active}
+                          onExited={handlePanelExited}
+                          tab={panel.tab}
+                          onTabChange={(tab) => setPanel({ ...panel, tab })}
+                          onClose={() => setPanel({ ...panel, active: false })}
+                          reduceMotion={reduceMotion}
+                        />
+                      </Panel>
+                    </>
+                  )}
+                </PanelGroup>
+              </div>
+            )}
+            {isMobile && panel.active && (
+              <div
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 1000,
+                  padding: marginXS,
+                  background: colorBgLayout,
+                }}
+              >
+                <SidePanel
+                  activeTab={panel.tab}
+                  onTabChange={(tab) => setPanel({ ...panel, tab })}
+                  onClose={() => setPanel({ ...panel, active: false })}
+                />
+              </div>
+            )}
             <Footer />
           </Content>
         </Layout>

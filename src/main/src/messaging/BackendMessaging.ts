@@ -339,16 +339,18 @@ export class BackendMessagingSystem {
   }
 
   bindInvokeDispatcher(
-    dispatch: (channel: string, data: unknown, origin: Address) => unknown,
+    dispatch: (channel: string, data: unknown, origin: Address, args: unknown[]) => unknown,
   ): () => void {
     return this.messenger.sub(
       'client:invoke',
       BACKEND,
       async (payload, context) => {
-        const message = payload as { channel?: unknown; data?: unknown };
+        // `data` is the first argument; `args` carries all of them when there are more.
+        const message = payload as { channel?: unknown; data?: unknown; args?: unknown };
         if (!message || typeof message.channel !== 'string')
           throw new TypeError('Invalid client invoke');
-        return dispatch(message.channel, message.data, context.origin);
+        const args = Array.isArray(message.args) ? message.args : [message.data];
+        return dispatch(message.channel, message.data, context.origin, args);
       },
     );
   }
@@ -415,8 +417,8 @@ export function bindClientEventMessaging(
   backendMessaging.bindActionDispatcher(async (event, data, origin) =>
     (await clientEvents).action(event, data, undefined, origin),
   );
-  backendMessaging.bindInvokeDispatcher((channel, data) =>
-    invokeHandler(channel, { sockets: true, socket: null }, data),
+  backendMessaging.bindInvokeDispatcher((channel, _data, _origin, args) =>
+    invokeHandler(channel, { sockets: true, socket: null }, ...args),
   );
   backendMessaging.bindSendDispatcher((channel, data) =>
     ipcMain.emit(channel, { sockets: true, socket: null }, data),

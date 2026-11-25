@@ -139,8 +139,16 @@ export default class MessengerSocket {
     return this.request('client:action', { event, data }, llmRequestOptions(event));
   }
 
-  async invoke(event: string, data?: any) {
-    return this.request('client:invoke', { channel: event, data });
+  async invoke(event: string, data?: any, ...rest: any[]) {
+    return this.request(
+      'client:invoke',
+      rest.length ? { channel: event, data, args: [data, ...rest] } : { channel: event, data },
+    );
+  }
+
+  /** For a local backend whose app-wide events reach this socket (the web version). */
+  protected emitLocal(event: string, data: unknown) {
+    for (const callback of this.profileListeners.get(event) ?? []) callback(data);
   }
 
   removeAllListeners(event: string) {

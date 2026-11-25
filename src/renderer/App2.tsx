@@ -16,8 +16,13 @@ const App = () => {
   const [storageBusy, setStorageBusy] = useState(false);
   const lastWriteError = useRef('');
 
+  const [connectState, setConnectState] = useState(
+    window.web ? 'Connecting...' : 'connected',
+  );
+
   useEffect(() => {
-    if (window.web) return;
+    // Remote clients use the host's storage; the web version's backend is in this tab.
+    if (window.web && (!window.localBackend || connectState !== 'connected')) return;
     const stopStartup = window.ipcRenderer.on('storage:startup-error', setStorageStartupError);
     const stopWrites = window.ipcRenderer.on('storage:write-status', (status: { lastError?: string }) => {
       if (status.lastError && status.lastError !== lastWriteError.current) {
@@ -35,11 +40,7 @@ const App = () => {
       })
       .catch((error) => setStorageStartupError(String(error)));
     return () => { stopStartup?.(); stopWrites?.(); };
-  }, [snackbar]);
-
-  const [connectState, setConnectState] = useState(
-    window.web ? 'Connecting...' : 'connected',
-  );
+  }, [snackbar, connectState]);
 
   useEffect(() => {
     if (window.web) {

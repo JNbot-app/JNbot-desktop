@@ -211,7 +211,7 @@ export class StorageModeService {
         const credentials = (await this.credentialStore.read()).accounts.find((account) => account.accountId === sessionAccountId);
         if (!credentials) throw new Error('Dropbox is disconnected.');
         return this.api.accessToken(credentials.refreshToken);
-      }, 5000, this.onWriteStatus));
+      }, 5000, this.onWriteStatus, files.keys()));
       this.startupState = 'ready';
       return this.memoryRoot;
     } catch (error) {

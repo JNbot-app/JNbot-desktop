@@ -35,12 +35,12 @@ export function handle(channel: string, listener: HandleListener) {
 export async function invokeHandler(
   channel: string,
   origin: Origin,
-  data?: any,
+  ...args: any[]
 ): Promise<any> {
   const listener = handlers.get(channel);
   if (!listener) {
     console.error('No invoke handler registered for channel:', channel);
     return undefined;
   }
-  return listener(origin, data);
+  return listener(origin, ...args);
 }
