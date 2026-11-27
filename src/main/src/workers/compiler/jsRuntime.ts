@@ -38,6 +38,16 @@ function makeTerminalOutput() {
   };
 }
 
+/**
+ * Mobile's embedded Node predates Array.fromAsync, which plugins written on
+ * desktop use. Each plugin has its own realm, so this runs inside the plugin
+ * code, on line 1 so stack-trace lines still match the editor.
+ */
+const MOBILE_POLYFILLS =
+  'Array.fromAsync ??= async (items, map, thisArg) => { const out = []; let i = 0;' +
+  ' for await (const item of items[Symbol.asyncIterator] || items[Symbol.iterator] ? items : Array.from(items))' +
+  ' out.push(map ? await map.call(thisArg, item, i++) : item); return out; };';
+
 /* ---------- main entry point ---------- */
 
 export function runJS(options: RunJSOptions): Promise<any> {
@@ -133,6 +143,8 @@ export function runJS(options: RunJSOptions): Promise<any> {
     } else {
       wrappedCode = `(async () => {${code}\n})();`;
     }
+    // TS output may open with a "use strict" directive, and mobile does not run TS.
+    if (global.isMobileRuntime && !isTs) wrappedCode = MOBILE_POLYFILLS + wrappedCode;
 
     try {
       if (useWorkerRealm) {

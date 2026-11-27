@@ -72,7 +72,7 @@ const base = {
   id,
   label: text(120),
   tooltip: z.string().max(500).optional(),
-  required: z.boolean().optional(),
+  required: z.boolean().optional().describe('True when the plugin cannot work without a value and there is no sensible default (e.g. the account, a target, an API key). An empty required option stops the plugin before it starts.'),
   valueByFieldId: id.optional(),
   className: z.string().max(120).optional(),
 };

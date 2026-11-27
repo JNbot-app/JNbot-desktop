@@ -83,6 +83,8 @@ A chain can also store setup code: JavaScript that runs for every alt before the
 
 Add an option for any value a user may want to change without editing code. Read it as `script.settings.optionId` in normal plugins or `settings.optionId` in actions. Schemas are arrays of named sections. Every option needs a stable URL-safe `id`, a label, and a type. Never set defaults for passwords, tokens, credentials, or API keys.
 
+Set `"required": true` on every option the plugin cannot work without and that has no sensible default: the account to use (`altSelect`), a target player, a server command, an API key. When a required option is empty the plugin does not start; JNbot opens its settings with that field marked instead. Do not mark options required that have a working default or are optional extras, and do not also check for the missing value in code.
+
 | Type | Stored value | Required configuration |
 | --- | --- | --- |
 | `input` | string or number | `inputType` may be `text`, `number`, or `password` |
@@ -105,6 +107,7 @@ Add an option for any value a user may want to change without editing code. Read
     "name": "General",
     "options": [
       { "id": "message", "label": "Message", "type": "input", "defaultValue": "Hello" },
+      { "id": "alt", "label": "Account", "type": "altSelect", "required": true },
       { "id": "repeat", "label": "Repeat", "type": "slider", "min": 1, "max": 10, "step": 1, "defaultValue": 1 },
       { "id": "enabled", "label": "Enabled", "type": "switch", "defaultValue": true }
     ]
@@ -162,6 +165,7 @@ Check the plugin against this list before saving it.
 - **Sending a command and waiting for `windowOpen`.** Use `const window = await bot.openWindow(command)` and handle `null` (timed out).
 - **Hard-coded slot numbers.** Menus differ per server and update; look items up with `bot.items(name)` or `bot.items({ lore })` (case-insensitive substring, colors stripped). `bot.findWindowSlots` is deprecated.
 - **Hard-coded values the user may want to change.** Commands, item names, accounts, gamemodes, delays and amounts belong in options. Never give passwords, tokens or API keys a default value.
+- **Missing `required`.** An option the plugin cannot run without (an account, a target, an API key) that has no default needs `"required": true`; otherwise the plugin starts with an empty value and fails later.
 - **Joining a bot inside an action.** Actions receive an already-connected bot; only normal plugins join.
 - **Deprecated globals.** Import everything from `require('jnbot')` (`script`, `Bot`, `BotMachine`, ...) instead of the global `script`, `join`, `BotMachine` or `BotStatemachine`; use `console.log` instead of `log`.
 - **Using `script.llm` without `await script.llm.isAvailable()`.** Most users have no AI provider; notify them and stop instead of throwing.
@@ -237,7 +241,7 @@ async function main(bot, settings, args = []) {
 ## Rich option schema
 
 ```json
-[{"name":"Settings","options":[{"id":"mode","label":"Mode","type":"select","options":[{"label":"Safe","value":"safe"},{"label":"Fast","value":"fast"}],"defaultValue":"safe"},{"id":"apiToken","label":"API token","type":"input","inputType":"password"},{"id":"targets","label":"Targets","type":"list","fields":[{"key":"name","label":"Name","type":"input"},{"key":"enabled","label":"Enabled","type":"switch","defaultValue":true}]},{"id":"home","label":"Home","type":"coordinate","withDimension":true}]}]
+[{"name":"Settings","options":[{"id":"mode","label":"Mode","type":"select","options":[{"label":"Safe","value":"safe"},{"label":"Fast","value":"fast"}],"defaultValue":"safe"},{"id":"apiToken","label":"API token","type":"input","inputType":"password","required":true},{"id":"targets","label":"Targets","type":"list","fields":[{"key":"name","label":"Name","type":"input"},{"key":"enabled","label":"Enabled","type":"switch","defaultValue":true}]},{"id":"home","label":"Home","type":"coordinate","withDimension":true}]}]
 ```
 
 ## Learned mob fighter (Brain)
@@ -323,7 +327,7 @@ Each example is a full plugin: the option schema followed by the source. Copy th
 One account, runs until the user stops it. BotMachine joins, enters the gamemode and reconnects after kicks; the tasks only describe what to do in each situation.
 
 ```json
-[{"name":"General","options":[{"id":"alt","label":"Account","type":"altSelect"},{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"command","label":"Kit command","type":"input","defaultValue":"/kit"},{"id":"kit","label":"Kit item name","type":"input","defaultValue":"Daily"},{"id":"minutes","label":"Claim every (minutes)","type":"slider","min":1,"max":1440,"step":1,"defaultValue":60}]}]
+[{"name":"General","options":[{"id":"alt","label":"Account","type":"altSelect","required":true},{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"command","label":"Kit command","type":"input","defaultValue":"/kit"},{"id":"kit","label":"Kit item name","type":"input","defaultValue":"Daily"},{"id":"minutes","label":"Claim every (minutes)","type":"slider","min":1,"max":1440,"step":1,"defaultValue":60}]}]
 ```
 
 ```js
@@ -418,7 +422,7 @@ main();
 Most users have no AI provider set up, so check `isAvailable()` and tell the user what to do instead of failing.
 
 ```json
-[{"name":"General","options":[{"id":"alt","label":"Account","type":"altSelect"},{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"persona","label":"Personality","type":"input","defaultValue":"a friendly, helpful player"}]}]
+[{"name":"General","options":[{"id":"alt","label":"Account","type":"altSelect","required":true},{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"persona","label":"Personality","type":"input","defaultValue":"a friendly, helpful player"}]}]
 ```
 
 ```js
