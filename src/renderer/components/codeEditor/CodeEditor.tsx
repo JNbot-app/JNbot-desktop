@@ -11,7 +11,7 @@ import { chainIdFromPluginId } from '../../../common/chains';
 //@ts-ignore
 import autoCompleteText from '../../assets/autoComplete/fullApiTypes.txt?raw';
 //@ts-ignore
-import profileUiTypesText from '../../assets/autoComplete/profileUiTypes.txt?raw';
+import { PROFILE_UI_TYPES } from '../../../common/profileUiTypesSource';
 import SidePanel from '../other/botSideBar/SidePanel';
 import useLlm from '../../hooks/useLlm';
 import LlmCodePanel, { LLM_CODE_TAB } from './LlmCodePanel';
@@ -133,7 +133,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
       // Everything else falls back to the full bot API surface.
       const [lib, libName] =
         macroInfo.scriptType === 'profileUi'
-          ? [profileUiTypesText, 'ProfileUiAutoComplete.d.ts']
+          ? [PROFILE_UI_TYPES, 'ProfileUiAutoComplete.d.ts']
           : chainSetup
             ? [chainSetupTypes, 'ChainSetupAutoComplete.d.ts']
             : [autoCompleteText, 'EditorAutoComplete.d.ts'];
@@ -207,7 +207,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
               onClose={() => setActiveTab(null)}
               onTabChange={setActiveTab}
               extraTabs={
-                llm.configured && macroInfo.scriptType !== 'profileUi' && !chainSetup
+                llm.configured && !chainSetup
                   ? [
                     {
                       key: LLM_CODE_TAB,

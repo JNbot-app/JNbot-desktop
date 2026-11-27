@@ -1,3 +1,4 @@
+import { PROFILE_UI_TYPES } from '../../../../common/profileUiTypesSource';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -131,6 +132,13 @@ get_marketplace searches what others shared and shows items with their code. Loo
 - Looking is read-only: join, go where needed, open the menu or run the read-only command and read it with get_bot_state or inspect_world. Never click, buy, sell, confirm, trade, drop or use anything while looking; close the menu after. Ask first if getting there could cost something.
 - Use an alt the user picked for this server (notes); otherwise ask once and save it with notes key "alt for testing".
 - Save what you learned (menu title, row or lore layout, example values) with notes, write the plugin for exactly that format, then test it: run_plugin, then diagnose_run for its logs and errors, and fix what fails. To change a plugin, send edits (find/replace) with its pluginId.
+
+## Profile UI
+A Profile UI plugin gives a profile its own look in the app: views in the player profile, a dashboard section and a bot panel tab (for example server stats, leaderboards or quick buttons).
+- Read get_jnbot_reference "profileUi" first. It is JSX with built-in components and hooks (no HTML, no imports). Save it with save_plugin scriptType "profileUi" and network (the API hosts it fetches), then attach it with save_profile profileUi.
+- Put API keys and choices in options (an api key option with secret: true). When a required option is empty, show a short message with a Button that calls app.openOptions().
+- Give useFetch a staleTime that fits the data (minutes for stats) so it does not spend the API's rate limit. Use usePlatform() for a narrow mobile layout.
+- save_plugin renders every view once with sample data and returns render errors; fix them and save again. Then tell the user where to look (the dashboard, a player's profile, a bot's tab).
 
 ## Plugins from recordings
 A recording is the user doing a task by hand; replaying it repeats the exact moves, which breaks when anything moved.
@@ -1049,7 +1057,7 @@ export class McpManager {
         {
           source: String(normalizedArgs.source),
           language: (normalizedArgs.language as 'js' | 'ts') ?? 'js',
-          scriptType: (normalizedArgs.scriptType as 'script' | 'action') ?? 'script',
+          scriptType: (normalizedArgs.scriptType as 'script' | 'action' | 'profileUi') ?? 'script',
           optionSchema: normalizedArgs.optionSchema as any,
         },
         false,
@@ -1099,10 +1107,11 @@ export class McpManager {
           name: String(normalizedArgs.name),
           description: normalizedArgs.description ? String(normalizedArgs.description) : undefined,
           language: (normalizedArgs.language as 'js' | 'ts') ?? 'js',
-          scriptType: (normalizedArgs.scriptType as 'script' | 'action') ?? 'script',
+          scriptType: (normalizedArgs.scriptType as 'script' | 'action' | 'profileUi') ?? 'script',
           source: String(normalizedArgs.source),
           optionSchema: normalizedArgs.optionSchema as any,
           targetPluginId: normalizedArgs.pluginId ? String(normalizedArgs.pluginId) : undefined,
+          network: normalizedArgs.network as string[] | undefined,
         },
         false,
       );
@@ -1144,6 +1153,7 @@ export class McpManager {
       scriptType: args.scriptType ?? info.scriptType ?? 'script',
       language: args.language ?? info.language,
       optionSchema: args.optionSchema ?? info.config ?? [],
+      network: args.network ?? info.network,
     };
   }
 
@@ -1365,10 +1375,12 @@ export class McpManager {
   }
 
   /** Check AI-written plugin source against the authoring contract. */
-  async validatePlugin(draft: { source: string; scriptType?: 'script' | 'action'; optionSchema?: unknown }) {
+  async validatePlugin(draft: { source: string; scriptType?: 'script' | 'action' | 'profileUi'; optionSchema?: unknown }) {
     try {
       const optionSchema = validatePluginOptionSchema(draft.optionSchema ?? []);
-      return await this.pluginInstaller.validate({ source: draft.source, scriptType: draft.scriptType, optionSchema }, false);
+      // TSX also accepts plain JSX; phone and browser backends only compile JavaScript.
+      const language = draft.scriptType === 'profileUi' && process.env.JNBOT_MOBILE_RUNTIME !== 'true' ? 'ts' : undefined;
+      return await this.pluginInstaller.validate({ source: draft.source, language, scriptType: draft.scriptType, optionSchema }, false);
     } catch (error) {
       return { valid: false, errors: [sanitizeError(error)] };
     }
@@ -1399,6 +1411,7 @@ export class McpManager {
     if (section === 'guide') return { section, content: MCP_GUIDE };
     if (section === 'authoring') return { section, content: JNBOT_MCP_CONTEXT };
     if (section === 'builder') return { section, content: builderGuide() };
+    if (section === 'profileUi') return { section, content: PROFILE_UI_TYPES };
     if (section === 'examples') return { section, content: PLUGIN_FULL_EXAMPLES };
 
     if (!Object.prototype.hasOwnProperty.call(JNBOT_REFERENCE_SECTION_MARKERS, section)) {

@@ -200,7 +200,7 @@ export function codeBlock(text: string, languages: RegExp, partial = false): str
   return undefined;
 }
 
-export const JS_BLOCK = /^(js|javascript|ts|typescript)$/i;
+export const JS_BLOCK = /^(js|javascript|ts|typescript|jsx|tsx)$/i;
 
 /**
  * The editor's AI reply: a plugin (a ```js block plus a ```json block with
@@ -211,12 +211,15 @@ export type LlmPluginDraft = {
   answer?: string;
   name?: string;
   description?: string;
-  scriptType?: 'script' | 'action';
+  scriptType?: 'script' | 'action' | 'profileUi';
   optionSchema?: unknown;
+  /** Profile UI plugins: the sites it fetches. */
+  network?: string[];
 };
 
 /** Whether code is a whole plugin rather than an example snippet. */
-export const isWholePlugin = (source: string) => /\bfunction\s+main\s*\(|require\(\s*['"]jnbot['"]\s*\)/.test(source);
+export const isWholePlugin = (source: string) =>
+  /\bfunction\s+main\s*\(|require\(\s*['"]jnbot['"]\s*\)|\bdefineExtension\s*\(/.test(source);
 
 /**
  * A reply as the user reads it: without the drafts the app uses itself
@@ -277,9 +280,11 @@ export type LlmGenerateInput = LlmStreamInput & {
 export type LlmWritePluginInput = LlmStreamInput & {
   description: string;
   source?: string;
-  scriptType?: 'script' | 'action';
+  scriptType?: 'script' | 'action' | 'profileUi';
   /** The plugin's current options, kept when changing it. */
   optionSchema?: unknown;
+  /** Profile UI plugins: the current allowed sites. */
+  network?: string[];
 };
 
 /** "Describe the settings": the grounded changes, for the user to review. */

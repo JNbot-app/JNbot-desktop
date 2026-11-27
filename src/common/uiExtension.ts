@@ -141,8 +141,14 @@ export interface UiEventRequest {
 export interface UiSurfacesResult {
   /** Plugin id of the profile's extension, if it has one. */
   pluginId?: string;
+  /** The extension's name, e.g. as the dashboard section title. */
+  name?: string;
   surfaces: UiSurface[];
 }
+
+/** Bot events an extension can listen to with `useBotEvent`. */
+export const UI_BOT_EVENTS = ['chat', 'spawn', 'death', 'kicked', 'disconnect', 'window', 'gamemode'] as const;
+export type UiBotEvent = (typeof UI_BOT_EVENTS)[number];
 
 // ---- Validation -------------------------------------------------------------
 

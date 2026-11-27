@@ -21,7 +21,8 @@ const MODES = [
 /** useFetch with the API key, or nothing while there is no key. */
 function usePika(path) {
   const { apiKey } = useOptions();
-  return useFetch(apiKey && path ? API + path : null, { headers: { 'X-Api-Key': apiKey } });
+  // Stats change slowly: reuse a response for 5 minutes to stay far below the API's rate limit.
+  return useFetch(apiKey && path ? API + path : null, { headers: { 'X-Api-Key': apiKey }, staleTime: 300000 });
 }
 
 /** Shown instead of a view until the user entered an API key. */

@@ -5,10 +5,12 @@ import { presetValues } from '../../../../common/pluginPresets';
 import { isPluginDisallowed } from '../../../../common/profiles';
 import type { ProfileScript } from '../../../../common/profileScripts';
 import {
+  UI_BOT_EVENTS,
   UI_EXT_HOST_EVENT,
   UI_EXT_LOG_EVENT,
   UI_EXT_RENDER_EVENT,
   UI_LIMITS,
+  UI_SURFACES,
   isHttpUrl,
   sanitizeUiTree,
   type UiEventRequest,
@@ -30,7 +32,7 @@ import type Settings_ from '../Settings';
 import { toExtensionJs } from '../transpile';
 import { UiSandbox, type SandboxInput } from './UiSandbox';
 import { UiExtensionStorage } from './UiExtensionStorage';
-import { secureFetch, type FetchRequest } from './secureFetch';
+import { isAllowedHost, secureFetch, type FetchRequest, type FetchResult } from './secureFetch';
 
 type Topic = 'bots' | 'plugins' | 'alts' | 'options';
 const TOPICS = new Set<string>(['bots', 'plugins', 'alts', 'options']);
@@ -44,6 +46,11 @@ const MAX_MOUNTS_PER_CLIENT = 24;
 const RENDER_INTERVAL_MS = 50;
 const FETCH_CONCURRENCY = 6;
 const FETCHES_PER_MINUTE = 120;
+/** GET responses kept for `useFetch`, shared by all extensions and kept when a sandbox unloads. */
+const RESPONSE_CACHE_BYTES = 4 << 20;
+const BOT_EVENTS = new Set<string>(UI_BOT_EVENTS);
+const BOT_EVENTS_PER_SECOND = 50;
+const BOT_EVENT_FLUSH_MS = 100;
 
 interface Mount {
   /** Id inside the sandbox: unique across clients. */
@@ -77,6 +84,14 @@ interface Runtime {
   idle?: ReturnType<typeof setTimeout>;
   fetches: { active: number; queue: Array<() => void>; recent: number[] };
   storage: UiExtensionStorage;
+  botEvents: {
+    types: Set<string>;
+    subs: Map<number, { key: string; off: () => void }>;
+    queue: unknown[];
+    timer?: ReturnType<typeof setTimeout>;
+    second: number;
+    count: number;
+  };
   lastNotify: number;
   logs: { second: number; count: number };
   dispose: () => void;
@@ -100,6 +115,9 @@ export class UiExtensionHost {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly loading = new Map<string, Promise<Runtime | null>>();
   private readonly mounts = new Map<string, Mount>();
+  private readonly responses = new Map<string, { result: FetchResult; at: number; size: number }>();
+  private responseBytes = 0;
+  private readonly compiled = new Map<string, Promise<string>>();
   private requestSeq = 0;
 
   constructor(
@@ -134,9 +152,8 @@ export class UiExtensionHost {
       console.warn(`[ui-ext] surfaces(${profileKey}): extension did not start:`, error?.message ?? error);
       return [];
     });
-    console.info(`[ui-ext] surfaces(${profileKey}) from ${origin}:`, surfaces);
     this.scheduleIdle(runtime);
-    return { pluginId: runtime.pluginId, surfaces };
+    return { pluginId: runtime.pluginId, name: runtime.info.name, surfaces };
   }
 
   async mount(request: UiMountRequest, origin: Address = 0 as Address): Promise<UiMountResult> {
@@ -283,7 +300,7 @@ export class UiExtensionHost {
     preview: boolean,
     language = info.language,
   ): Promise<Runtime> {
-    const code = await toExtensionJs(source, language === 'ts' ? 'ts' : 'js');
+    const code = await this.compile(source, language === 'ts' ? 'ts' : 'js');
     let resolveReady!: (surfaces: UiSurface[]) => void;
     let rejectReady!: (error: Error) => void;
     const ready = new Promise<UiSurface[]>((resolve, reject) => {
@@ -309,6 +326,7 @@ export class UiExtensionHost {
       events: new Map(),
       fetches: { active: 0, queue: [], recent: [] },
       storage: new UiExtensionStorage(profileKey, info.pluginId),
+      botEvents: { types: new Set(), subs: new Map(), queue: [], second: 0, count: 0 },
       lastNotify: 0,
       logs: { second: 0, count: 0 },
       dead: false,
@@ -317,6 +335,9 @@ export class UiExtensionHost {
         runtime.dead = true;
         clearTimeout(runtime.idle);
         clearTimeout(runtime.topicTimer);
+        clearTimeout(runtime.botEvents.timer);
+        for (const sub of runtime.botEvents.subs.values()) sub.off();
+        runtime.botEvents.subs.clear();
         offSettings();
         runtime.sandbox.terminate();
         runtime.storage.flush();
@@ -338,6 +359,21 @@ export class UiExtensionHost {
     });
     runtime.sentTopics.set('options', JSON.stringify(this.options(runtime)));
     return runtime;
+  }
+
+  /** Transpiled code by source, so reloading an unloaded extension skips the compiler. */
+  private compile(source: string, language: 'js' | 'ts') {
+    const key = sha(language + source);
+    let code = this.compiled.get(key);
+    if (code) {
+      this.compiled.delete(key);
+    } else {
+      code = toExtensionJs(source, language);
+      code.catch(() => this.compiled.delete(key));
+    }
+    this.compiled.set(key, code);
+    if (this.compiled.size > 16) this.compiled.delete(this.compiled.keys().next().value!);
+    return code;
   }
 
   private attach(mount: Mount, runtime: Runtime) {
@@ -425,6 +461,12 @@ export class UiExtensionHost {
       case 'storage':
         if (typeof data?.key === 'string') runtime.storage.set(data.key, typeof data.value === 'string' ? data.value : null);
         return;
+      case 'botEvents':
+        runtime.botEvents.types = new Set(
+          (Array.isArray(data?.types) ? data.types : []).filter((type: unknown) => BOT_EVENTS.has(String(type))),
+        );
+        this.syncBotEvents(runtime);
+        return;
       case 'eventDone':
         runtime.events.get(data?.requestId)?.(typeof data?.error === 'string' ? data.error : undefined);
         return;
@@ -502,19 +544,33 @@ export class UiExtensionHost {
 
   // ---- network ----------------------------------------------------------------
 
-  private fetch(runtime: Runtime, request: FetchRequest) {
+  private fetch(runtime: Runtime, request: FetchRequest & { maxAge?: unknown }) {
     const { fetches } = runtime;
+    const allowed = runtime.info.network ?? [];
     const now = Date.now();
+    const method = String(request?.method ?? 'GET').toUpperCase();
+    const cacheKey =
+      method === 'GET' ? JSON.stringify([runtime.profileKey, runtime.pluginId, String(request?.url), request?.headers ?? null]) : '';
+    const maxAge = Number(request?.maxAge) || 0;
+    const hit = cacheKey && maxAge > 0 ? this.responses.get(cacheKey) : undefined;
+    if (hit && now - hit.at <= maxAge && isAllowedHost(new URL(hit.result.url).hostname, allowed)) {
+      this.responses.delete(cacheKey);
+      this.responses.set(cacheKey, hit);
+      return Promise.resolve({ ...hit.result, at: hit.at, cached: true });
+    }
     fetches.recent = fetches.recent.filter((at) => now - at < 60_000);
     if (fetches.recent.length >= FETCHES_PER_MINUTE)
       return Promise.reject(new Error(`An extension can make at most ${FETCHES_PER_MINUTE} requests a minute.`));
     fetches.recent.push(now);
-    const allowed = runtime.info.network ?? [];
     return new Promise((resolve, reject) => {
       const run = () => {
         fetches.active++;
         secureFetch(request, allowed)
-          .then(resolve, reject)
+          .then((result) => {
+            const at = Date.now();
+            if (cacheKey && result.status < 500) this.remember(cacheKey, result, at);
+            resolve({ ...result, at });
+          }, reject)
           .finally(() => {
             fetches.active--;
             fetches.queue.shift()?.();
@@ -523,6 +579,88 @@ export class UiExtensionHost {
       if (fetches.active < FETCH_CONCURRENCY) run();
       else fetches.queue.push(run);
     });
+  }
+
+  private remember(key: string, result: FetchResult, at: number) {
+    const size = result.body.length + result.url.length + 256;
+    const previous = this.responses.get(key);
+    if (previous) {
+      this.responses.delete(key);
+      this.responseBytes -= previous.size;
+    }
+    if (size > RESPONSE_CACHE_BYTES / 4) return;
+    this.responses.set(key, { result, at, size });
+    this.responseBytes += size;
+    for (const [oldest, entry] of this.responses) {
+      if (this.responseBytes <= RESPONSE_CACHE_BYTES) break;
+      this.responses.delete(oldest);
+      this.responseBytes -= entry.size;
+    }
+  }
+
+  // ---- bot events -------------------------------------------------------------
+
+  /** Listen to exactly the online bots and events the extension's `useBotEvent` hooks ask for. */
+  private syncBotEvents(runtime: Runtime) {
+    const { botEvents } = runtime;
+    const wanted = new Map<number, { username: string; botId: number }>();
+    if (botEvents.types.size && !runtime.dead) {
+      const profile = this.scriptHandler.getRuntimeByKey(runtime.profileKey);
+      for (const bot of profile?.activeBots.toArray() ?? [])
+        if ('MESSAGE_ADDRESS' in bot && bot.MESSAGE_ADDRESS && bot.status === 'connected') wanted.set(bot.MESSAGE_ADDRESS, bot);
+    }
+    const key = [...botEvents.types].sort().join();
+    for (const [address, sub] of botEvents.subs)
+      if (!wanted.has(address) || sub.key !== key) {
+        sub.off();
+        botEvents.subs.delete(address);
+      }
+    for (const [address, bot] of wanted)
+      if (!botEvents.subs.has(address))
+        botEvents.subs.set(address, { key, off: this.subscribeBot(runtime, address as Address, bot.username, bot.botId) });
+  }
+
+  private subscribeBot(runtime: Runtime, address: Address, bot: string, botId: number) {
+    const { messenger } = backendMessaging;
+    const { types } = runtime.botEvents;
+    const offs: Array<() => void> = [];
+    if (types.has('chat'))
+      offs.push(
+        messenger.sub('chat', address, (line: { message?: unknown }) => {
+          if (typeof line?.message === 'string')
+            this.queueBotEvent(runtime, { type: 'chat', bot, botId, message: line.message.slice(0, 1000) });
+        }),
+      );
+    if ([...types].some((type) => type !== 'chat'))
+      offs.push(
+        messenger.sub('bot-event', address, (entry: Record<string, unknown>) => {
+          const type = String(entry?.type);
+          if (type === 'chat' || !types.has(type)) return;
+          const event: Record<string, unknown> = { type, bot, botId };
+          for (const field of ['reason', 'title', 'gamemode'])
+            if (entry[field] != null) event[field] = String(entry[field]).slice(0, 1000);
+          this.queueBotEvent(runtime, event);
+        }),
+      );
+    return () => offs.forEach((off) => off());
+  }
+
+  /** Deliver bot events in batches, at most `BOT_EVENTS_PER_SECOND`. */
+  private queueBotEvent(runtime: Runtime, event: Record<string, unknown>) {
+    const { botEvents } = runtime;
+    if (runtime.dead) return;
+    const second = Math.floor(Date.now() / 1000);
+    if (botEvents.second !== second) {
+      botEvents.second = second;
+      botEvents.count = 0;
+    }
+    if (++botEvents.count > BOT_EVENTS_PER_SECOND) return;
+    botEvents.queue.push({ ...event, at: Date.now() });
+    botEvents.timer ??= setTimeout(() => {
+      botEvents.timer = undefined;
+      const events = botEvents.queue.splice(0);
+      if (events.length && !runtime.dead) runtime.sandbox.post({ type: 'botEvents', events });
+    }, BOT_EVENT_FLUSH_MS);
   }
 
   // ---- actions ----------------------------------------------------------------
@@ -632,7 +770,11 @@ export class UiExtensionHost {
   /** Push changed live data to every runtime of the profile. */
   private refreshTopics(profileKey: string) {
     const runtimes = new Set([...this.runtimes.values(), ...[...this.mounts.values()].map((mount) => mount.runtime)]);
-    for (const runtime of runtimes) if (runtime.profileKey === profileKey) this.pushTopics(runtime, true);
+    for (const runtime of runtimes)
+      if (runtime.profileKey === profileKey) {
+        this.pushTopics(runtime, true);
+        if (runtime.botEvents.types.size) this.syncBotEvents(runtime);
+      }
   }
 
   /** Send changed topic values, coalesced to one push per 250 ms. */
@@ -723,6 +865,116 @@ export class UiExtensionHost {
       catalog: this.settings.JNdata?.servers?.[profileKey] ?? {},
     };
   }
+}
+
+export interface ExtensionCheck {
+  views: UiSurface[];
+  errors: string[];
+}
+
+const SAMPLE_PROPS: Record<UiSurface, Record<string, unknown>> = {
+  player: { username: 'Notch' },
+  dashboard: {},
+  bot: { username: 'Notch', botId: 1 },
+};
+
+/**
+ * Load an extension in a sandbox without any app access (no fetch, live data
+ * or actions) and report its views. With `render`, every view also renders
+ * once with sample props and empty data, and render errors are reported; the
+ * AI assistant uses that to check its work.
+ */
+export async function checkExtension(
+  source: string,
+  language: 'js' | 'ts',
+  { render = false, config = [] }: { render?: boolean; config?: MacroInfo['config'] } = {},
+): Promise<ExtensionCheck> {
+  let code: string;
+  try {
+    code = await toExtensionJs(source, language);
+  } catch (error) {
+    return { views: [], errors: [error instanceof Error ? error.message : String(error)] };
+  }
+  return new Promise((resolve) => {
+    const errors: string[] = [];
+    let views: UiSurface[] = [];
+    const pending = new Set<UiSurface>();
+    const done = () => {
+      clearTimeout(timer);
+      sandbox.terminate();
+      for (const surface of pending) errors.push(`${surface}: did not render within 3 seconds.`);
+      pending.clear();
+      resolve({ views, errors });
+    };
+    const timer = setTimeout(done, 3000);
+    const options: Record<string, unknown> = {};
+    for (const section of config ?? [])
+      for (const option of section.options) if (option.defaultValue !== undefined) options[option.id] = option.defaultValue;
+    const sandbox = new UiSandbox(
+      code,
+      (op, payload) => {
+        let data: any;
+        try {
+          data = JSON.parse(payload);
+        } catch {
+          return;
+        }
+        switch (op) {
+          case 'fatal':
+            errors.push(String(data));
+            return done();
+          case 'ready':
+            views = UI_SURFACES.filter((surface) => Array.isArray(data?.surfaces) && data.surfaces.includes(surface));
+            if (!render || !views.length) return done();
+            for (const surface of views) {
+              pending.add(surface);
+              sandbox.post({ type: 'mount', mountId: surface, surface, props: SAMPLE_PROPS[surface], platform: 'desktop' });
+            }
+            return;
+          case 'subscribe':
+            if (TOPICS.has(data?.topic))
+              sandbox.post({ type: 'topic', topic: data.topic, value: data.topic === 'options' ? options : [] });
+            return;
+          case 'request':
+            if (Number.isInteger(data?.id))
+              sandbox.post({ type: 'settle', id: data.id, error: 'Not available while checking the extension.' });
+            return;
+          case 'render': {
+            const surface = data?.mountId as UiSurface;
+            if (!pending.delete(surface)) return;
+            try {
+              if (typeof data.error === 'string') throw new Error(data.error);
+              if (payload.length > UI_LIMITS.maxTreeBytes) throw new Error('The UI is too large to show.');
+              sanitizeUiTree(data.tree);
+            } catch (error) {
+              errors.push(`${surface}: ${(error as Error).message}`);
+            }
+            if (!pending.size) done();
+          }
+        }
+      },
+      (error) => {
+        errors.push(error);
+        done();
+      },
+    );
+    sandbox.post({ type: 'init', profile: { id: 'check' }, options, storage: {} });
+  });
+}
+
+const viewsCache = new Map<string, Promise<UiSurface[]>>();
+
+/** The views an extension in either language provides, e.g. for the marketplace review. */
+export function extensionViews(source: string): Promise<UiSurface[]> {
+  const key = sha(source);
+  let views = viewsCache.get(key);
+  if (views) return views;
+  views = checkExtension(source, 'ts').then((result) =>
+    result.views.length ? result.views : checkExtension(source, 'js').then(({ views: found }) => found),
+  );
+  viewsCache.set(key, views);
+  if (viewsCache.size > 32) viewsCache.delete(viewsCache.keys().next().value!);
+  return views;
 }
 
 function plainObject(value: unknown): Record<string, unknown> {

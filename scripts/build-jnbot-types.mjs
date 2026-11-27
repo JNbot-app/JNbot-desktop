@@ -69,6 +69,8 @@ const GUIDE_SRC = path.join(appRoot, 'src/common/types/plugin-authoring.md');
 const EXAMPLES_SRC = path.join(appRoot, 'src/common/types/plugin-examples.md');
 const FULL_EXAMPLES_SRC = path.join(appRoot, 'src/common/types/plugin-full-examples.md');
 const LLM_OUT = path.join(appRoot, 'assets/llm-all.txt');
+const PROFILE_UI_SRC = path.join(typeRoot, 'profileUi.txt');
+const PROFILE_UI_CONST = path.join(appRoot, 'src/common/profileUiTypesSource.ts');
 const WEBSITE_LLM_DIR = path.resolve(appRoot, '../websitev3/public/llm');
 const WEBSITE_URL = 'https://jnbot.netlify.app';
 const INDEX_START = '<!-- jnbot-context-files:start -->';
@@ -272,6 +274,12 @@ writeGenerated(
     'export const JNBOT_REFERENCE_SECTION_MARKERS = ' + JSON.stringify(referenceSectionMarkers, null, 2) + ' as const;\n',
 );
 writeGenerated(LLM_OUT, reference);
+// Profile UI extensions have their own globals, so they are not part of the plugin API.
+writeGenerated(
+  PROFILE_UI_CONST,
+  BANNER.replace('*.d.ts', 'profileUi.txt') +
+    'export const PROFILE_UI_TYPES = ' + JSON.stringify(fs.readFileSync(PROFILE_UI_SRC, 'utf8')) + ';\n',
+);
 
 // Website context: llm-all.txt (everything, kept for existing links) plus one
 // file per topic so agents can fetch only what a task needs.

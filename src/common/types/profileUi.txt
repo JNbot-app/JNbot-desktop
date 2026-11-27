@@ -267,7 +267,10 @@ interface FetchState<T> {
 /**
  * Fetch a URL and re-render when it arrives. Requests are cached for the whole
  * extension (every view and component shares them) and refetched once
- * `staleTime` (default 60 s) has passed. Pass `null` to skip.
+ * `staleTime` (default 60 s) has passed. GET responses are also kept by the
+ * app while the extension is unloaded, so reopening a view within `staleTime`
+ * makes no new request. Set a long `staleTime` for data that rarely changes
+ * (e.g. 600000 for 10 minutes); `refresh()` always fetches. Pass `null` to skip.
  *
  * @example
  * const { data, error, loading } = useFetch(`https://api.example.com/player/${username}`, {
@@ -335,6 +338,36 @@ declare function useStorage<T>(key: string, initial: T): [T, (next: T | ((previo
 /** Where the view is shown: lay out for a narrow screen on `mobile`. */
 declare function usePlatform(): 'desktop' | 'mobile';
 
+type BotEventType = 'chat' | 'spawn' | 'death' | 'kicked' | 'disconnect' | 'window' | 'gamemode';
+interface BotEvent {
+  type: BotEventType;
+  /** Username of the bot it happened to. */
+  bot: string;
+  botId: number;
+  /** When it happened (ms since 1970). */
+  at: number;
+  /** `chat`: the message as plain text. */
+  message?: string;
+  /** `kicked` and `disconnect`: why. */
+  reason?: string;
+  /** `window`: the title of the menu that opened. */
+  title?: string;
+  /** `gamemode`: the new gamemode. */
+  gamemode?: string;
+}
+/**
+ * Call `handler` when something happens to one of the profile's online bots:
+ * a chat message, a respawn, a death, a kick, a disconnect, a menu opening or
+ * a gamemode change. `bot` limits it to one bot. Handlers are not clicks, so
+ * "click" actions do not work in them; update state or call `app.notify`.
+ * At most 50 events a second are delivered.
+ *
+ * @example
+ * const [lines, setLines] = useState([]);
+ * useBotEvent('chat', (event) => setLines((all) => [...all.slice(-49), event.message]), { bot: username });
+ */
+declare function useBotEvent(type: BotEventType, handler: (event: BotEvent) => void, filter?: { bot?: string }): void;
+
 // ─── App ─────────────────────────────────────────────────────────────────
 
 interface RequestOptions {
@@ -342,11 +375,17 @@ interface RequestOptions {
   headers?: Record<string, string>;
   /** Objects are sent as JSON. */
   body?: string | object;
+  /** GET only: answer from the app's cache when it has a response at most this many ms old. */
+  maxAge?: number;
 }
 interface FetchResponse {
   ok: boolean;
   status: number;
   url: string;
+  /** Answered from the app's cache. */
+  cached: boolean;
+  /** When the response was fetched (ms since 1970). */
+  fetchedAt: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
   json<T = any>(): Promise<T>;

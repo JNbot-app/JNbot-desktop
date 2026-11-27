@@ -285,6 +285,10 @@ export interface SharePluginPreview {
   reason?: string;
   /** Source shown by "View code". */
   code: string;
+  /** Profile UI plugins: the sites it may contact. */
+  network?: string[];
+  /** Profile UI plugins: where it shows up (player, dashboard, bot). */
+  views?: string[];
 }
 
 export interface SharePreview {

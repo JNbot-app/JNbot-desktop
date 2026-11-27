@@ -1,4 +1,4 @@
-import { UI_COMPONENTS, UI_SURFACES } from '../../../../common/uiExtension';
+import { UI_BOT_EVENTS, UI_COMPONENTS, UI_SURFACES } from '../../../../common/uiExtension';
 
 /**
  * The library a Profile UI extension runs against, evaluated inside the
@@ -16,7 +16,7 @@ import { UI_COMPONENTS, UI_SURFACES } from '../../../../common/uiExtension';
  *
  * Kept as plain ES2020 in a string (no template literals inside) because it
  * must not depend on anything from the main bundle. The matching editor
- * types live in `src/renderer/assets/autoComplete/profileUiTypes.txt`.
+ * types live in `src/common/types/profileUi.txt`.
  */
 const RUNTIME = String.raw`(() => {
   'use strict';
@@ -26,6 +26,7 @@ const RUNTIME = String.raw`(() => {
 
   const COMPONENTS = new Set(__COMPONENTS__);
   const SURFACES = __SURFACES__;
+  const BOT_EVENTS = __BOT_EVENTS__;
   const stringify = JSON.stringify;
   const parse = JSON.parse;
   const freeze = Object.freeze;
@@ -95,6 +96,8 @@ const RUNTIME = String.raw`(() => {
       ok: r.ok,
       status: r.status,
       url: r.url,
+      cached: !!r.cached,
+      fetchedAt: r.at,
       headers: freeze({ get: (name) => headers[String(name).toLowerCase()] ?? null }),
       text: async () => r.body,
       json: async () => parse(r.body),
@@ -108,7 +111,8 @@ const RUNTIME = String.raw`(() => {
       body = stringify(body);
       if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) headers['content-type'] = 'application/json';
     }
-    return request('fetch', { url: String(url), method: options.method, headers, body: body == null ? undefined : body }).then(toResponse);
+    const maxAge = Number(options.maxAge) > 0 ? Number(options.maxAge) : undefined;
+    return request('fetch', { url: String(url), method: options.method, headers, body: body == null ? undefined : body, maxAge }).then(toResponse);
   };
   define('fetch', fetch);
 
@@ -135,6 +139,7 @@ const RUNTIME = String.raw`(() => {
   const flush = () => {
     flushQueued = false;
     for (const mount of mounts.values()) if (mount.dirty) renderMount(mount);
+    syncBotEvents();
   };
   const schedule = (mount) => {
     if (mount.dead || mount.dirty) return;
@@ -361,14 +366,17 @@ const RUNTIME = String.raw`(() => {
       return text;
     }
   };
-  const startQuery = (q) => {
+  // Ask the host for its cached copy when it is fresh enough: it outlives this
+  // sandbox, so reopening a view after the extension was unloaded costs no request.
+  const startQuery = (q, maxAge) => {
     const run = ++q.run;
     q.loading = true;
     updateQuery(q);
-    q.promise = fetch(q.url, q.init)
+    q.promise = fetch(q.url, maxAge ? Object.assign({}, q.init, { maxAge }) : q.init)
       .then(async (res) => {
         const data = readBody(await res.text());
         if (run !== q.run) return;
+        q.fetchedAt = res.fetchedAt;
         q.data = data;
         q.status = res.status;
         q.error = res.ok ? undefined : new Error('Request failed with status ' + res.status);
@@ -379,7 +387,8 @@ const RUNTIME = String.raw`(() => {
       .then(() => {
         if (run !== q.run) return;
         q.loading = false;
-        q.at = Date.now();
+        q.at = q.fetchedAt || Date.now();
+        q.fetchedAt = 0;
         updateQuery(q);
         notifyQuery(q);
       });
@@ -422,7 +431,7 @@ const RUNTIME = String.raw`(() => {
     if (!key) return IDLE;
     const q = queries.get(key);
     const staleTime = options.staleTime ?? 60000;
-    if (!q.loading && (q.at === 0 || Date.now() - q.at > staleTime)) startQuery(q);
+    if (!q.loading && (q.at === 0 || Date.now() - q.at > staleTime)) startQuery(q, q.at === 0 ? staleTime : 0);
     return q.result;
   };
 
@@ -488,6 +497,47 @@ const RUNTIME = String.raw`(() => {
     }
     return t.value;
   };
+  // Bot events, sent by the host only while some component listens.
+  const botListeners = new Set();
+  let sentBotEvents = '[]';
+  const syncBotEvents = () => {
+    const json = stringify([...new Set([...botListeners].map((l) => l.type))].sort());
+    if (json === sentBotEvents) return;
+    sentBotEvents = json;
+    send('botEvents', { types: parse(json) });
+  };
+  const useBotEvent = (type, handler, filter) => {
+    const [fiber, i] = slot('useBotEvent');
+    const name = String(type);
+    if (!BOT_EVENTS.includes(name))
+      throw new TypeError('Unknown bot event "' + name + '". Use one of: ' + BOT_EVENTS.join(', ') + '.');
+    let hook = fiber.hooks[i];
+    if (!hook) {
+      const listener = { type: name, fn: handler, bot: null };
+      botListeners.add(listener);
+      hook = fiber.hooks[i] = {
+        listener,
+        unsub: () => {
+          botListeners.delete(listener);
+          syncBotEvents();
+        },
+      };
+    }
+    const { listener } = hook;
+    listener.type = name;
+    listener.fn = handler;
+    listener.bot = filter && filter.bot != null ? String(filter.bot).toLowerCase() : null;
+  };
+  const dispatchBotEvents = (events) => {
+    for (const event of events) {
+      const value = freeze(event);
+      const bot = String(event.bot).toLowerCase();
+      for (const listener of [...botListeners])
+        if (listener.type === event.type && (!listener.bot || listener.bot === bot) && typeof listener.fn === 'function')
+          guard(listener.fn, value);
+    }
+  };
+
   const EMPTY = freeze([]);
   const useBots = () => useTopic('bots', 'useBots', EMPTY);
   const usePlugins = () => useTopic('plugins', 'usePlugins', EMPTY);
@@ -533,7 +583,7 @@ const RUNTIME = String.raw`(() => {
     return fiberCtx.fiber.mount.platform;
   };
 
-  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useOptions, useStorage, usePlatform };
+  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useOptions, useStorage, usePlatform, useBotEvent };
   for (const name in hooks) define(name, hooks[name]);
 
   // ---- app ----------------------------------------------------------------
@@ -646,11 +696,13 @@ const RUNTIME = String.raw`(() => {
       case 'topic':
         setTopic(message.topic, message.value);
         break;
+      case 'botEvents':
+        if (Array.isArray(message.events)) dispatchBotEvents(message.events);
+        break;
     }
   });
 })();`;
 
-export const UI_SANDBOX_RUNTIME = RUNTIME.replace(
-  '__COMPONENTS__',
-  JSON.stringify(UI_COMPONENTS),
-).replace('__SURFACES__', JSON.stringify(UI_SURFACES));
+export const UI_SANDBOX_RUNTIME = RUNTIME.replace('__COMPONENTS__', JSON.stringify(UI_COMPONENTS))
+  .replace('__SURFACES__', JSON.stringify(UI_SURFACES))
+  .replace('__BOT_EVENTS__', JSON.stringify(UI_BOT_EVENTS));

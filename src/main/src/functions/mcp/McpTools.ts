@@ -150,6 +150,7 @@ export const saveProfileSchema = z.object({
   scripts: z.array(z.object({ pluginId: plainPluginId, hidden: z.boolean().optional().describe('Hide from the dashboard; still usable by chains.') }).strict()).max(100).optional().describe('The full, ordered list of plugins on the profile\'s dashboard.'),
   disallowedPlugins: z.array(plainPluginId).max(200).optional().describe('Full list of plugins that may not run on this profile.'),
   botExtension: plainPluginId.nullable().optional().describe('Plugin loaded into every bot of this profile to extend or override bot methods; null removes it.'),
+  profileUi: plainPluginId.nullable().optional().describe('Profile UI plugin (scriptType profileUi) that adds the profile\'s own views to the player profile, dashboard and bot panel; null removes it.'),
   appSettingsDefaults: z.record(z.string(), z.unknown()).optional().describe('Replaces the profile\'s default app settings. Keys: version, ip, port, serverIpRotation, retryOnLoginFail, auto_v4guard, autoResourcePackAccept, joinServerTimeout, join_delay, join_delay_premium, delay_between_actions (ms), kickBehaviour { defaultAction, rules: [{ id, kickMessage, action }] } with action 0|1|2, proxy { enabled, urls }.'),
   detect: z.object({
     account: accountName.optional().describe('A stored premium alt, signed in to Microsoft in JNbot, to look with.'),
@@ -224,7 +225,8 @@ export const savePluginSchema = z.object({
     find: z.string().min(1).max(64 * 1024).describe('Exact text in the current source; must occur exactly once.'),
     replace: z.string().max(64 * 1024),
   }).strict()).min(1).max(50).optional().describe('Source mode with pluginId: find/replace edits applied in order to the current source, instead of sending the whole source.'),
-  scriptType: z.enum(['script', 'action']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []). Required to create a plugin.'),
+  scriptType: z.enum(['script', 'action', 'profileUi']).optional().describe('script runs independently; action must export async function main(bot, settings, args = []); profileUi is a JSX view for the app (get_jnbot_reference "profileUi"). Required to create a plugin.'),
+  network: z.array(z.string().trim().toLowerCase().regex(/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'A host like api.example.com or *.example.com.')).max(20).optional().describe('profileUi only: the sites it may fetch (hosts, *.example.com includes subdomains). An update keeps the current list.'),
   language: z.enum(['js', 'ts']).optional().describe('Source language. Defaults to js.'),
   description: z.string().max(PLUGIN_DESCRIPTION_MAX).optional().describe('Optional short plugin description.'),
   pluginId: optionsPluginId.optional(),
@@ -297,7 +299,7 @@ const BOT_ACTION_INPUTS = Object.entries(BOT_ACTIONS)
   .map(([name, { input }]) => (input ? `${name} ${input}` : name))
   .join('; ');
 
-const REFERENCE_SECTIONS = [...JNBOT_REFERENCE_SECTION_IDS, 'builder'] as const;
+const REFERENCE_SECTIONS = [...JNBOT_REFERENCE_SECTION_IDS, 'builder', 'profileUi'] as const;
 
 export function isPackPermitted(permissions: ClientPermissions, pack?: McpPack): boolean {
   if (!pack) return true;
@@ -664,7 +666,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_jnbot_reference',
       'Get JNbot reference',
-      'Documentation on demand. guide: how to work with JNbot (plugins, recordings, debugging, automations; read it before larger tasks); authoring: how to write plugins and the main APIs (read before save_plugin); examples: complete example plugins; builder: the BuildSpec format for build_structure; the other sections are full API types. Never guess members that are not documented.',
+      'Documentation on demand. guide: how to work with JNbot (plugins, recordings, debugging, automations; read it before larger tasks); authoring: how to write plugins and the main APIs (read before save_plugin); examples: complete example plugins; builder: the BuildSpec format for build_structure; profileUi: Profile UI plugins (a profile\'s own views in the app); the other sections are full API types. Never guess members that are not documented.',
       z.object({ section: z.enum(REFERENCE_SECTIONS) }).strict(),
       (args) => manager.getReference(String(args.section)),
     ),

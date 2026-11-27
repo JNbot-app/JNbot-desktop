@@ -33,7 +33,7 @@ import type { McpClientContext } from '../mcp/McpManager';
 import { MCP_GUIDE, MCP_INSTRUCTIONS } from '../mcp/McpManager';
 import { pluginOptionChoices } from '../pluginOptionChoices';
 import { describeOptions, groundOptionValues } from './groundOptions';
-import { PLUGIN_TOOLS, describePluginTool, jsonSchema, pluginSystemPrompt } from './pluginContext';
+import { PLUGIN_TOOLS, describePluginTool, jsonSchema, pluginSystemPrompt, profileUiSystemPrompt } from './pluginContext';
 import { STOPPED, bearer, claudeClient, completeClaude, completeOpenAi, fetchOpenAi } from './providers';
 
 /** Listed models that can't chat (speech, images, embeddings...). */
@@ -305,13 +305,18 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
    */
   writePlugin(input: LlmWritePluginInput, origin?: Address) {
     return this.streamed(origin, input.streamId, async (stream) => {
-      const type = input.scriptType === 'action' ? 'an action (runs on one connected bot)' : 'a normal plugin (owns its bot lifecycle)';
+      const profileUi = input.scriptType === 'profileUi';
+      const type = profileUi
+        ? 'a Profile UI extension'
+        : input.scriptType === 'action' ? 'an action (runs on one connected bot)' : 'a normal plugin (owns its bot lifecycle)';
       const request: LlmRequest = {
-        system: pluginSystemPrompt(input.description, (section) => String(this.mcp.getReference(section).content), this.config?.provider === 'ollama'),
+        system: profileUi
+          ? profileUiSystemPrompt()
+          : pluginSystemPrompt(input.description, (section) => String(this.mcp.getReference(section).content), this.config?.provider === 'ollama'),
         messages: [{
           role: 'user',
           content: input.source
-            ? `Change this plugin (${type}): ${input.description}\n\nCurrent source:\n\`\`\`js\n${input.source}\n\`\`\`${input.optionSchema ? `\n\nCurrent option schema:\n${JSON.stringify(input.optionSchema)}` : ''}`
+            ? `Change this ${profileUi ? 'extension' : 'plugin'} (${type}): ${input.description}\n\nCurrent source:\n\`\`\`${profileUi ? 'jsx' : 'js'}\n${input.source}\n\`\`\`${input.optionSchema ? `\n\nCurrent option schema:\n${JSON.stringify(input.optionSchema)}` : ''}${input.network?.length ? `\n\nCurrent allowed sites: ${JSON.stringify(input.network)}` : ''}`
             : `Write ${type}: ${input.description}`,
         }],
         tools: PLUGIN_TOOLS,
@@ -331,7 +336,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
         const draft = parsePluginDraft(await runLlmAgent((r, o) => this.complete(r, o), request, runTool, { ...stream.options, describeTool }));
         let problem: string;
         if (draft === 'missing') {
-          problem = 'Your reply had no ```js block. Reply again with the complete plugin source in a ```js block, plus the ```json block.';
+          problem = `Your reply had no \`\`\`${profileUi ? 'jsx' : 'js'} block. Reply again with the complete source in that block, plus the \`\`\`json block.`;
         } else {
           if (!draft.source) return draft;
           draft.scriptType ??= input.scriptType;

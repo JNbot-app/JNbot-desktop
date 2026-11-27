@@ -4,6 +4,7 @@ import ts from 'typescript';
 import type Macros from '../Macros';
 import type { MacroInfo } from '../../types';
 import { toRunnableJs } from '../transpile';
+import { checkExtension } from '../uiExtensions/UiExtensionHost';
 import { safeHashEquals, sha256 } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
 import {
@@ -11,6 +12,8 @@ import {
   type PluginOptionSchema,
 } from '../../../../common/pluginOptions';
 import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../../common/pluginInfoLimits';
+
+type PluginKind = 'script' | 'action' | 'profileUi';
 
 const NETWORK_MODULES = new Set([
   'axios',
@@ -39,10 +42,12 @@ export type McpPluginProposal = {
   name: string;
   description?: string;
   language?: 'js' | 'ts';
-  scriptType?: 'script' | 'action';
+  scriptType?: PluginKind;
   source: string;
   optionSchema?: PluginOptionSchema;
   targetPluginId?: string;
+  /** profileUi: the sites it may fetch; an update keeps the current list when left out. */
+  network?: string[];
 };
 
 type PreparedProposal = Required<
@@ -56,6 +61,7 @@ type PreparedProposal = Required<
   sourceHash: string;
   imports: string[];
   optionSchema: PluginOptionSchema;
+  network?: string[];
   networkRequested: boolean;
 };
 
@@ -118,15 +124,16 @@ export class McpPluginInstaller {
     input: {
       source: string;
       language?: 'js' | 'ts';
-      scriptType?: 'script' | 'action';
+      scriptType?: PluginKind;
       optionSchema?: PluginOptionSchema;
     },
     allowNetwork: boolean,
   ): Promise<{ valid: boolean; errors: string[] }> {
     const source = this.requireSource(input.source);
     const imports = this.imports(source);
+    const optionSchema = validatePluginOptionSchema(input.optionSchema ?? []);
+    if (input.scriptType === 'profileUi') return this.validateExtension(source, input.language ?? 'js', imports, optionSchema);
     const errors = this.importErrors(imports, allowNetwork);
-    validatePluginOptionSchema(input.optionSchema ?? []);
     errors.push(...this.validateSource(
       source,
       input.language ?? 'js',
@@ -137,6 +144,23 @@ export class McpPluginInstaller {
       new Function('require', 'module', 'exports', runnable);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
+    }
+    return { valid: errors.length === 0, errors };
+  }
+
+  /** Profile UI plugins load in the extension sandbox, and every view must render. */
+  private async validateExtension(
+    source: string,
+    language: 'js' | 'ts',
+    imports: string[],
+    config: PluginOptionSchema,
+  ): Promise<{ valid: boolean; errors: string[] }> {
+    const errors = imports.map((name) => `Profile UI plugins cannot import modules ("${name}"): everything is global. Read get_jnbot_reference "profileUi".`);
+    if (!errors.length) {
+      const check = await checkExtension(source, language, { render: true, config });
+      errors.push(...check.errors);
+      if (!check.views.length && !check.errors.length)
+        errors.push('Export at least one view: export default defineExtension({ player, dashboard, bot }).');
     }
     return { valid: errors.length === 0, errors };
   }
@@ -179,6 +203,7 @@ export class McpPluginInstaller {
       this.macros.saveInfo({
         ...info,
         config: proposal.optionSchema,
+        ...(proposal.network ? { network: proposal.network } : {}),
       });
       this.macros.setAiProvenance(
         created.pluginId,
@@ -211,6 +236,7 @@ export class McpPluginInstaller {
       language: proposal.language,
       scriptType: proposal.scriptType,
       config: proposal.optionSchema,
+      ...(proposal.network ? { network: proposal.network } : {}),
       editedAt: Date.now(),
     };
     delete nextInfo.security;
@@ -248,9 +274,12 @@ export class McpPluginInstaller {
       targetPluginId: input.targetPluginId,
       sourceHash: sha256(source),
       imports,
+      ...(input.network ? { network: [...new Set(input.network.map((host) => host.trim().toLowerCase()).filter(Boolean))] } : {}),
       networkRequested:
-        imports.some((name) => NETWORK_MODULES.has(name)) ||
-        /axios|fetch\s*\(|https?\.|discord|WebSocket/i.test(source),
+        input.scriptType === 'profileUi'
+          ? !!input.network?.length
+          : imports.some((name) => NETWORK_MODULES.has(name)) ||
+            /axios|fetch\s*\(|https?\.|discord|WebSocket/i.test(source),
     };
   }
 
@@ -276,7 +305,7 @@ export class McpPluginInstaller {
   private validateSource(
     source: string,
     language: 'js' | 'ts',
-    scriptType: 'script' | 'action',
+    scriptType: PluginKind,
   ): string[] {
     const errors: string[] = [];
     const fileName = language === 'ts' ? 'plugin.ts' : 'plugin.js';

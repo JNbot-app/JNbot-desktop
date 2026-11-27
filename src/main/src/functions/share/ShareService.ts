@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { extensionViews } from '../uiExtensions/UiExtensionHost';
 import {
   MARKET_REFRESH_INTERVAL,
   MAX_DETAIL_TITLE_LENGTH,
@@ -510,6 +511,12 @@ export default class ShareService {
           }
         : {}),
     };
+    // Show where a Profile UI plugin appears before it is installed.
+    await Promise.all(
+      preview.plugins.map(async (plugin) => {
+        if (plugin.scriptType === 'profileUi' && plugin.code) plugin.views = await extensionViews(plugin.code);
+      }),
+    );
     return { preview, fetched };
   }
 

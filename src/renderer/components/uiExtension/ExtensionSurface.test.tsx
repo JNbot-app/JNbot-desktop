@@ -6,7 +6,7 @@ jest.mock('../other/botSideBar/SidePanelContextProvider', () => ({
   usePanelContext: () => ({ setPanel: jest.fn() }),
 }));
 
-const el = (t: string, p?: Record<string, unknown>, ...c: UiNode[]) => ({ t, ...(p ? { p } : {}), ...(c.length ? { c } : {}) }) as UiNode;
+const el = (t: string, p?: Record<string, unknown> | null, ...c: UiNode[]) => ({ t, ...(p ? { p } : {}), ...(c.length ? { c } : {}) }) as UiNode;
 const click = { $h: 'r#onClick' };
 
 /** One of every component, the way the sandbox serializes them. */

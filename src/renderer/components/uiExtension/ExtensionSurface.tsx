@@ -12,6 +12,7 @@ import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
 import { ACCOUNT_PROFILE_TAB } from '../other/botSideBar/accountProfile/accountProfileTab';
 import { EXTENSION_OPTIONS_TAB } from '../other/botSideBar/panelTabs';
 import { mountSurface, sendEvent } from './extensionClient';
+import { renderCache } from './renderCache';
 import { NodeView, UiViewContext, type UiViewContextValue } from './UiView';
 
 type State =
@@ -41,12 +42,19 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
   fallback = null,
   onLog,
 }) => {
-  const [state, setState] = useState<State>({ status: 'loading' });
+  const propsKey = JSON.stringify(props ?? {});
+  const cacheKey = preview ? '' : `${profileKey}\0${surface}\0${propsKey}`;
+  const cachedState = (): State => {
+    const tree = cacheKey ? renderCache.get(cacheKey) : undefined;
+    return tree === undefined ? { status: 'loading' } : { status: 'ready', tree };
+  };
+  const [state, setState] = useState<State>(cachedState);
   const [attempt, setAttempt] = useState(0);
   const [mountId, setMountId] = useState('');
+  // Events wait for the mount, as a remembered tree is shown before it.
+  const mounted = useRef<Promise<unknown>>(Promise.resolve());
   const { setPanel } = usePanelContext();
   const { message } = useContext(AppApiContext);
-  const propsKey = JSON.stringify(props ?? {});
 
   const openPlayer = (username: string) =>
     setPanel({ active: true, tab: ACCOUNT_PROFILE_TAB, data: { username } });
@@ -76,26 +84,28 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
     const id = crypto.randomUUID();
     let active = true;
     setMountId(id);
-    setState({ status: 'loading' });
+    setState(cachedState());
     const { result, unmount } = mountSurface(
       { mountId: id, profileKey, surface, props: JSON.parse(propsKey), platform: 'desktop', preview },
       {
         render: (rendered) => {
-          console.debug('[ui-ext] render', surface, id, rendered.error ?? rendered.tree);
-          setState(
-            rendered.error !== undefined
-              ? { status: 'error', error: rendered.error }
-              : { status: 'ready', tree: rendered.tree ?? null },
-          );
+          if (rendered.error !== undefined) {
+            if (cacheKey) renderCache.delete(cacheKey);
+            setState({ status: 'error', error: rendered.error });
+            return;
+          }
+          if (cacheKey) renderCache.set(cacheKey, rendered.tree ?? null);
+          setState({ status: 'ready', tree: rendered.tree ?? null });
         },
         host: (request) => host.current?.(request),
         log: (entry) => log.current?.(entry),
       },
     );
-    result.then((mounted) => {
-      console.info('[ui-ext] mount', surface, profileKey, id, mounted);
-      if (!active || mounted.ok) return;
-      setState(mounted.reason === 'none' ? { status: 'none' } : { status: 'error', error: mounted.error });
+    mounted.current = result;
+    result.then((mount) => {
+      if (!active || mount.ok) return;
+      if (cacheKey) renderCache.delete(cacheKey);
+      setState(mount.reason === 'none' ? { status: 'none' } : { status: 'error', error: mount.error });
     });
     return () => {
       active = false;
@@ -107,7 +117,8 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
 
   const context = useMemo<UiViewContextValue>(
     () => ({
-      emit: (handler, args) => sendEvent(mountId, handler, args).then((reply) => reply?.error),
+      emit: (handler, args) =>
+        mounted.current.then(() => sendEvent(mountId, handler, args)).then((reply) => reply?.error),
       openPlayer,
       openUrl,
     }),

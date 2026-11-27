@@ -55,7 +55,6 @@ const Dashboard: React.FC = () => {
                 </Col>
               </Row>
 
-              <DashboardExtension />
               <DashboardScripts />
               <Divider style={{ marginBottom: '2rem' }} />
               <Row gutter={[16, 16]}>
@@ -78,6 +77,7 @@ const Dashboard: React.FC = () => {
               </Row>
               <SectionHeading>Script chaining</SectionHeading>
               <Chains />
+              <DashboardExtension />
               <SectionHeading>Other</SectionHeading>
               <Row gutter={[16, 16]}>
                 <Col span={halfSpan}>

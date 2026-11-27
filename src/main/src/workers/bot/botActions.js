@@ -44,8 +44,11 @@ const inject = (bot) => {
     gamemodeChanged: () => recordEvent('gamemode', { gamemode: bot.getGamemode?.() ?? null }),
   };
   function recordEvent(type, data) {
-    eventEntries.push({ cursor: String(++chatCursor), timestamp: Date.now(), type, ...data });
+    const entry = { cursor: String(++chatCursor), timestamp: Date.now(), type, ...data };
+    eventEntries.push(entry);
     if (eventEntries.length > 100) eventEntries.shift();
+    // Profile UI extensions listening with useBotEvent.
+    if (bot.messenger?.hasSubscribers('bot-event')) bot.messenger.publish('bot-event', entry);
   }
   for (const [event, handler] of Object.entries(eventHandlers)) bot.on(event, handler);
 

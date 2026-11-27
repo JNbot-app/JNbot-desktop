@@ -85,8 +85,10 @@ const pluginItem = (info: MacroInfo): ShareItemSummary => ({
   ...(info.description ? { description: info.description.slice(0, 300) } : {}),
 });
 
-/** Profile-UI and bot-extension plugins only run on desktop. */
+/** Bot-extension plugins only run on desktop. */
 const pluginOptions = () => ({ allowDesktopTypes: getPlatform().platform !== 'mobile' });
+
+const networkOf = (info: MacroInfo) => (info.network?.length ? { network: info.network.slice(0, 50) } : {});
 
 function previewRow(preview: PortablePluginPreview): SharePluginPreview {
   const { package: item } = preview;
@@ -97,6 +99,7 @@ function previewRow(preview: PortablePluginPreview): SharePluginPreview {
     name: item.bundle.info.name,
     description: item.bundle.info.description,
     scriptType: item.bundle.info.scriptType,
+    ...networkOf(item.bundle.info),
     state: preview.state,
     verification: preview.verification,
     publisherName: preview.publisherName,
@@ -406,6 +409,7 @@ const profile: ShareKindHandler = {
       name: info.name,
       description: info.description,
       scriptType: info.scriptType,
+      ...networkOf(info),
       state: verification.status === 'invalid' || verification.status === 'unsupported' ? 'invalid' : 'new',
       verification: verification.status === 'unsupported' ? 'invalid' : verification.status,
       publisherName: verification.publisherName,

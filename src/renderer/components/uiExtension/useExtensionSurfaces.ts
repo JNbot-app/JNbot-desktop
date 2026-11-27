@@ -15,14 +15,14 @@ const NONE: UiSurface[] = [];
  * being checked). Asked once per extension version, so callers can cheaply
  * decide whether to show a view.
  */
-export function useExtensionSurfaces(): { profileKey: string; surfaces: UiSurface[] | null } {
+export function useExtensionSurfaces(): { profileKey: string; name?: string; surfaces: UiSurface[] | null } {
   const profileKey = useSettingsStore(selectActiveServerId) ?? '';
   const script = useSettingsStore((state) => selectJNdata(state)?.data?.[profileKey]?.profileUiAction);
   const editedAt = useSettingsStore(
     (state) => selectMacros(state).list.find((macro) => macro.pluginId === script?.pluginId)?.editedAt,
   );
   const key = script ? `${profileKey}\0${JSON.stringify(script)}\0${editedAt ?? ''}` : '';
-  const [surfaces, setSurfaces] = useState<{ key: string; surfaces: UiSurface[] }>({ key: '', surfaces: NONE });
+  const [result, setResult] = useState<{ key: string; value: UiSurfacesResult }>({ key: '', value: { surfaces: NONE } });
 
   useEffect(() => {
     if (!key) return undefined;
@@ -31,10 +31,6 @@ export function useExtensionSurfaces(): { profileKey: string; surfaces: UiSurfac
     if (!request) {
       request = window.ipcRenderer
         .get<UiSurfacesResult>('UI_EXT_SURFACES', { profileKey })
-        .then((result) => {
-          console.info('[ui-ext] surfaces', profileKey, result);
-          return result;
-        })
         .catch((error: unknown) => {
           console.warn('[ui-ext] UI_EXT_SURFACES failed', profileKey, error);
           // Ask again next time instead of hiding the extension until it is edited.
@@ -43,16 +39,13 @@ export function useExtensionSurfaces(): { profileKey: string; surfaces: UiSurfac
         });
       cache.set(key, request);
     }
-    request.then((result) => active && setSurfaces({ key, surfaces: result.surfaces ?? NONE }));
+    request.then((value) => active && setResult({ key, value }));
     return () => {
       active = false;
     };
   }, [key, profileKey]);
 
-  if (!key) {
-    // TEMP debug: why a profile shows no extension.
-    console.debug('[ui-ext] no profileUiAction for', profileKey || '(no active profile)');
-    return { profileKey, surfaces: NONE };
-  }
-  return { profileKey, surfaces: surfaces.key === key ? surfaces.surfaces : null };
+  if (!key) return { profileKey, surfaces: NONE };
+  if (result.key !== key) return { profileKey, surfaces: null };
+  return { profileKey, name: result.value.name, surfaces: result.value.surfaces ?? NONE };
 }

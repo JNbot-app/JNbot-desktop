@@ -3,11 +3,26 @@ import { transformSync } from 'esbuild';
 
 const sent: Array<{ event: string; to: unknown; data: any }> = [];
 const unregister: Array<(address: number) => void> = [];
+const subs = new Map<string, (data: unknown) => void>();
+const fetches: string[] = [];
 
 jest.mock('../../src/main/src/messaging', () => ({
   backendMessaging: {
-    messenger: { send: (event: string, to: unknown, data: unknown) => sent.push({ event, to, data }) },
+    messenger: {
+      send: (event: string, to: unknown, data: unknown) => sent.push({ event, to, data }),
+      sub: (event: string, address: number, handler: (data: unknown) => void) => {
+        subs.set(`${event}@${address}`, handler);
+        return () => subs.delete(`${event}@${address}`);
+      },
+    },
     router: { onUnregister: (fn: (address: number) => void) => unregister.push(fn) },
+  },
+}));
+jest.mock('../../src/main/src/functions/uiExtensions/secureFetch', () => ({
+  ...jest.requireActual('../../src/main/src/functions/uiExtensions/secureFetch'),
+  secureFetch: async (request: { url: string }) => {
+    fetches.push(request.url);
+    return { ok: true, status: 200, url: request.url, headers: {}, body: JSON.stringify({ wins: fetches.length }) };
   },
 }));
 // The app compiles with esbuild-wasm; the test uses the native build.
@@ -17,7 +32,7 @@ jest.mock('../../src/main/src/functions/transpile', () => ({
 }));
 
 // eslint-disable-next-line import/first
-import { UiExtensionHost } from '../../src/main/src/functions/uiExtensions/UiExtensionHost';
+import { UiExtensionHost, checkExtension } from '../../src/main/src/functions/uiExtensions/UiExtensionHost';
 
 const CODE = `
 function Player({ username }) {
@@ -35,9 +50,9 @@ function Player({ username }) {
 export default { player: Player };
 `;
 
-function createHost(permissions = true) {
+function createHost(permissions = true, code = CODE, bots: unknown[] = []) {
   const scriptHandler = Object.assign(new EventEmitter(), {
-    getRuntimeByKey: () => ({ profileId: 1, activeBots: { toArray: () => [] }, activeScripts: { toObject: () => ({}) } }),
+    getRuntimeByKey: () => ({ profileId: 1, activeBots: { toArray: () => bots }, activeScripts: { toObject: () => ({}) } }),
     runByPluginId: jest.fn(async () => true),
   });
   const settings = Object.assign(new EventEmitter(), {
@@ -47,7 +62,10 @@ function createHost(permissions = true) {
     },
     profiles: {
       scripts: {
-        resolve: async () => ({ info: { pluginId: 'ext', name: 'Ext', language: 'js', config: [] }, code: { code: CODE } }),
+        resolve: async () => ({
+          info: { pluginId: 'ext', name: 'Ext', language: 'js', config: [], network: ['api.example.com'] },
+          code: { code },
+        }),
       },
     },
     getProfileSettings: () => ({ scripts: {} }),
@@ -84,7 +102,7 @@ describe('UiExtensionHost', () => {
   it('only runs plugins from a click, as the clicking device', async () => {
     const { host, scriptHandler, access } = createHost();
     const ADDRESS = 7 as never;
-    expect(await host.surfaces('pika', ADDRESS)).toEqual({ pluginId: 'ext', surfaces: ['player'] });
+    expect(await host.surfaces('pika', ADDRESS)).toEqual({ pluginId: 'ext', name: 'Ext', surfaces: ['player'] });
     expect(await host.mount({ mountId: 'm', profileKey: 'pika', surface: 'player', props: { username: 'Steve' }, platform: 'desktop' }, ADDRESS)).toEqual({ ok: true });
 
     // The effect tried to start a plugin without a click.
@@ -113,6 +131,56 @@ describe('UiExtensionHost', () => {
     });
     expect(scriptHandler.runByPluginId).not.toHaveBeenCalled();
     unregister.forEach((fn) => fn(3));
+  });
+
+  it('delivers bot events to useBotEvent', async () => {
+    const code = `
+      function Bot({ username }) {
+        const [lines, setLines] = useState([]);
+        useBotEvent('chat', (event) => setLines((all) => [...all, event.bot + ': ' + event.message]), { bot: username });
+        return <Text>{lines.join(' | ') || 'quiet'}</Text>;
+      }
+      export default { bot: Bot };
+    `;
+    const bots = [{ botId: 4, username: 'Steve', status: 'connected', MESSAGE_ADDRESS: 99 }];
+    const { host } = createHost(true, code, bots);
+    await host.mount({ mountId: 'b', profileKey: 'pika', surface: 'bot', props: { username: 'Steve', botId: 4 }, platform: 'desktop' }, 5 as never);
+    await lastTree('b', (tree) => tree.c[0] === 'quiet');
+    for (let i = 0; i < 50 && !subs.has('chat@99'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    subs.get('chat@99')!({ message: 'hello' });
+    subs.get('chat@99')!({ messages: ['ignored snapshot'] });
+    expect((await lastTree('b', (tree) => tree.c[0] !== 'quiet')).c[0]).toBe('Steve: hello');
+    host.unmount({ mountId: 'b' }, 5 as never);
+    unregister.forEach((fn) => fn(5));
+  });
+
+  it('answers useFetch from the cache after the extension was unloaded', async () => {
+    const code = `
+      function Player() {
+        const { data } = useFetch('https://api.example.com/stats', { staleTime: 60000 });
+        return <Text>{data ? 'wins ' + data.wins : 'loading'}</Text>;
+      }
+      export default { player: Player };
+    `;
+    fetches.splice(0);
+    const { host } = createHost(true, code);
+    await host.mount({ mountId: 'f1', profileKey: 'pika', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
+    expect((await lastTree('f1', (tree) => tree.c[0] !== 'loading')).c[0]).toBe('wins 1');
+    host.unmount({ mountId: 'f1' }, 6 as never);
+    (host as any).runtimes.get('pika').dispose();
+    await host.mount({ mountId: 'f2', profileKey: 'pika', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
+    expect((await lastTree('f2', (tree) => tree.c[0] !== 'loading')).c[0]).toBe('wins 1');
+    expect(fetches).toHaveLength(1);
+    unregister.forEach((fn) => fn(6));
+  });
+
+  it('checks that every view renders', async () => {
+    const good = await checkExtension(CODE, 'js', { render: true });
+    expect(good).toEqual({ views: ['player'], errors: [] });
+    const bad = await checkExtension('export default { dashboard: () => <Nope /> }', 'js', { render: true });
+    expect(bad.views).toEqual(['dashboard']);
+    expect(bad.errors[0]).toMatch(/^dashboard: Nope is not defined/);
+    expect((await checkExtension('export default {}', 'js')).errors[0]).toMatch(/Export at least one view/);
   });
 
   it('reports a profile without an extension', async () => {
