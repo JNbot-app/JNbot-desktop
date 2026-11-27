@@ -188,7 +188,7 @@ export function defaultChainSetup(chain: Pick<Chain, 'chains'>): string {
   return `// Setup code: runs for every alt before the steps.
 // \`chain\` controls this chain and \`bot\` is the alt's bot. Steps are found by name.
 // Remove the // in front of a line to use it.
-// Docs: https://jnbot.netlify.app/docs/plugins/code-based/script#chains
+// Docs: https://jnbot.netlify.app/docs/plugins/chains-api
 // \`options\` holds the values of this chain's own options (options button above).
 
 // Always run a step with some options, whatever the step's own settings say.
