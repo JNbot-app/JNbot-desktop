@@ -129,9 +129,8 @@ const CodeEditor: FC<CodeEditorProps> = ({
         saveScript(true);
       });
 
-      // Profile-UI plugins get a tailored autocomplete that documents the
-      // Builder API + `args`. Everything else falls back to the full bot
-      // API surface.
+      // Profile UI extensions get their own API (components, hooks, `app`).
+      // Everything else falls back to the full bot API surface.
       const [lib, libName] =
         macroInfo.scriptType === 'profileUi'
           ? [profileUiTypesText, 'ProfileUiAutoComplete.d.ts']
@@ -151,6 +150,11 @@ const CodeEditor: FC<CodeEditorProps> = ({
 
   const editorLanguage =
     macroInfo.language === 'ts' ? 'typescript' : 'javascript';
+  // A .jsx/.tsx model name makes Monaco parse JSX.
+  const editorPath =
+    macroInfo.scriptType === 'profileUi'
+      ? `${macroInfo.pluginId}.${macroInfo.language === 'ts' ? 'tsx' : 'jsx'}`
+      : undefined;
 
   return (
     <PanelGroup direction="horizontal" style={{ height: '100%' }}>
@@ -172,6 +176,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
               height="100%"
               width="100%"
               language={editorLanguage}
+              path={editorPath}
               value={code}
               theme={theme === 'light' ? 'light' : 'vs-dark'}
               defaultValue=""

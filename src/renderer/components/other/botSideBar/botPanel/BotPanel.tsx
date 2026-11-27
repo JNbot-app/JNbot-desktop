@@ -1,7 +1,7 @@
 import { FC, Suspense, useDeferredValue, useState } from 'react';
 import { Skeleton } from 'antd';
 import type { ActiveBotsType } from 'main/src/types';
-import { BOT_SECTIONS } from 'renderer/components/bot/botSections';
+import { useBotSections } from 'renderer/components/bot/botSections';
 import type { TabKey } from 'renderer/components/bot/types';
 import BotPanelHeader from './BotPanelHeader';
 import BotSectionNav from './BotSectionNav';
@@ -17,7 +17,8 @@ const BotPanel: FC<{ selectedBot: ActiveBotsType[number] }> = ({
   // The nav updates instantly; the body keeps the previous section visible
   // while the next one loads/renders instead of flashing a fallback.
   const shown = useDeferredValue(active);
-  const section = BOT_SECTIONS.find((s) => s.key === shown) ?? BOT_SECTIONS[0];
+  const sections = useBotSections();
+  const section = sections.find((s) => s.key === shown) ?? sections[0];
 
   const select = (key: TabKey) => {
     lastSection = key;

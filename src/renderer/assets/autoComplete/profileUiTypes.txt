@@ -1,246 +1,420 @@
-// Type declarations for profile-UI plugins. Loaded by the code editor when
-// the active plugin has scriptType === 'profileUi'. Keep this file in sync
-// with the runtime source in src/common/profileUiBuildersSource.ts.
+// ─── Profile UI extension API ───────────────────────────────────────────
+//
+// A Profile UI extension adds views to the app for one profile. Export the
+// views you want; every one is optional:
+//
+//   export default defineExtension({
+//     player: ({ username }) => <Card title={username}>…</Card>,  // player drawer
+//     dashboard: () => <Grid>…</Grid>,                             // dashboard
+//     bot: ({ username, botId }) => <Stack>…</Stack>,              // bot panel tab
+//   })
+//
+// Views are function components with hooks, like React. Write JSX with the
+// built-in components below (there is no HTML). The code runs in a sandbox:
+// it can fetch the sites listed under "Allowed sites" in the plugin
+// settings, read live app data through hooks, and run plugins or send chat
+// when the user clicks something.
 
-type ProfileUiTone =
-  | 'amber'
-  | 'emerald'
-  | 'rose'
-  | 'indigo'
-  | 'sky'
-  | 'purple'
-  | 'slate'
-  | 'red'
-  | 'cyan';
+type Key = string | number;
+type Child = UiElement | string | number | boolean | null | undefined;
+type Children = Child | Child[];
 
-type ProfileUiColumn = 'left' | 'right';
-
-interface ProfileUiPlayer {
-  /** Required — the in-game name. */
-  username: string;
-  /** Override the body skin URL. Defaults to crafthead.net based on `username`. */
-  skinUrl?: string;
-  /** Override the big-name display. Defaults to `username`. */
-  displayName?: string;
-  /** Highlighted rank pill rendered before the name (e.g. "Warrior"). */
-  displayRank?: string;
+interface UiElement {
+  readonly type: unknown;
+  readonly key?: string;
+  readonly props: object;
 }
 
-interface ProfileUiSampleArgs {
-  /** Active server id, e.g. "jartexnetwork". */
-  server: string;
-  /** Player being looked up — may not be one of your alts. */
-  username: string;
-  /** The matching alt, if `username` is one of yours. `null` otherwise. */
-  alt: {
-    username: string;
-    UID: string | null;
-    email?: string;
-  } | null;
-  /** Per-server alt info (premium, ranks / gkits). Password is never exposed. */
-  serverAltInfo: {
-    premium?: boolean;
-    ranks: { [gamemode: string]: string };
-    gkits: { [gamemode: string]: string[] };
-  } | null;
-  /** Cumulative stats stored locally for this alt. */
-  stats: {
-    joinCount: number;
-    lastJoined: number | null;
-    playTime: number;
-    createdOn: number;
-  } | null;
-  /**
-   * The active server's JNdata profile — server metadata plus the
-   * per-gamemode rank & gkit catalog (prices + colors). `null` when the
-   * server isn't in JNdata. No script references are exposed.
-   */
-  profile: {
-    server: string;
-    /** Server display metadata (no script references). */
-    data: {
-      name: string;
-      shortName: string;
-      id: string;
-      color: string;
-      icon: string | null;
-      gamemodes: string[];
-      kitGamemodes: string[];
-      defaultGamemode: string;
-      defaultIp: string;
-      defaultPort: number;
-      ips: string[];
-    };
-    /** Per-gamemode rank & gkit catalog. */
-    gamemodes: {
-      [gamemode: string]: {
-        ranks: { [rank: string]: { price: number; color: string } };
-        gkits: { [gkit: string]: number };
-      };
-    };
-  } | null;
-  /** Restricted fetch. Only http/https, 1 MiB body cap, 6 s timeout. */
-  fetch(
-    url: string,
-    options?: {
-      headers?: Record<string, string>;
-      method?: 'GET' | 'POST';
-      body?: string;
-    },
-  ): Promise<{
-    status: number;
-    ok: boolean;
-    text: string;
-    json: any | null;
-  }>;
+/** A built-in component. */
+type Component<P = {}> = (props: P & { key?: Key; children?: Children }) => UiElement;
+
+declare namespace JSX {
+  interface Element extends UiElement {}
+  interface ElementChildrenAttribute { children: {} }
+  interface IntrinsicAttributes { key?: Key }
+  // There are no HTML elements: use the components below.
+  interface IntrinsicElements {}
 }
 
-// ----------------- Builder API -----------------
+/** Named colors that follow the app theme. A `#rrggbb` hex works too where `color` is accepted. */
+type Tone =
+  | 'success' | 'warning' | 'danger' | 'info'
+  | 'blue' | 'green' | 'red' | 'gold' | 'orange' | 'purple' | 'cyan' | 'magenta' | 'gray';
 
-/** Builder for the identity card (skin, rank pill, badges, counts). */
-declare class IdentityBuilder {
-  /**
-   * Add a small badge below the player name.
-   * @param label Short text (e.g. "discord verified").
-   * @param tone  Optional color tone.
-   * @param icon  Optional icon key (e.g. "discord", "mail").
-   */
-  badge(label: string, tone?: ProfileUiTone, icon?: string): this;
-  /**
-   * Add a count tile to the identity strip (e.g. level, friends, ranks).
-   */
-  count(label: string, value: number | string): this;
-}
+type IconName =
+  | 'trophy' | 'star' | 'crown' | 'fire' | 'bolt' | 'heart' | 'clock' | 'calendar'
+  | 'money' | 'gem' | 'sword' | 'shield' | 'user' | 'team' | 'chart' | 'rise' | 'fall'
+  | 'check' | 'close' | 'warning' | 'info' | 'reload' | 'play' | 'stop' | 'settings'
+  | 'link' | 'copy' | 'search' | 'home' | 'global' | 'message' | 'gift' | 'lock' | 'key';
 
-/** Builder for the row of KPI cards. */
-declare class KpiBuilder {
-  /**
-   * Add a KPI tile.
-   * @param label  Uppercase secondary label (e.g. "account worth").
-   * @param value  Big value (e.g. "€ 295.00").
-   * @param opts   Optional icon ("money", "hash", "clock", "star", "trophy", "bolt") + tone.
-   */
-  item(
-    label: string,
-    value: string,
-    opts?: { icon?: string; tone?: ProfileUiTone },
-  ): this;
-}
+type Gap = 'none' | 'small' | 'middle' | 'large' | number;
+type Handler<A extends unknown[] = []> = (...args: A) => void | Promise<unknown>;
+type OptionList = (string | number | { label?: string; value: string | number; icon?: IconName })[];
 
-/** Builder for the ranks pill grid. */
-declare class RanksBuilder {
-  /**
-   * Add a rank pill.
-   * @param name   Rank name (e.g. "Warrior").
-   * @param server Gamemode the rank applies to (e.g. "kitpvp").
-   * @param tone   Optional color tone.
-   * @param opts   Optional `emphasis`: 'high' draws the pill filled/primary,
-   *               'low' de-emphasises it (muted/outlined). Use it to contrast
-   *               two classes of rank.
-   */
-  add(
-    name: string,
-    server?: string,
-    tone?: ProfileUiTone,
-    opts?: { emphasis?: 'high' | 'low' },
-  ): this;
+// ─── Layout ──────────────────────────────────────────────────────────────
+
+/** Lays its children out in a column (default) or a row. */
+declare const Stack: Component<{
+  direction?: 'vertical' | 'horizontal';
+  /** Space between children. Default `small`. */
+  gap?: Gap;
+  align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline';
+  justify?: 'start' | 'center' | 'end' | 'between' | 'around';
+  wrap?: boolean;
+}>;
+
+/** Responsive grid: as many `minWidth` columns as fit, or a fixed number of `columns`. */
+declare const Grid: Component<{ minWidth?: number; columns?: number; gap?: Gap }>;
+
+declare const Card: Component<{
+  title?: string;
+  /** Shown in the top-right corner, e.g. a button. */
+  extra?: UiElement;
+  /** Makes the whole card clickable. */
+  onClick?: Handler;
+  /** Stretch to the height of the grid row. */
+  fill?: boolean;
+}>;
+
+/** Tabs whose content switches instantly (no re-render needed). */
+declare const Tabs: Component<{
+  items: { key: string; label?: string; icon?: IconName; children?: UiElement }[];
+  defaultValue?: string;
+  value?: string;
+  onChange?: Handler<[key: string]>;
+}>;
+
+/** A horizontal line, with optional text. */
+declare const Divider: Component;
+
+// ─── Display ─────────────────────────────────────────────────────────────
+
+declare const Text: Component<{
+  type?: 'secondary' | 'success' | 'warning' | 'danger';
+  strong?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  /** Monospace code style. */
+  code?: boolean;
+  /** Tabular digits, for numbers that change. */
+  mono?: boolean;
+  size?: 'small' | 'large';
+  color?: Tone | string;
+  copyable?: boolean;
+  ellipsis?: boolean;
+}>;
+
+declare const Title: Component<{ level?: 1 | 2 | 3 | 4 | 5 }>;
+
+/** Text with Minecraft formatting codes: `§a`, `&l`, `&#ff8800`. */
+declare const McText: Component<{ text?: string; strong?: boolean }>;
+
+/** A labelled number, e.g. a KPI. `delta` shows ▲/▼ for numbers. */
+declare const Stat: Component<{
+  label: string;
+  value: string | number;
+  icon?: IconName;
+  tone?: Tone;
+  prefix?: string;
+  suffix?: string;
+  delta?: number | string;
+  /** Tooltip. */
+  hint?: string;
+}>;
+
+declare const Tag: Component<{ tone?: Tone; color?: string; icon?: IconName }>;
+
+declare const Progress: Component<{
+  /** 0-100. */
+  percent: number;
+  type?: 'line' | 'circle';
+  /** Circle size in pixels. */
+  size?: number;
+  tone?: Tone;
+  /** Replaces the percentage text. */
+  label?: string;
+  showInfo?: boolean;
+}>;
+
+/** Label / value pairs. */
+declare const Details: Component<{
+  items: { label: string; value: string | number | UiElement }[];
+  columns?: number;
+}>;
+
+/** A sortable, paginated table. Cells can be text, numbers or elements. */
+declare const Table: Component<{
+  columns: { key: string; title?: string; align?: 'left' | 'center' | 'right'; width?: number; sortable?: boolean; ellipsis?: boolean }[];
+  rows: ({ key?: string } & Record<string, string | number | UiElement | null | undefined>)[];
+  /** Rows per page; `false` shows all. Default 10. */
+  pageSize?: number | false;
+  /** Called with the clicked row's `key`. */
+  onRowClick?: Handler<[key: string]>;
+  /** Text when there are no rows. */
+  empty?: string;
+}>;
+
+/** Line, area or bar chart. Give `data` for one series or `series` for several. */
+declare const Chart: Component<{
+  type?: 'line' | 'area' | 'bar';
+  data?: ({ x?: string | number; y: number } | number)[];
+  series?: { name?: string; tone?: Tone | string; data: ({ x?: string | number; y: number } | number)[] }[];
+  /** Name of the single `data` series, shown on hover. */
+  name?: string;
+  tone?: Tone | string;
+  height?: number;
+}>;
+
+/** An image from an http(s) or data URL. */
+declare const Image: Component<{ src: string; alt?: string; width?: number; height?: number; radius?: number }>;
+
+declare const Icon: Component<{ name: IconName; tone?: Tone | string }>;
+
+/** A player's face. */
+declare const PlayerHead: Component<{ name: string; size?: number }>;
+/** A player's full skin. */
+declare const PlayerSkin: Component<{ name: string; height?: number }>;
+/** A player name that opens that player's profile when clicked. */
+declare const PlayerName: Component<{ name: string; head?: boolean }>;
+
+/** "Nothing here" with an optional message; children are shown below it (e.g. a button). */
+declare const Empty: Component<{ description?: string }>;
+
+/** Placeholder lines while data loads. */
+declare const Loading: Component<{ rows?: number }>;
+
+declare const Tooltip: Component<{ title: string }>;
+
+// ─── Input ───────────────────────────────────────────────────────────────
+
+/** Shows a spinner while an async `onClick` runs, and its error if it throws. */
+declare const Button: Component<{
+  onClick?: Handler;
+  type?: 'primary' | 'default' | 'dashed' | 'text' | 'link';
+  danger?: boolean;
+  icon?: IconName;
+  size?: 'small' | 'middle' | 'large';
+  block?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
+  /** Ask "Are you sure?" with this text first. */
+  confirm?: string;
+}>;
+
+/** `href` opens in the browser; `onClick` runs your handler. */
+declare const Link: Component<{ href?: string; onClick?: Handler }>;
+
+declare const Input: Component<{
+  value?: string;
+  placeholder?: string;
+  /** Called while typing (debounced). */
+  onChange?: Handler<[value: string]>;
+  /** Called on Enter. */
+  onSubmit?: Handler<[value: string]>;
+  password?: boolean;
+  allowClear?: boolean;
+  icon?: IconName;
+  disabled?: boolean;
+}>;
+
+declare const Select: Component<{
+  options: OptionList;
+  value?: string | number | (string | number)[];
+  onChange?: Handler<[value: any]>;
+  multiple?: boolean;
+  placeholder?: string;
+  allowClear?: boolean;
+  /** Type to filter the options. */
+  search?: boolean;
+  block?: boolean;
+  disabled?: boolean;
+}>;
+
+declare const Switch: Component<{ checked?: boolean; onChange?: Handler<[checked: boolean]>; label?: string; disabled?: boolean }>;
+
+/** A compact button group to pick one option, e.g. a gamemode. */
+declare const Segmented: Component<{
+  options: OptionList;
+  value?: string | number;
+  defaultValue?: string | number;
+  onChange?: Handler<[value: any]>;
+  block?: boolean;
+}>;
+
+declare const Fragment: unknown;
+declare function h(type: unknown, props?: object | null, ...children: Child[]): UiElement;
+
+// ─── Hooks ───────────────────────────────────────────────────────────────
+
+declare function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void];
+declare function useEffect(effect: () => void | (() => void), deps?: unknown[]): void;
+declare function useMemo<T>(factory: () => T, deps: unknown[]): T;
+declare function useCallback<T extends (...args: any[]) => any>(fn: T, deps: unknown[]): T;
+declare function useRef<T>(initial: T): { current: T };
+/** Run `fn` every `ms` milliseconds (at least 1000) while the view is open. `null` pauses it. */
+declare function useInterval(fn: () => void, ms: number | null): void;
+
+interface FetchState<T> {
+  /** The response body: parsed JSON, or text. Kept while refreshing. */
+  data: T | undefined;
+  /** Set when the request failed or the status was not 2xx. */
+  error: Error | undefined;
+  loading: boolean;
+  status: number;
+  refresh(): Promise<void>;
 }
 
 /**
- * Per-gamemode sub-builder returned by `StatsBuilder.gamemode(...)`.
- * Stat rows added here only render when this gamemode is the active tile
- * in the selector.
- */
-declare class StatsGamemodeBuilder {
-  /**
-   * Add a stat row scoped to this gamemode.
-   * @example stats.gamemode('kitpvp', 'KitPvP').add('Kills', '12,847', { rank: '#142', delta: '+318' })
-   */
-  add(
-    label: string,
-    value: string,
-    opts?: { rank?: string; delta?: string },
-  ): this;
-}
-
-/** Builder for the multi-gamemode stats card. */
-declare class StatsBuilder {
-  /**
-   * Add a gamemode tile to the top selector. Returns a sub-builder whose
-   * `.add()` writes stat rows that only show when this tile is active.
-   * @param id     Stable id (used by `selected()`).
-   * @param label  Human-readable label.
-   * @param opts   Optional emoji icon + accent hex (e.g. "#5fb3ff").
-   */
-  gamemode(
-    id: string,
-    label: string,
-    opts?: { icon?: string; accent?: string },
-  ): StatsGamemodeBuilder;
-  /** Highlight the given gamemode by default. */
-  selected(id: string): this;
-  /**
-   * Gamemode-agnostic stat row — only used as a fallback when the active
-   * gamemode has no rows of its own. Prefer `.gamemode(...).add(...)`.
-   */
-  add(
-    label: string,
-    value: string,
-    opts?: { rank?: string; delta?: string },
-  ): this;
-}
-
-/** Builder for the friend / clan / players list. */
-declare class UserListBuilder {
-  /** Title shown in the card header (defaults to constructor arg). */
-  title(t: string): this;
-  /** Icon key (currently unused — reserved for custom headers). */
-  icon(i: string): this;
-  /**
-   * Add a user row.
-   * @param username The username (avatar is auto-derived).
-   * @param opts     Online dot + secondary text on the right.
-   */
-  add(username: string, opts?: { online?: boolean; extra?: string }): this;
-}
-
-/** Builder for the gkits card (groups by gamemode). */
-declare class GkitsBuilder {
-  /**
-   * Add a gkit group. Each item becomes a tag inside the group.
-   */
-  group(gamemode: string, items: string[]): this;
-}
-
-/**
- * Compose the full player-profile JSON. Start with `new ProfileBuilder()`,
- * set the player header via `.player(...)`, then add one or more sections
- * to the left/right column, and finish with `.build()`.
+ * Fetch a URL and re-render when it arrives. Requests are cached for the whole
+ * extension (every view and component shares them) and refetched once
+ * `staleTime` (default 60 s) has passed. Pass `null` to skip.
  *
  * @example
- * const p = new ProfileBuilder()
- *   .player({ username: args.username, displayRank: 'Warrior' });
- * p.identity('left').badge('email verified', 'emerald').count('level', 2);
- * p.kpis('right').item('account worth', '€ 295', { icon: 'money', tone: 'amber' });
- * return p.build();
+ * const { data, error, loading } = useFetch(`https://api.example.com/player/${username}`, {
+ *   headers: { 'X-Api-Key': options.apiKey },
+ * });
  */
-declare class ProfileBuilder {
-  /** Set the header player info. Subsequent calls merge. */
-  player(data: Partial<ProfileUiPlayer>): this;
-  identity(column?: ProfileUiColumn): IdentityBuilder;
-  kpis(column?: ProfileUiColumn): KpiBuilder;
-  ranks(column?: ProfileUiColumn): RanksBuilder;
-  stats(column?: ProfileUiColumn): StatsBuilder;
-  userList(title?: string, column?: ProfileUiColumn): UserListBuilder;
-  gkits(column?: ProfileUiColumn): GkitsBuilder;
-  /** Materialize the page JSON. Return this from `main()`. */
-  build(): unknown;
+declare function useFetch<T = any>(
+  url: string | null | false | undefined,
+  init?: RequestOptions & { staleTime?: number },
+): FetchState<T>;
+
+interface AsyncState<T> {
+  data: T | undefined;
+  error: Error | undefined;
+  loading: boolean;
+  refresh(): void;
+}
+/** Run an async function, re-run when `deps` change (default: once). */
+declare function useAsync<T>(fn: () => Promise<T>, deps?: unknown[]): AsyncState<T>;
+
+interface BotInfo {
+  id: number;
+  username: string;
+  status: 'queued' | 'joining' | 'connected' | 'failed';
+  paused: boolean;
+  version: string;
+  host: string;
+  port: number;
+  /** Name and id of the plugin that started the bot. */
+  plugin?: string;
+  pluginId?: string;
+  /** A Minecraft client instead of a bot. */
+  minecraft: boolean;
+}
+/** The profile's active bots, kept up to date. */
+declare function useBots(): BotInfo[];
+
+interface PluginInfo {
+  id: string;
+  name: string;
+  description: string;
+  type: 'script' | 'action';
+  running: boolean;
+}
+/** Plugins that can run on this profile, with whether they are running. */
+declare function usePlugins(): PluginInfo[];
+
+interface AltInfo {
+  username: string;
+  premium: boolean;
+  /** Rank per gamemode. */
+  ranks: Record<string, string>;
+  /** GKits per gamemode. */
+  gkits: Record<string, string[]>;
+}
+/** The profile's accounts. Passwords are never included. */
+declare function useAlts(): AltInfo[];
+
+/** This extension's option values (from Configuration in the plugin settings), kept up to date. */
+declare function useOptions<T = Record<string, any>>(): T;
+
+/** Like useState, but saved on this profile and shared by every view. At most 256 KB in total. */
+declare function useStorage<T>(key: string, initial: T): [T, (next: T | ((previous: T) => T)) => void];
+
+/** Where the view is shown: lay out for a narrow screen on `mobile`. */
+declare function usePlatform(): 'desktop' | 'mobile';
+
+// ─── App ─────────────────────────────────────────────────────────────────
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+  headers?: Record<string, string>;
+  /** Objects are sent as JSON. */
+  body?: string | object;
+}
+interface FetchResponse {
+  ok: boolean;
+  status: number;
+  url: string;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+  json<T = any>(): Promise<T>;
+}
+/** Only the extension's allowed sites can be reached. Redirects are not followed. */
+declare function fetch(url: string, init?: RequestOptions): Promise<FetchResponse>;
+
+interface ProfileInfo {
+  id: string;
+  name?: string;
+  shortName?: string;
+  color?: string;
+  gamemodes?: string[];
+  defaultGamemode?: string;
+  /** Ranks and GKits per gamemode, with prices. */
+  catalog?: Record<string, any>;
 }
 
 /**
- * Profile-UI entrypoint. Called once per drawer open. Return the result
- * of `new ProfileBuilder().…build()` (or a hand-rolled JSON of the same
- * shape). Anything you return is validated server-side — unknown fields
- * and over-sized arrays are dropped silently.
+ * The app. Actions marked "click" only work shortly after the user clicked
+ * something in your extension (a Button, Link, Table row…).
  */
-declare function main(args: ProfileUiSampleArgs): Promise<unknown>;
+declare const app: {
+  readonly profile: ProfileInfo | null;
+  /** Click. Start a plugin of this profile, optionally with option overrides. */
+  runPlugin(pluginId: string, options?: { options?: Record<string, unknown> }): Promise<boolean>;
+  /** Click. Stop every run of a plugin. Resolves with how many were stopped. */
+  stopPlugin(pluginId: string): Promise<number>;
+  /** Click. Send a chat message or command from an online bot. */
+  chat(username: string, message: string): Promise<boolean>;
+  /** Click. Open a player's profile. */
+  openPlayer(username: string): Promise<boolean>;
+  /** Click. Open this extension's options, e.g. to enter an API key. */
+  openOptions(): Promise<boolean>;
+  /** Click. Open a web page in the browser. */
+  openUrl(url: string): Promise<boolean>;
+  /** Click. Copy text to the clipboard. */
+  copy(text: string): Promise<boolean>;
+  /** Show a short message (at most one every 2 seconds). */
+  notify(message: string, tone?: 'success' | 'info' | 'warning' | 'error'): Promise<boolean>;
+  /** The same storage as `useStorage`, for event handlers. */
+  storage: {
+    get<T>(key: string, fallback?: T): T;
+    set(key: string, value: unknown): void;
+    keys(): string[];
+  };
+};
+
+interface PlayerViewProps { username: string }
+interface BotViewProps { username: string; botId: number }
+interface Extension {
+  /** The player drawer, opened by clicking a player name anywhere. */
+  player?: (props: PlayerViewProps) => UiElement | null;
+  /** A section on the dashboard. */
+  dashboard?: (props: {}) => UiElement | null;
+  /** A tab in the bot panel. */
+  bot?: (props: BotViewProps) => UiElement | null;
+}
+/** Gives autocomplete for your views. */
+declare function defineExtension(extension: Extension): Extension;
+
+declare const console: {
+  log(...data: unknown[]): void;
+  info(...data: unknown[]): void;
+  warn(...data: unknown[]): void;
+  error(...data: unknown[]): void;
+};
+declare function setTimeout(fn: () => void, ms?: number): number;
+declare function clearTimeout(id: number): void;
+declare function setInterval(fn: () => void, ms?: number): number;
+declare function clearInterval(id: number): void;

@@ -1,7 +1,7 @@
 import React, { Suspense, useState } from 'react';
 import { Badge, Menu, Skeleton, theme as antTheme } from 'antd';
 import BotHeader from './BotHeader';
-import { BOT_SECTIONS, useUnreadChat } from './botSections';
+import { useBotSections, useUnreadChat } from './botSections';
 import { BotInfo, TabKey } from './types';
 
 interface BotTabsProps {
@@ -10,6 +10,7 @@ interface BotTabsProps {
 
 const BotTabs: React.FC<BotTabsProps> = ({ selectedBot }) => {
   const [activeTabKey, setActiveTabKey] = useState<TabKey>('chat');
+  const sections = useBotSections();
 
   if (!selectedBot) {
     return (
@@ -31,7 +32,7 @@ const BotTabs: React.FC<BotTabsProps> = ({ selectedBot }) => {
     );
   }
 
-  const section = BOT_SECTIONS.find((s) => s.key === activeTabKey);
+  const section = sections.find((s) => s.key === activeTabKey) ?? sections[0];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -60,6 +61,7 @@ const BotTabsMenu: React.FC<{
 }> = ({ botId, active, onChange }) => {
   const { token } = antTheme.useToken();
   const unreadChat = useUnreadChat(botId, active === 'chat');
+  const sections = useBotSections();
 
   return (
     <div
@@ -74,7 +76,7 @@ const BotTabsMenu: React.FC<{
         mode="inline"
         selectedKeys={[active]}
         onClick={(e) => onChange(e.key as TabKey)}
-        items={BOT_SECTIONS.map(({ key, icon, label }) => ({
+        items={sections.map(({ key, icon, label }) => ({
           key,
           icon,
           label:

@@ -96,4 +96,4 @@ export interface TabRef {
   update: (data: any) => void;
 }
 
-export type TabKey = 'info' | 'chat' | 'actions' | 'inventory' | 'movement' | 'triggers' | 'map' | 'code';
+export type TabKey = 'info' | 'chat' | 'actions' | 'inventory' | 'movement' | 'triggers' | 'map' | 'code' | 'profile';

@@ -129,7 +129,7 @@ describe('portable mobile plugin transfer', () => {
     expect(macros.previewPortablePlugins([invalid])[0].state).toBe('invalid');
 
     const unsupported = structuredClone(conflict);
-    unsupported.bundle.info.scriptType = 'profileUi';
+    unsupported.bundle.info.scriptType = 'botExtension';
     unsupported.revision = pluginContentDigest(unsupported.bundle.info, unsupported.bundle.code as any);
     expect(macros.previewPortablePlugins([unsupported])[0].state).toBe('unsupported');
   });

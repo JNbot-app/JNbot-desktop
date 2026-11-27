@@ -2,6 +2,7 @@ import type { ScriptSchedule } from 'common/cooldowns';
 import type { MarketEntry } from 'common/share';
 import type { Trigger } from 'common/triggers';
 import type { MacroInfo, ModInfo, ModpackInfo } from 'main/src/types';
+import type { PluginOptionSchema } from 'common/types/pluginOptions';
 
 export const ALT_EDITOR_TAB = 'alt-editor';
 export type AltEditorPanelData = {
@@ -64,3 +65,11 @@ export type MinecraftProjectPanelData =
     };
 
 export const CHANGELOG_TAB = 'changelog';
+
+/** Options of the profile's UI extension, opened by `app.openOptions()`. */
+export const EXTENSION_OPTIONS_TAB = 'extension-options';
+export type ExtensionOptionsPanelData = {
+  pluginId: string;
+  name: string;
+  config: PluginOptionSchema;
+};

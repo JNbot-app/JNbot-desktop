@@ -790,6 +790,11 @@ export interface MacroInfo {
   theme?: ScriptThemeType;
   config?: PluginOptionSchema;
   banner?: string;
+  /**
+   * Profile UI only: the sites (`api.example.com`, `*.example.com`) the
+   * extension may fetch. Anything else is refused.
+   */
+  network?: string[];
 }
 
 /** Action-picker entry, optionally sourced from the active server profile. */

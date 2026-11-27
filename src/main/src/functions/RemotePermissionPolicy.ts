@@ -53,6 +53,8 @@ const clientActions = buildRestrictions([
       'SCRIPT_PROGRESS', 'STOP', 'STOP_ALL', 'RESTART_ALL', 'SCRIPT_CONTROL',
       'GET_LOGS', 'CLEAR_CONSOLE', 'SERVER_STATUS_UPDATE', 'SERVER_STATUS',
       'GET_SCRIPT_ACTIONS', 'UPDATE_PLUGIN_DATA', 'LLM_EXPLAIN_ERROR',
+      // Profile UI extensions; actions they take check permissions themselves.
+      'UI_EXT_SURFACES', 'UI_EXT_MOUNT', 'UI_EXT_UNMOUNT', 'UI_EXT_EVENT',
     ],
   ],
   [[USE_SCRIPTS, USE_ACCOUNTS], ['START_SCRIPT', 'LAUNCH_MINECRAFT']],
@@ -175,13 +177,11 @@ const invokes = buildRestrictions([
     USE_SCRIPTS,
     ['profile-script-resolve', 'profile-script-resolve-info', 'profile-script-checksum'],
   ],
-  [[USE_SCRIPTS, USE_ACCOUNTS], ['profile-ui-run']],
   [MANAGE_PLUGINS, ['profile-script-save-info', 'profile-plugin-install']],
   [
     MANAGE_PROFILES,
     [
       'profile-script-fetch-url',
-      'profile-ui-preview', 'profile-ui-preview-code',
     ],
   ],
   [

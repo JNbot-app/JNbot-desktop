@@ -88,6 +88,8 @@ import ProfileTransfer, {
 import { createCustomProfile } from '../../../common/createCustomProfile';
 import type { DetectServerInput } from '../../../common/serverDetection';
 import { detectServer } from './ServerDetector';
+import { UiExtensionHost } from './uiExtensions/UiExtensionHost';
+import type { UiEventRequest, UiMountRequest } from '../../../common/uiExtension';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import type {
   InstanceTransferChunk,
@@ -128,6 +130,7 @@ class ClientEvents_ {
   private readonly officialProfilesAdopted: Promise<void>;
   readonly instanceTransfer: InstanceTransferService;
   readonly mobileInstanceTransfer = new MobileInstanceTransferReceiver();
+  readonly uiExtensions: UiExtensionHost;
 
   constructor(
     settings: Settings_,
@@ -159,6 +162,7 @@ class ClientEvents_ {
     checkShares();
     setInterval(checkShares, 60 * 60 * 1000).unref?.();
     this.instanceTransfer = new InstanceTransferService(settings);
+    this.uiExtensions = new UiExtensionHost(scriptHandler, settings, macros, this.accessControl);
     this.events();
     const serv: string | undefined = process.env.JNBOT_SERVER;
     if (typeof serv === 'string') {
@@ -330,6 +334,24 @@ class ClientEvents_ {
 
   LLM_CANCEL(input: LlmCancelInput) {
     this.llm?.cancel(input.streamId);
+  }
+
+  /** Which views the profile's UI extension provides. */
+  UI_EXT_SURFACES(input: { profileKey: string }, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.surfaces(String(input?.profileKey ?? ''), origin);
+  }
+
+  UI_EXT_MOUNT(input: UiMountRequest, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.mount(input, origin);
+  }
+
+  UI_EXT_UNMOUNT(input: { mountId: string }, _event?: unknown, origin?: Address) {
+    this.uiExtensions.unmount(input, origin);
+    return true;
+  }
+
+  UI_EXT_EVENT(input: UiEventRequest, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.event(input, origin);
   }
 
   private requireLlm(): LlmService {

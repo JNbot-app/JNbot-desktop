@@ -1,6 +1,7 @@
-import { lazy, useEffect, useState, type ReactNode } from 'react';
+import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AimOutlined,
+  ApiOutlined,
   AppstoreOutlined,
   BellOutlined,
   CodeOutlined,
@@ -10,6 +11,8 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import botEvents from '../../utils/botEvents';
+import { selectJNdata, useSettingsStore } from '../../redux/settings';
+import { useExtensionSurfaces } from '../uiExtension/useExtensionSurfaces';
 import type { BotInfo, ChatData, TabKey } from './types';
 
 // Sections are code-split so only the one being viewed is ever loaded.
@@ -21,6 +24,7 @@ const BotMap = lazy(() => import('./tabs/map/BotMap'));
 const Code = lazy(() => import('./tabs/Code'));
 const Triggers = lazy(() => import('./tabs/Triggers'));
 const Info = lazy(() => import('./tabs/Info'));
+const ExtensionSurface = lazy(() => import('../uiExtension/ExtensionSurface'));
 
 export interface BotSection {
   key: TabKey;
@@ -79,6 +83,37 @@ export const BOT_SECTIONS: BotSection[] = [
     render: (bot, small) => <Info selectedBot={bot} small={small} />,
   },
 ];
+
+/** The bot sections, plus the profile's own one when its UI extension has a bot view. */
+export function useBotSections(): BotSection[] {
+  const { profileKey, surfaces } = useExtensionSurfaces();
+  const label = useSettingsStore((state) => {
+    const data = selectJNdata(state)?.data?.[profileKey];
+    return data?.shortName || data?.name || 'Profile';
+  });
+  const hasBotView = !!surfaces?.includes('bot');
+  return useMemo(
+    () =>
+      hasBotView
+        ? [
+            ...BOT_SECTIONS,
+            {
+              key: 'profile',
+              label,
+              icon: <ApiOutlined />,
+              render: (bot) => (
+                <ExtensionSurface
+                  profileKey={profileKey}
+                  surface="bot"
+                  props={{ username: bot.username, botId: bot.botId }}
+                />
+              ),
+            },
+          ]
+        : BOT_SECTIONS,
+    [hasBotView, label, profileKey],
+  );
+}
 
 /** Counts incoming chat messages while the chat section is not open. */
 export function useUnreadChat(botId: number, chatOpen: boolean) {

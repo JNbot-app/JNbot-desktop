@@ -45,6 +45,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
     macroData.config || [],
   );
   const navigate = useNavigate();
+  const scriptType = Form.useWatch('scriptType', form);
 
   // Sync the form/config from `macroData` only when the modal opens. Re-running
   // this on every `macroData` identity change (the parent recreates the object
@@ -57,6 +58,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
       description: macroData.description,
       scriptType: macroData.scriptType,
       banner: macroData.banner || '',
+      network: macroData.network ?? [],
     });
     setBannerUrl(macroData.banner || '');
     setConfigSections(macroData.config || []);
@@ -72,6 +74,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
         scriptType: values.scriptType,
         banner: values.banner || undefined,
         config: configSections.length > 0 ? configSections : undefined,
+        network: values.scriptType === 'profileUi' && values.network?.length ? values.network : undefined,
       };
       onSave(updatedMacro);
       onClose();
@@ -163,6 +166,24 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
                       <Select.Option value="botExtension" disabled>Bot extension (deprecated)</Select.Option>
                     </Select>
                   </Form.Item>
+
+                  {scriptType === 'profileUi' && (
+                    <Form.Item
+                      name="network"
+                      label="Allowed sites"
+                      tooltip="The only sites this extension may fetch from. Use *.example.com to include subdomains."
+                      rules={[
+                        {
+                          validator: (_, hosts: string[] = []) =>
+                            hosts.every((host) => /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host))
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Enter host names like api.example.com')),
+                        },
+                      ]}
+                    >
+                      <Select mode="tags" placeholder="api.example.com" tokenSeparators={[',', ' ']} open={false} />
+                    </Form.Item>
+                  )}
                 </div>
               ),
             },

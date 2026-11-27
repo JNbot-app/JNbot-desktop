@@ -36,7 +36,13 @@ import {
   MINECRAFT_PROJECT_TAB,
   type MinecraftProjectPanelData,
 } from './panelTabs';
-import { CHAIN_OPTIONS_TAB, CHANGELOG_TAB, type ChainOptionsPanelData } from './panelTabs';
+import {
+  CHAIN_OPTIONS_TAB,
+  CHANGELOG_TAB,
+  EXTENSION_OPTIONS_TAB,
+  type ChainOptionsPanelData,
+  type ExtensionOptionsPanelData,
+} from './panelTabs';
 
 const LogsTab = lazy(() => import('./panelTabs/LogsTab'));
 
@@ -70,6 +76,7 @@ const MinecraftProjectPanel = lazy(
 );
 
 const ChangelogPanel = lazy(() => import('./ChangelogPanel'));
+const ScriptSettings = lazy(() => import('../../general/scriptSettings/ScriptSettings'));
 
 const ChainOptions = lazy(
   () => import('../../dashboard/scriptChain/ChainOptions'),
@@ -141,6 +148,10 @@ const getContextualTabItem = (
       return { key: SHARE_TAB, label: 'Share' };
     case CHANGELOG_TAB:
       return { key: CHANGELOG_TAB, label: 'Changelog' };
+    case EXTENSION_OPTIONS_TAB: {
+      const options = data as ExtensionOptionsPanelData | undefined;
+      return options ? { key: EXTENSION_OPTIONS_TAB, label: options.name } : null;
+    }
     case CHAIN_OPTIONS_TAB: {
       const chainData = data as ChainOptionsPanelData | undefined;
       return chainData
@@ -289,6 +300,12 @@ const SidePanel: FC<{
       }
       case CHANGELOG_TAB:
         return <ChangelogPanel />;
+      case EXTENSION_OPTIONS_TAB: {
+        const options = panel.data as ExtensionOptionsPanelData | undefined;
+        return options ? (
+          <ScriptSettings key={options.pluginId} options={options.config} scriptName={options.pluginId} />
+        ) : null;
+      }
       case 'logs':
         return <LogsTab />;
       case 'activeBots':

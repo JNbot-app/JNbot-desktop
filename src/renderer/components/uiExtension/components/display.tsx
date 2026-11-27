@@ -1,0 +1,283 @@
+import { CSSProperties, FC, useContext, useMemo } from 'react';
+import {
+  Avatar,
+  Descriptions,
+  Empty as AntEmpty,
+  Flex,
+  Image as AntImage,
+  Progress as AntProgress,
+  Skeleton,
+  Table as AntTable,
+  Tag as AntTag,
+  Tooltip as AntTooltip,
+  Typography,
+  theme,
+} from 'antd';
+import {
+  elementProp,
+  isSafeImageUrl,
+  parseMcText,
+  playerHeadUrl,
+  playerSkinUrl,
+  type UiNode,
+  type UiPropValue,
+} from 'common/uiExtension';
+import { Children, NodeView, UiViewContext, useHandler, type UiComponentProps } from '../UiView';
+import { icon, num, records, str, tagColor, toneColor } from './style';
+
+const TEXT_TYPES = new Set(['secondary', 'success', 'warning', 'danger']);
+
+/** Text content of the children, for components that take plain text. */
+const textOf = (c?: UiNode[]) => (c ?? []).filter((n): n is string => typeof n === 'string').join('');
+
+export const Text: FC<UiComponentProps> = ({ p, c }) => {
+  const { token } = theme.useToken();
+  const size = { small: token.fontSizeSM, large: token.fontSizeLG }[str(p.size)];
+  return (
+    <Typography.Text
+      type={TEXT_TYPES.has(str(p.type)) ? (p.type as 'secondary') : undefined}
+      strong={!!p.strong}
+      italic={!!p.italic}
+      code={!!p.code}
+      delete={!!p.strike}
+      copyable={p.copyable ? { text: textOf(c) } : undefined}
+      ellipsis={p.ellipsis ? { tooltip: textOf(c) } : undefined}
+      style={{ color: toneColor(token, p.color), fontSize: size, fontVariantNumeric: p.mono ? 'tabular-nums' : undefined }}
+    >
+      <Children nodes={c} />
+    </Typography.Text>
+  );
+};
+
+export const Title: FC<UiComponentProps> = ({ p, c }) => {
+  const level = Math.min(5, Math.max(1, num(p.level) ?? 5)) as 1 | 2 | 3 | 4 | 5;
+  return (
+    <Typography.Title level={level} style={{ margin: 0 }}>
+      <Children nodes={c} />
+    </Typography.Title>
+  );
+};
+
+/** Minecraft-formatted text (`§a`, `&l`, `&#ff8800`). */
+export const McText: FC<UiComponentProps> = ({ p, c }) => {
+  const { token } = theme.useToken();
+  const spans = useMemo(() => parseMcText(str(p.text) || textOf(c)), [p.text, c]);
+  // White and near-white codes are unreadable on a light background.
+  const light = token.colorBgContainer.toLowerCase() === '#ffffff';
+  return (
+    <Typography.Text style={{ fontWeight: p.strong ? 600 : undefined }}>
+      {spans.map((span, i) => (
+        <span
+          key={i}
+          style={{
+            color: light && (span.color === '#FFFFFF' || span.color === '#FFFF55') ? token.colorText : span.color,
+            fontWeight: span.bold ? 700 : undefined,
+            fontStyle: span.italic ? 'italic' : undefined,
+            textDecoration: [span.underline && 'underline', span.strike && 'line-through'].filter(Boolean).join(' ') || undefined,
+          }}
+        >
+          {span.text}
+        </span>
+      ))}
+    </Typography.Text>
+  );
+};
+
+export const Stat: FC<UiComponentProps> = ({ p }) => {
+  const { token } = theme.useToken();
+  const color = toneColor(token, p.tone) ?? token.colorPrimary;
+  const delta = p.delta;
+  const deltaNumber = num(delta);
+  const deltaColor = deltaNumber === undefined ? token.colorTextSecondary : deltaNumber >= 0 ? token.colorSuccess : token.colorError;
+  const deltaText = deltaNumber === undefined ? str(delta) : `${deltaNumber >= 0 ? '▲' : '▼'} ${Math.abs(deltaNumber).toLocaleString()}`;
+  const glyph = icon(p.icon);
+  const body = (
+    <Flex vertical gap={token.paddingXXS} style={{ minWidth: 0 }}>
+      <Flex align="center" gap={token.paddingXS}>
+        {glyph && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              width: 24,
+              height: 24,
+              borderRadius: token.borderRadiusSM,
+              background: `color-mix(in srgb, ${color} 15%, transparent)`,
+              color,
+            }}
+          >
+            {glyph}
+          </span>
+        )}
+        <Typography.Text type="secondary" ellipsis>{str(p.label)}</Typography.Text>
+      </Flex>
+      <Flex align="baseline" gap={token.paddingXS} wrap>
+        <Typography.Text strong style={{ fontSize: token.fontSizeHeading4, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums' }}>
+          {str(p.prefix)}
+          {typeof p.value === 'number' ? p.value.toLocaleString() : str(p.value, '–')}
+          {str(p.suffix)}
+        </Typography.Text>
+        {deltaText && <Typography.Text style={{ color: deltaColor, fontSize: token.fontSizeSM }}>{deltaText}</Typography.Text>}
+      </Flex>
+    </Flex>
+  );
+  return p.hint ? <AntTooltip title={str(p.hint)}>{body}</AntTooltip> : body;
+};
+
+export const Tag: FC<UiComponentProps> = ({ p, c }) => (
+  <AntTag color={tagColor(p.tone ?? p.color)} icon={icon(p.icon)} style={{ marginInlineEnd: 0 }}>
+    <Children nodes={c} />
+  </AntTag>
+);
+
+export const Progress: FC<UiComponentProps> = ({ p }) => {
+  const { token } = theme.useToken();
+  const percent = Math.min(100, Math.max(0, num(p.percent) ?? 0));
+  const label = str(p.label);
+  return (
+    <AntProgress
+      percent={percent}
+      type={p.type === 'circle' ? 'circle' : 'line'}
+      size={p.type === 'circle' ? num(p.size) ?? 64 : 'small'}
+      strokeColor={toneColor(token, p.tone)}
+      format={label ? () => label : undefined}
+      showInfo={p.showInfo !== false}
+    />
+  );
+};
+
+const cellNode = (value: UiPropValue | undefined) => {
+  const element = elementProp(value);
+  if (element) return <NodeView node={element} />;
+  if (typeof value === 'number') return value.toLocaleString();
+  return str(value);
+};
+
+export const Details: FC<UiComponentProps> = ({ p }) => {
+  return (
+    <Descriptions
+      size="small"
+      column={num(p.columns) ?? 1}
+      items={records(p.items).map((item, i) => ({ key: i, label: str(item.label), children: cellNode(item.value) }))}
+    />
+  );
+};
+
+type Row = Record<string, UiPropValue> & { key: string };
+
+export const Table: FC<UiComponentProps> = ({ p }) => {
+  const onRowClick = useHandler(p.onRowClick);
+  const columns = records(p.columns).flatMap((column) => {
+    const key = str(column.key);
+    if (!key) return [];
+    const align = (['left', 'center', 'right'] as const).find((a) => a === column.align);
+    return [{
+      key,
+      dataIndex: key,
+      title: str(column.title, key),
+      align,
+      width: num(column.width),
+      ellipsis: !!column.ellipsis,
+      render: (value: UiPropValue) => cellNode(value),
+      sorter: column.sortable
+        ? (a: Row, b: Row) => {
+            const x = a[key];
+            const y = b[key];
+            if (typeof x === 'number' && typeof y === 'number') return x - y;
+            return str(x).localeCompare(str(y));
+          }
+        : undefined,
+    }];
+  });
+  const rows = records(p.rows).map((row, i) => ({ ...row, key: str(row.key) || String(i) }) as Row);
+  const pageSize = p.pageSize === false ? undefined : num(p.pageSize) ?? 10;
+  return (
+    <AntTable<Row>
+      size="small"
+      columns={columns}
+      dataSource={rows}
+      pagination={pageSize && rows.length > pageSize ? { pageSize, size: 'small', showSizeChanger: false } : false}
+      onRow={onRowClick ? (row) => ({ onClick: () => onRowClick(row.key), style: { cursor: 'pointer' } }) : undefined}
+      locale={{ emptyText: str(p.empty) || undefined }}
+      scroll={{ x: 'max-content' }}
+    />
+  );
+};
+
+export const Image: FC<UiComponentProps> = ({ p }) => {
+  const { token } = theme.useToken();
+  if (!isSafeImageUrl(p.src)) return null;
+  return (
+    <AntImage
+      src={p.src}
+      alt={str(p.alt)}
+      width={num(p.width)}
+      height={num(p.height)}
+      preview={false}
+      referrerPolicy="no-referrer"
+      style={{ borderRadius: num(p.radius) ?? token.borderRadiusSM, objectFit: 'contain' }}
+    />
+  );
+};
+
+export const Icon: FC<UiComponentProps> = ({ p }) => {
+  const { token } = theme.useToken();
+  return <span style={{ color: toneColor(token, p.tone), display: 'inline-flex' }}>{icon(p.name)}</span>;
+};
+
+export const PlayerHead: FC<UiComponentProps> = ({ p }) => {
+  const name = str(p.name);
+  const size = Math.min(256, Math.max(12, num(p.size) ?? 32));
+  return name ? <Avatar shape="square" size={size} src={playerHeadUrl(name, size * 2)} alt={name} /> : null;
+};
+
+export const PlayerSkin: FC<UiComponentProps> = ({ p }) => {
+  const name = str(p.name);
+  if (!name) return null;
+  return (
+    <img
+      src={playerSkinUrl(name)}
+      alt={name}
+      referrerPolicy="no-referrer"
+      style={{ height: Math.min(400, num(p.height) ?? 160), imageRendering: 'pixelated', objectFit: 'contain' }}
+    />
+  );
+};
+
+/** A player name that opens that player's profile when clicked. */
+export const PlayerName: FC<UiComponentProps> = ({ p }) => {
+  const { openPlayer } = useContext(UiViewContext);
+  const { token } = theme.useToken();
+  const name = str(p.name);
+  if (!name) return null;
+  return (
+    <Typography.Link onClick={() => openPlayer(name)}>
+      <Flex align="center" gap={token.paddingXS} component="span">
+        {p.head !== false && <Avatar shape="square" size={18} src={playerHeadUrl(name, 36)} />}
+        {name}
+      </Flex>
+    </Typography.Link>
+  );
+};
+
+export const Empty: FC<UiComponentProps> = ({ p, c }) => (
+  <AntEmpty image={AntEmpty.PRESENTED_IMAGE_SIMPLE} description={str(p.description) || undefined}>
+    {c?.length ? <Children nodes={c} /> : null}
+  </AntEmpty>
+);
+
+export const Loading: FC<UiComponentProps> = ({ p }) => (
+  <Skeleton active title={false} paragraph={{ rows: Math.min(12, Math.max(1, num(p.rows) ?? 3)) }} />
+);
+
+const TOOLTIP_STYLE: CSSProperties = { display: 'inline-flex' };
+
+export const Tooltip: FC<UiComponentProps> = ({ p, c }) => (
+  <AntTooltip title={str(p.title)}>
+    <span style={TOOLTIP_STYLE}>
+      <Children nodes={c} />
+    </span>
+  </AntTooltip>
+);

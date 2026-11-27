@@ -17,7 +17,7 @@ const { Text } = Typography;
 
 const SCRIPTING: { key: SectionKey; label: string }[] = [
   { key: 'scripts', label: 'Dashboard scripts' },
-  { key: 'profileUi', label: 'Player stats' },
+  { key: 'profileUi', label: 'Profile UI' },
   { key: 'botExtension', label: 'Bot action' },
 ];
 
