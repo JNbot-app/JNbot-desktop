@@ -1,8 +1,7 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Card, Flex, Slider, Typography, theme } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Card, Flex, Slider, Spin, Typography, theme } from 'antd';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import type { Blueprint } from 'common/builder/blueprint';
-import { buildFromSpec } from 'common/builder/engine';
 import { EXAMPLE_SPECS } from 'common/builder/examples';
 import type { BuildSpec } from 'common/builder/spec';
 import BlueprintPreview from '../components/builder/BlueprintPreview';
@@ -11,6 +10,7 @@ import BuildAssistant from '../components/builder/BuildAssistant';
 import BuilderWelcome from '../components/builder/BuilderWelcome';
 import { useWelcome } from '../components/other/FeatureWelcome';
 import SpecEditor from '../components/builder/SpecEditor';
+import useBuild from '../components/builder/useBuild';
 
 const STORAGE_KEY = 'builder.spec';
 /** Indented JSON with short value lists (points, sizes, weighted materials) kept on one line. */
@@ -37,30 +37,13 @@ const isNew = () => {
   }
 };
 
-type Result = { spec?: BuildSpec; blueprint?: Blueprint; warnings?: string[]; error?: string };
-
-function build(text: string): Result {
-  let spec: BuildSpec;
-  try {
-    spec = JSON.parse(text);
-  } catch (error) {
-    return { error: (error as Error).message };
-  }
-  try {
-    return { spec, ...buildFromSpec(spec) };
-  } catch (error) {
-    return { spec, error: (error as Error).message };
-  }
-}
-
 const Builder = () => {
   const { token } = theme.useToken();
   const [welcome, dismissWelcome] = useWelcome(isNew(), 'builder');
   const [text, setText] = useState(loadText);
   const [imported, setImported] = useState<Blueprint>();
   const [layer, setLayer] = useState<number>();
-  const deferred = useDeferredValue(text);
-  const result = useMemo(() => build(deferred), [deferred]);
+  const result = useBuild(text);
   // Keep showing the last good build while the spec is mid-edit.
   const lastGood = useRef<Blueprint>();
   if (result.blueprint) lastGood.current = result.blueprint;
@@ -115,6 +98,10 @@ const Builder = () => {
           <Flex style={{ height: '100%' }}>
             <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
               <BlueprintPreview blueprint={blueprint} maxY={maxY} />
+              <Flex align="center" justify="center" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+                {/* Delayed so quick rebuilds while typing don't flash. */}
+                <Spin size="large" spinning={result.building && !imported} delay={300} />
+              </Flex>
               <BuilderToolbar
                 blueprint={blueprint}
                 onImport={(bp) => {
