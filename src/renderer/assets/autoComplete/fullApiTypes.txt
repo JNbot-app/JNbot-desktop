@@ -2702,7 +2702,35 @@ interface LlmAPI {
   createChat(options?: LlmChatOptions): LlmChat;
 }
 
+/**
+ * Text files in a private folder for this plugin (`<app data>/plugin-data/<pluginId>/`).
+ * Names are flat (letters, digits, `-`, `_`, `.`); a plugin can keep up to 20
+ * files and 50 MB. Appends are buffered and written in batches, and anything
+ * still buffered is written when the plugin stops.
+ *
+ * @example
+ * // Log every chat message to a file.
+ * bot.on('message', (message) => {
+ *   script.files.append('chat.log', `${new Date().toISOString()} ${message.toString()}\n`);
+ * });
+ */
+interface PluginFilesAPI {
+  /** Add text to the end of a file, creating it if needed. Cheap: writes are batched. */
+  append(name: string, text: string): void;
+  /** Replace a file's content. */
+  write(name: string, text: string): void;
+  /** A file's content, or `null` when it does not exist. */
+  read(name: string): Promise<string | null>;
+  /** This plugin's files; `modified` is a timestamp in ms. */
+  list(): Promise<{ name: string; size: number; modified: number }[]>;
+  delete(name: string): void;
+  /** Write buffered appends now. */
+  flush(): void;
+}
+
 interface ScriptAPI {
+  /** Private text files for this plugin, e.g. logs (see {@link PluginFilesAPI}). */
+  files: PluginFilesAPI;
   /** Local inference. Agents start with no tools and do not load a model until used. */
   ai: AiAPI;
   /** Cloud AI through the user's own provider (see {@link LlmAPI}); unavailable for most users. */

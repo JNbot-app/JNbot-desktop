@@ -20,6 +20,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   ExportOutlined,
+  FolderOpenOutlined,
   LinkOutlined,
   StopOutlined,
   PushpinFilled,
@@ -290,6 +291,17 @@ const ActionBar: React.FC<{
               icon: <SyncOutlined />,
               label: shareUpdate.label,
               onClick: shareUpdate.run,
+            },
+          ]
+        : []),
+      ...(!window.web
+        ? [
+            {
+              key: 'data-folder',
+              icon: <FolderOpenOutlined />,
+              label: 'Open Data Folder',
+              onClick: () =>
+                window.ipcRenderer.action('OPEN_PLUGIN_DATA', plugin.pluginId),
             },
           ]
         : []),

@@ -10,6 +10,7 @@ import { isPortableMemoryActive } from './storage/portableFs';
 import { shell } from 'electron';
 import { devicePath, portablePath } from './storage/portablePaths';
 import { recordingBrainName } from '../../../common/brainSpec';
+import { pluginDataFolder } from '../../../common/pluginData';
 import { brainDir } from '../workers/brain/recorder';
 import { portableFileChanged } from './storage/PortableWrites';
 import { getPlatform } from '../platform';
@@ -438,7 +439,8 @@ class Macros_ {
       .filter((file) => file.startsWith('_') && file.endsWith('.json'))
       .map((file) => file.slice(1, -'.json'.length));
 
-    pluginIds.forEach((pluginId) => this.delete(pluginId));
+    // A restore re-adds these plugins, so keep their data.
+    pluginIds.forEach((pluginId) => this.delete(pluginId, { keepData: true }));
     localMacroCache = null;
   }
 
@@ -531,7 +533,8 @@ class Macros_ {
     }
   }
 
-  delete(pluginId: string) {
+  /** Removes a plugin and, unless `keepData`, its Brain and `script.files` data. */
+  delete(pluginId: string, { keepData = false } = {}) {
     if (!pluginId) return;
     for (const ext of Macros_.CODE_EXTS) {
       const p = path.join(this.macros_path, pluginId + ext);
@@ -539,10 +542,12 @@ class Macros_ {
     }
     const infoPath = path.join(this.macros_path, '_' + pluginId + '.json');
     if (fs.existsSync(infoPath)) fs.unlinkSync(infoPath);
-    fs.rmSync(brainDir(devicePath('ai'), recordingBrainName(pluginId)), {
-      recursive: true,
-      force: true,
-    });
+    if (!keepData)
+      for (const dir of [
+        brainDir(devicePath('ai'), recordingBrainName(pluginId)),
+        devicePath('plugin-data', pluginDataFolder(pluginId)),
+      ])
+        fs.rmSync(dir, { recursive: true, force: true });
     pluginSecurity().deleteProvenance(pluginId);
     localMacroCache = null;
   }

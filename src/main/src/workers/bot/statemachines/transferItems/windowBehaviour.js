@@ -64,7 +64,7 @@ function createWindowBehaviour({ trash = false } = {}) {
       const [slot] = transferableSlots(bot, state);
       if (state.shiftClick) {
         bot.clickWindow(slot, 0, 1);
-        await bot.waitForTicks(2);
+        await bot.waitForTicks(1);
       } else {
         const freeSlot = bot.currentWindow.slots.indexOf(null);
         await bot.moveSlotItem(slot, freeSlot);

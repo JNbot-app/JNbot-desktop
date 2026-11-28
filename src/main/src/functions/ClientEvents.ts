@@ -18,7 +18,10 @@ import {
 import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import { getPlatform } from '../platform';
 import uuid from './actions/uuid';
-import { app } from 'electron';
+import { app, shell } from 'electron';
+import fs from 'fs';
+import { devicePath } from './storage/portablePaths';
+import { pluginDataFolder } from '../../../common/pluginData';
 import { Socket } from './peer2peer/Socket';
 import { invokeHandler } from './ipcHandle';
 import jnFetch from './actions/jartexRequest';
@@ -1356,6 +1359,14 @@ class ClientEvents_ {
       pluginId,
       this.settings.sharedAppSettings.pluginEditorCommand,
     );
+  }
+
+  /** Opens the plugin's `script.files` folder, creating it if needed. */
+  async OPEN_PLUGIN_DATA(pluginId: string) {
+    const dir = devicePath('plugin-data', pluginDataFolder(String(pluginId)));
+    await fs.promises.mkdir(dir, { recursive: true });
+    const error = await shell.openPath(dir);
+    return error ? { ok: false, error } : { ok: true };
   }
 
   async START_PEER_TO_PEER() {

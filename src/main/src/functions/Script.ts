@@ -23,6 +23,7 @@ import type ProfileRuntime from './ProfileRuntime';
 import type { ProfileScript } from '../../../common/profileScripts';
 import { randomUUID } from 'crypto';
 import { getAiService, cancelAiOwner } from '../ai/AiService';
+import { pluginNetworkAllowed } from '../ai/pluginNetwork';
 
 
 class Script_ extends BotEvents {
@@ -159,6 +160,7 @@ class Script_ extends BotEvents {
           plugins: this.scriptHandler.macros.macros_path,
           recordings: this.scriptHandler.recordings.recordingsPath,
           ai: devicePath('ai'),
+          pluginData: devicePath('plugin-data'),
           minecraftAuth: getMinecraftAuthDir(app.getPath('userData')),
         },
         scriptOptions: {
@@ -203,7 +205,7 @@ class Script_ extends BotEvents {
             return getAiService().request(
               aiOwner,
               data,
-              this.scriptSettings.arguments?.macroInfo?.security?.ai?.networkAllowed !== false,
+              pluginNetworkAllowed(this.scriptSettings.arguments?.macroInfo),
             );
           if (event === 'READY') {
             this.activeScripts.addScript(this);

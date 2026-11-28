@@ -91,6 +91,7 @@ function workerDataFor(scenario) {
       plugins: DIST_MAIN,
       recordings: DIST_MAIN,
       minecraftAuth: DIST_MAIN,
+      pluginData: DIST_MAIN,
     },
     scriptOptions: {
       startTime: Date.now(),

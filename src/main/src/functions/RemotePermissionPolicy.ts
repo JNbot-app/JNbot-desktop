@@ -126,7 +126,7 @@ const clientActions = buildRestrictions([
   [
     'unsupported-remote',
     [
-      'SELECT_DIRECTORY', 'OPEN_CONSOLE_LOGS', 'OPEN_PLUGIN_EXTERNAL',
+      'SELECT_DIRECTORY', 'OPEN_CONSOLE_LOGS', 'OPEN_PLUGIN_EXTERNAL', 'OPEN_PLUGIN_DATA',
       'IMPORT_MACRO', 'EXPORT_MACRO', 'BUTTON_POPUP', 'OPEN_URL', 'EXIT_APP',
       // Shares are signed with this installation's publisher (or reviewer) key.
       'SHARE_CREATE', 'SHARE_HAS_CHANGES', 'SHARE_UPDATE', 'SHARE_DELETE',

@@ -546,6 +546,8 @@ export type WorkerDataType = {
     ai: string;
     /** Shared prismarine-auth cache dir (per-username) for premium bot logins. */
     minecraftAuth: string;
+    /** Root of the per-plugin `script.files` folders. */
+    pluginData: string;
   };
   actions: MacroInfo[];
   startCount?: number;
