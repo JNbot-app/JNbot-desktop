@@ -40,13 +40,7 @@ function device(profiles: string[]) {
   };
   const macros = { toJSON: () => '[]', fromJSON: jest.fn(async () => undefined) };
   const shares = new ShareService({ settings, macros } as never, publish);
-  const storage = new CloudStorage({ settings, macros, clientEvents: { shares } } as never, {
-    keyId: 'key',
-    applicationKey: 'secret',
-    bucket: 'bucket',
-    endpoint: 'https://backup.test',
-    region: 'test',
-  } as never);
+  const storage = new CloudStorage({ settings, macros, clientEvents: { shares } } as never);
   return { shares, storage, publish };
 }
 

@@ -8,6 +8,7 @@ type RequestOptions = {
   headers?: HeaderInput;
   body?: unknown;
   signal?: AbortSignal;
+  redirect?: RequestRedirect;
   timeout?: number;
   maxContentLength?: number;
   responseType?: string;
@@ -140,6 +141,7 @@ async function request(
       if (location && [301, 302, 303, 307, 308].includes(status)) {
         res.resume();
         options.signal?.removeEventListener('abort', abort);
+        if (options.redirect === 'error') return reject(new Error('Unexpected HTTP redirect'));
         if (redirects >= 5) return reject(new Error('Too many redirects'));
         const nextOptions =
           status === 303

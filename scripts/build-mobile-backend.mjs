@@ -89,7 +89,7 @@ const bundle = await esbuild.build({
   metafile: true,
   keepNames: true,
   external: ['rn-bridge'],
-  inject: [path.join(root, 'src/mobile-backend/mobileFetchInject.ts')],
+  inject: [path.join(root, 'src/mobile-backend/mobileDns.ts'), path.join(root, 'src/mobile-backend/mobileFetchInject.ts')],
   define: { 'process.env.CLI_MODE': '"true"', ...buildSecrets },
   plugins: [wasmFreeMobilePlugin, electronMockPlugin],
 });

@@ -3,7 +3,7 @@ import { sentryVitePlugin } from '@sentry/vite-plugin';
 import viteImagemin from 'vite-plugin-imagemin';
 import developmentConfig from './vite.config';
 
-export default defineConfig(async () => {
+export default defineConfig(async ({ mode }) => {
   const { viteStaticCopy } = await import('vite-plugin-static-copy');
 
   return mergeConfig(developmentConfig, {
@@ -12,7 +12,7 @@ export default defineConfig(async () => {
         org: 'usserwout',
         project: 'jnbot-react',
         authToken: process.env.SENTRY_AUTH_TOKEN,
-        disable: !process.env.SENTRY_AUTH_TOKEN,
+        disable: mode === 'netlify' || !process.env.SENTRY_AUTH_TOKEN,
       }),
       viteStaticCopy({
         targets: [

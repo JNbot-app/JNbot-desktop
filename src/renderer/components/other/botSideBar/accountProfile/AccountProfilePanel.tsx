@@ -7,6 +7,7 @@ import {
   useSettingsStore,
 } from 'renderer/redux/settings';
 import { ALT_EDITOR_TAB } from 'renderer/components/other/botSideBar/panelTabs';
+import ExtensionOptionsButton from 'renderer/components/uiExtension/ExtensionOptionsButton';
 import ExtensionSurface from 'renderer/components/uiExtension/ExtensionSurface';
 import { useExtensionSurfaces } from 'renderer/components/uiExtension/useExtensionSurfaces';
 import { usePanelContext } from '../SidePanelContextProvider';
@@ -53,27 +54,30 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
         <Typography.Text strong ellipsis>
           {data.username}
         </Typography.Text>
-        {alt && (
-          <Flex gap={4}>
-            <Button variant='filled' icon={<EditOutlined />} onClick={editAlt}>
-              Edit
-            </Button>
-            <Popconfirm
-              title={`Delete ${data.username}?`}
-              description="This account will be removed from the profile."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={removeAlt}
-            >
-              <Button
-                type="text"
-                danger
-                aria-label={`Delete ${data.username}`}
-                icon={<DeleteOutlined />}
-              />
-            </Popconfirm>
-          </Flex>
-        )}
+        <Flex gap={4} align="center">
+          {surfaces?.includes('player') && <ExtensionOptionsButton />}
+          {alt && (
+            <>
+              <Button variant="filled" icon={<EditOutlined />} onClick={editAlt}>
+                Edit
+              </Button>
+              <Popconfirm
+                title={`Delete ${data.username}?`}
+                description="This account will be removed from the profile."
+                okText="Delete"
+                okButtonProps={{ danger: true }}
+                onConfirm={removeAlt}
+              >
+                <Button
+                  type="text"
+                  danger
+                  aria-label={`Delete ${data.username}`}
+                  icon={<DeleteOutlined />}
+                />
+              </Popconfirm>
+            </>
+          )}
+        </Flex>
       </Flex>
       {surfaces?.includes('player') ? (
         <ExtensionSurface

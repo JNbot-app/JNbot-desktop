@@ -15,7 +15,10 @@ const NONE: UiSurface[] = [];
  * being checked). Asked once per extension version, so callers can cheaply
  * decide whether to show a view.
  */
-export function useExtensionSurfaces(): { profileKey: string; name?: string; surfaces: UiSurface[] | null } {
+export function useExtensionSurfaces(): Omit<UiSurfacesResult, 'surfaces'> & {
+  profileKey: string;
+  surfaces: UiSurface[] | null;
+} {
   const profileKey = useSettingsStore(selectActiveServerId) ?? '';
   const script = useSettingsStore((state) => selectJNdata(state)?.data?.[profileKey]?.profileUiAction);
   const editedAt = useSettingsStore(
@@ -47,5 +50,5 @@ export function useExtensionSurfaces(): { profileKey: string; name?: string; sur
 
   if (!key) return { profileKey, surfaces: NONE };
   if (result.key !== key) return { profileKey, surfaces: null };
-  return { profileKey, name: result.value.name, surfaces: result.value.surfaces ?? NONE };
+  return { ...result.value, profileKey, surfaces: result.value.surfaces ?? NONE };
 }

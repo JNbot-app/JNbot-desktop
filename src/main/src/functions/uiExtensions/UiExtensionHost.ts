@@ -153,7 +153,8 @@ export class UiExtensionHost {
       return [];
     });
     this.scheduleIdle(runtime);
-    return { pluginId: runtime.pluginId, name: runtime.info.name, surfaces };
+    const config = runtime.info.config?.length ? runtime.info.config : undefined;
+    return { pluginId: runtime.pluginId, name: runtime.info.name, surfaces, config };
   }
 
   async mount(request: UiMountRequest, origin: Address = 0 as Address): Promise<UiMountResult> {

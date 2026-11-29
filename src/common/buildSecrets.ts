@@ -1,8 +1,6 @@
 // Service credentials injected at build time (see esbuild/buildSecrets.js).
 // Empty when running from source without a `.env`, e.g. in tests.
 type BuildSecrets = {
-  b2KeyId: string;
-  b2Secret: string;
   turnUsername: string;
   turnCredential: string;
 };

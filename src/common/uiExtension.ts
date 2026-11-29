@@ -144,6 +144,8 @@ export interface UiSurfacesResult {
   /** The extension's name, e.g. as the dashboard section title. */
   name?: string;
   surfaces: UiSurface[];
+  /** The extension's option schema, when it has options. */
+  config?: PluginOptionSchema;
 }
 
 /** Bot events an extension can listen to with `useBotEvent`. */

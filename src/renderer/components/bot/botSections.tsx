@@ -10,8 +10,10 @@ import {
   MessageOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
+import { Flex } from 'antd';
 import botEvents from '../../utils/botEvents';
 import { selectJNdata, useSettingsStore } from '../../redux/settings';
+import ExtensionOptionsButton from '../uiExtension/ExtensionOptionsButton';
 import { useExtensionSurfaces } from '../uiExtension/useExtensionSurfaces';
 import type { BotInfo, ChatData, TabKey } from './types';
 
@@ -102,11 +104,16 @@ export function useBotSections(): BotSection[] {
               label,
               icon: <ApiOutlined />,
               render: (bot) => (
-                <ExtensionSurface
-                  profileKey={profileKey}
-                  surface="bot"
-                  props={{ username: bot.username, botId: bot.botId }}
-                />
+                <>
+                  <Flex justify="end">
+                    <ExtensionOptionsButton />
+                  </Flex>
+                  <ExtensionSurface
+                    profileKey={profileKey}
+                    surface="bot"
+                    props={{ username: bot.username, botId: bot.botId }}
+                  />
+                </>
               ),
             },
           ]

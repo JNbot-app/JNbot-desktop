@@ -595,24 +595,18 @@ const inject = (bot) => {
   bot.waitForTicks = async function (ticks) {
     if (ticks <= 0) return;
     await new Promise((resolve) => {
-      // Assuming 20 ticks per second, add extra time for lag
-      const timeout = setTimeout(
-        () => {
-          bot.removeListener('physicsTick', tickListener);
-          resolve();
-        },
-        ticks * 60 + 5000,
-      ); // 50ms per tick + 5s buffer
-
+      const finish = () => {
+        clearTimeout(timeout);
+        bot.removeListener('physicsTick', tickListener);
+        resolve();
+      };
       const tickListener = () => {
         ticks--;
-        if (ticks === 0) {
-          clearTimeout(timeout);
-          bot.removeListener('physicsTick', tickListener);
-          resolve();
-        }
+        if (ticks === 0) finish();
       };
 
+      // Allow late physics ticks while keeping a deadline if they stop entirely.
+      const timeout = setTimeout(finish, ticks * 500);
       bot.on('physicsTick', tickListener);
     });
   };

@@ -1,16 +1,7 @@
-import {
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
 import crypto from 'crypto';
 import { getPlatform } from '../../platform';
-import { buildSecrets } from '../../../../common/buildSecrets';
+import { BackupTransport } from './BackupTransport';
 import { readFile, writeFile } from 'fs/promises';
-import { Readable } from 'stream';
-import { buffer as streamToBuffer } from 'stream/consumers';
 import zlib from 'zlib';
 import { promisify } from 'util';
 import ScriptHandler_ from '../ScriptHandler';
@@ -21,45 +12,26 @@ import type { ShareState } from '../../../../common/share';
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 
-// ── S3 / Backblaze ────────────────────────────────────────────────────────────
-const DEFAULT_ENDPOINT = 'https://s3.us-east-005.backblazeb2.com';
-const DEFAULT_REGION = 'us-east-005';
-const DEFAULT_BUCKET = 'JNbot-cloud';
-const DEFAULT_KEY_PREFIX = 'users';
-const EMBEDDED_KEY_ID = buildSecrets.b2KeyId;
-const EMBEDDED_SECRET = buildSecrets.b2Secret;
-
 // ── Crypto constants ──────────────────────────────────────────────────────────
 const BACKUP_VERSION = 4; // current envelope: HKDF-SHA256 + AES-256-GCM
-const BACKUP_FILENAME = 'backup.v3.enc.json'; // kept stable across v3/v4 — the envelope's `version` field is authoritative
 const AES_ALGO = 'aes-256-gcm';
 const AES_KEY_LEN = 32; // bytes
 const AES_IV_LEN = 12; // bytes (96-bit — GCM standard)
 const KDF_SALT_LEN = 32; // bytes
 const MAC_ALGO = 'sha256';
 const MAX_COMPRESSED_BYTES = 5 * 1024 * 1024;
-const CLOUD_REQUEST_TIMEOUT_MS = 45_000;
 
 // v3 legacy KDF
 const KDF_DIGEST_V3 = 'sha512';
 const KDF_ITERATIONS_V3 = 210_000;
 
 // v4 KDF
-const HKDF_HASH = 'sha256';
+const HKDF_HASH = 'SHA-256';
 const HKDF_INFO = 'jnbot-cloud-backup-v4';
 const MIN_SHARE_KEY_CHARS = 16; // ≈80 bits of base32 entropy; below this we treat the key as too weak to accept on encryption
 const LOCAL_BACKUP_SHARE_KEY = 'jnbot-local-backup-v1';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-interface StorageConfig {
-  endpoint: string;
-  region: string;
-  bucket: string;
-  keyPrefix: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-}
-
 /** Plaintext payload — lives only in memory, never persisted as-is */
 interface BackupPayload {
   version: number;
@@ -111,23 +83,13 @@ type CloudDownloadData = Pick<BackupPayload, 'settingsJson' | 'pluginsJson'> & {
   uploadedAt: number;
 };
 
-type TransformableBody = { transformToByteArray: () => Promise<Uint8Array> };
-
-// ── Small helpers ─────────────────────────────────────────────────────────────
-const first = (...vals: (string | undefined)[]): string =>
-  vals.map((v) => v?.trim() ?? '').find((v) => v.length > 0) ?? '';
-
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null;
-
-const isTransformable = (v: unknown): v is TransformableBody =>
-  isObj(v) &&
-  typeof (v as TransformableBody).transformToByteArray === 'function';
 
 const enc = (v: Buffer | Uint8Array): string =>
   Buffer.from(v).toString('base64');
 const dec = (s: string): Buffer => Buffer.from(s, 'base64');
-const u8 = (v: Buffer | Uint8Array | string): Uint8Array =>
+const u8 = (v: Buffer | Uint8Array | string) =>
   typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v);
 
 // ── MAC input — every field that matters for integrity ────────────────────────
@@ -185,81 +147,13 @@ class CloudStorage {
   public readonly UID: string;
   public readonly scriptHandler: ScriptHandler_;
   private readonly uidHash: string;
-  private readonly config: StorageConfig;
-  private readonly s3: S3Client;
+  private readonly transport: BackupTransport;
 
-  constructor(
-    scriptHandler: ScriptHandler_,
-    overrides: Partial<StorageConfig> = {},
-  ) {
+  constructor(scriptHandler: ScriptHandler_, transport?: BackupTransport) {
     this.scriptHandler = scriptHandler;
     this.UID = generateUID();
     this.uidHash = crypto.createHash('sha256').update(this.UID).digest('hex');
-    this.config = this.resolveConfig(overrides);
-
-    this.s3 = new S3Client({
-      region: this.config.region,
-      endpoint: this.config.endpoint,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: this.config.accessKeyId,
-        secretAccessKey: this.config.secretAccessKey,
-      },
-    });
-  }
-
-  // ── Config ──────────────────────────────────────────────────────────────────
-
-  private resolveConfig(o: Partial<StorageConfig>): StorageConfig {
-    return {
-      endpoint: first(
-        o.endpoint,
-        process.env.JNBOT_CLOUD_ENDPOINT,
-        process.env.B2_S3_ENDPOINT,
-        DEFAULT_ENDPOINT,
-      ),
-      region: first(
-        o.region,
-        process.env.JNBOT_CLOUD_REGION,
-        process.env.AWS_REGION,
-        DEFAULT_REGION,
-      ),
-      bucket: first(
-        o.bucket,
-        process.env.JNBOT_CLOUD_BUCKET,
-        process.env.B2_BUCKET,
-        DEFAULT_BUCKET,
-      ),
-      keyPrefix: first(
-        o.keyPrefix,
-        process.env.JNBOT_CLOUD_KEY_PREFIX,
-        DEFAULT_KEY_PREFIX,
-      ).replace(/\/+$/g, ''),
-      accessKeyId: first(
-        o.accessKeyId,
-        process.env.JNBOT_CLOUD_KEY_ID,
-        process.env.B2_KEY_ID,
-        process.env.AWS_ACCESS_KEY_ID,
-        EMBEDDED_KEY_ID,
-      ),
-      secretAccessKey: first(
-        o.secretAccessKey,
-        process.env.JNBOT_CLOUD_APPLICATION_KEY,
-        process.env.B2_APPLICATION_KEY,
-        process.env.AWS_SECRET_ACCESS_KEY,
-        EMBEDDED_SECRET,
-      ),
-    };
-  }
-
-  // ── S3 key helpers ──────────────────────────────────────────────────────────
-
-  private objectKeyFor(uidHash: string): string {
-    return `${this.config.keyPrefix}/${uidHash}/${BACKUP_FILENAME}`;
-  }
-
-  private get objectKey(): string {
-    return this.objectKeyFor(this.uidHash);
+    this.transport = transport ?? new BackupTransport(this.UID);
   }
 
   // ── Crypto ──────────────────────────────────────────────────────────────────
@@ -272,20 +166,18 @@ class CloudStorage {
    * AES key and the MAC key, and the random salt prevents cross-backup
    * key reuse even if the same share key were used twice.
    */
-  private deriveKeysHkdf(
+  private async deriveKeysHkdf(
     shareKey: string,
     salt: Buffer,
-  ): { encKey: Buffer; macKey: Buffer } {
-    const ikm = Buffer.from(canonicalShareKey(shareKey), 'utf8');
-    const okm = Buffer.from(
-      crypto.hkdfSync(
-        HKDF_HASH,
-        ikm,
-        salt,
-        Buffer.from(HKDF_INFO, 'utf8'),
-        AES_KEY_LEN * 2,
-      ),
+  ): Promise<{ encKey: Buffer; macKey: Buffer }> {
+    const subtle = crypto.webcrypto.subtle;
+    const key = await subtle.importKey('raw', u8(canonicalShareKey(shareKey)), 'HKDF', false, ['deriveBits']);
+    const bits = await subtle.deriveBits(
+      { name: 'HKDF', hash: HKDF_HASH, salt: u8(salt), info: u8(HKDF_INFO) },
+      key,
+      AES_KEY_LEN * 2 * 8,
     );
+    const okm = Buffer.from(bits);
     return {
       encKey: okm.subarray(0, AES_KEY_LEN),
       macKey: okm.subarray(AES_KEY_LEN),
@@ -341,11 +233,13 @@ class CloudStorage {
 
     const kdfSalt = crypto.randomBytes(KDF_SALT_LEN);
     const iv = crypto.randomBytes(AES_IV_LEN);
-    const { encKey, macKey } = this.deriveKeysHkdf(canonical, kdfSalt);
+    const { encKey, macKey } = await this.deriveKeysHkdf(canonical, kdfSalt);
 
-    const cipher = crypto.createCipheriv(AES_ALGO, encKey, iv);
-    const ct = Buffer.concat([cipher.update(u8(compressed)), cipher.final()]);
-    const authTag = cipher.getAuthTag();
+    const subtle = crypto.webcrypto.subtle;
+    const aesKey = await subtle.importKey('raw', u8(encKey), 'AES-GCM', false, ['encrypt']);
+    const encrypted = Buffer.from(await subtle.encrypt({ name: 'AES-GCM', iv: u8(iv) }, aesKey, u8(compressed)));
+    const ct = encrypted.subarray(0, -16);
+    const authTag = encrypted.subarray(-16);
 
     const partial: Omit<EncryptedEnvelope, 'mac'> = {
       version: BACKUP_VERSION,
@@ -374,7 +268,7 @@ class CloudStorage {
     let macKey: Buffer;
 
     if (envelope.algorithms.kdf === 'hkdf-sha256') {
-      ({ encKey, macKey } = this.deriveKeysHkdf(
+      ({ encKey, macKey } = await this.deriveKeysHkdf(
         typeof secret === 'string' ? secret : secret.join(''),
         dec(envelope.kdfSalt),
       ));
@@ -410,20 +304,20 @@ class CloudStorage {
     const authTag = dec(envelope.authTag);
     const ciphertext = dec(envelope.ciphertext);
 
-    const decipher = crypto.createDecipheriv(AES_ALGO, encKey, iv);
-    decipher.setAuthTag(authTag);
-
-    let decrypted: Buffer;
+    let decrypted: ArrayBuffer;
     try {
-      decrypted = Buffer.concat([
-        decipher.update(ciphertext),
-        decipher.final(),
-      ]);
+      const subtle = crypto.webcrypto.subtle;
+      const aesKey = await subtle.importKey('raw', u8(encKey), 'AES-GCM', false, ['decrypt']);
+      decrypted = await subtle.decrypt(
+        { name: 'AES-GCM', iv: u8(iv) },
+        aesKey,
+        u8(Buffer.concat([ciphertext, authTag])),
+      );
     } catch {
       throw new Error('Decryption failed. The backup may be corrupted.');
     }
 
-    const decompressed = await gunzip(decrypted);
+    const decompressed = await gunzip(Buffer.from(decrypted));
     const text = new TextDecoder().decode(decompressed);
     const payload = JSON.parse(text) as unknown;
 
@@ -468,87 +362,14 @@ class CloudStorage {
     );
   }
 
-  // ── S3 helpers ───────────────────────────────────────────────────────────────
-
-  private async bodyToBuffer(body: unknown): Promise<Buffer> {
-    if (Buffer.isBuffer(body)) return body;
-    if (body instanceof Uint8Array) return Buffer.from(body);
-    if (typeof body === 'string') return Buffer.from(body, 'utf8');
-    if (body instanceof Readable) return streamToBuffer(body);
-    if (isTransformable(body))
-      return Buffer.from(await body.transformToByteArray());
-    throw new Error('Unsupported response body type from cloud storage.');
+  private async fetchEnvelope(userId: string): Promise<EncryptedEnvelope> {
+    const parsed: unknown = JSON.parse(await this.transport.download(userId));
+    if (!this.isEncryptedEnvelope(parsed)) throw new Error('Unrecognised backup format.');
+    return parsed;
   }
-
-  private async withDeadline<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const controller = new AbortController();
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        operation(controller.signal),
-        new Promise<T>((_, reject) => {
-          timeout = setTimeout(() => {
-            controller.abort();
-            reject(new Error('Cloud storage request timed out. Please try again.'));
-          }, CLOUD_REQUEST_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timeout) clearTimeout(timeout);
-    }
-  }
-
-  private async sendBounded<T>(command: GetObjectCommand | HeadObjectCommand | PutObjectCommand | DeleteObjectCommand): Promise<T> {
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await this.withDeadline((abortSignal) => this.s3.send(command, { abortSignal }) as Promise<T>);
-      } catch (error) {
-        lastError = error;
-        if (this.isNotFound(error) || attempt === 1) throw error;
-      }
-    }
-    throw lastError;
-  }
-
-  private isNotFound(err: unknown): boolean {
-    if (!isObj(err)) return false;
-    if (err.name === 'NotFound' || err.name === 'NoSuchKey') return true;
-    return (
-      isObj(err.$metadata) &&
-      (err.$metadata as Record<string, unknown>).httpStatusCode === 404
-    );
-  }
-
-  private async fetchEnvelope(uidHash: string): Promise<EncryptedEnvelope> {
-    return this.withDeadline(async (abortSignal) => {
-      let lastError: unknown;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const response = await this.s3.send(
-            new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKeyFor(uidHash) }),
-            { abortSignal },
-          );
-          if (!response.Body) throw new Error('Cloud storage returned an empty response.');
-          const parsed = JSON.parse((await this.bodyToBuffer(response.Body)).toString('utf8')) as unknown;
-          if (!this.isEncryptedEnvelope(parsed)) throw new Error('Unrecognised backup format.');
-          return parsed;
-        } catch (error) {
-          if (this.isNotFound(error)) throw new Error('No backup found for this user ID.');
-          lastError = error;
-        }
-      }
-      throw lastError instanceof Error ? lastError : new Error('Could not reach cloud storage. Check your network connection.');
-    }).catch((error) => {
-      if (error instanceof Error && error.message.includes('timed out')) throw error;
-      throw new Error('Could not reach cloud storage. Check your network connection.');
-    });
-  }
-
-  // ── Public API ───────────────────────────────────────────────────────────────
 
   public getUserId(): string {
-    return this.UID;
+    return this.transport.userId;
   }
 
   /**
@@ -570,18 +391,7 @@ class CloudStorage {
   }
 
   public async hasCloudData(): Promise<boolean> {
-    try {
-      await this.sendBounded(
-        new HeadObjectCommand({
-          Bucket: this.config.bucket,
-          Key: this.objectKey,
-        }),
-      );
-      return true;
-    } catch (err) {
-      if (this.isNotFound(err)) return false;
-      throw err;
-    }
+    return this.transport.hasBackup();
   }
 
   /**
@@ -607,21 +417,8 @@ class CloudStorage {
 
     const { content, createdAt } = await this.createBackupFile(shareKey);
 
-    await this.sendBounded(
-      new PutObjectCommand({
-        Bucket: this.config.bucket,
-        Key: this.objectKey,
-        Body: content,
-        ContentType: 'application/json',
-        CacheControl: 'no-store',
-        Metadata: {
-          uidhash: this.uidHash,
-          version: String(BACKUP_VERSION),
-        },
-      }),
-    );
-
-    return { key: this.objectKey, uploadedAt: createdAt, shareKey };
+    const userId = await this.transport.upload(content);
+    return { key: userId, uploadedAt: createdAt, shareKey };
   }
 
   /**
@@ -668,7 +465,8 @@ class CloudStorage {
    * Download and decrypt this device's own backup (used when restoring on the same machine).
    */
   public async download(shareKey: string): Promise<CloudDownloadData> {
-    const envelope = await this.fetchEnvelope(this.uidHash);
+    await this.hasCloudData();
+    const envelope = await this.fetchEnvelope(this.getUserId());
     const payload = await this.decrypt(envelope, shareKey);
     return {
       settingsJson: payload.settingsJson,
@@ -687,11 +485,7 @@ class CloudStorage {
     userId: string;
     shareKey: string | string[];
   }): Promise<void> {
-    const uidHash = crypto
-      .createHash('sha256')
-      .update(options.userId)
-      .digest('hex');
-    const envelope = await this.fetchEnvelope(uidHash);
+    const envelope = await this.fetchEnvelope(options.userId);
     const payload = await this.decrypt(envelope, options.shareKey);
 
     await this.restorePayload(payload);
@@ -764,12 +558,7 @@ class CloudStorage {
   }
 
   public async deleteCloudData(): Promise<void> {
-    await this.sendBounded(
-      new DeleteObjectCommand({
-        Bucket: this.config.bucket,
-        Key: this.objectKey,
-      }),
-    );
+    await this.transport.delete();
   }
 }
 
