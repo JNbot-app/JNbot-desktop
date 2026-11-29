@@ -3,12 +3,13 @@ import type { ClientPermissions } from '../../../../common/clientPermissions';
 import { pluginOptionSchemaArgument } from '../../../../common/pluginOptions';
 import { JNBOT_REFERENCE_SECTION_IDS } from '../../../../common/pluginMcpReferenceSource';
 import type McpManager from './McpManager';
-import { buildStructure, type BuildToolArgs } from './McpBuilder';
 import { MAX_NOTE_KEY, MAX_NOTE_TEXT } from './McpNotes';
+import { APP_PAGES } from './McpAppServices';
+import { CLIENT_CONTROL_ACTIONS } from './McpMinecraftClient';
 import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../../common/pluginInfoLimits';
 import { SHARE_KINDS } from '../../../../common/share';
 
-export type McpPack = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
+export type McpPack = 'observe' | 'control' | 'client' | 'code' | 'plugins' | 'profiles';
 
 /** How long get_operation waits for a pending change; the relay gives up after 20 seconds. */
 const OPERATION_POLL_MS = 15_000;
@@ -207,7 +208,7 @@ const plainPluginOnly = (value: { mode: string; pluginId?: string }, ctx: z.Refi
 };
 
 export const getPluginSchema = z.object({
-  mode: z.enum(['list', 'source', 'options', 'actions', 'automations']).describe('list: installed plugins with their ids; source: plugin source; options: saved values, presets and schema (also for chain:<id>); actions: action plugins in a profile; automations: a profile\'s triggers, chains (with setup code), cooldowns, schedules, alt tags and the trigger events.'),
+  mode: z.enum(['list', 'source', 'options', 'actions', 'automations']).describe('list: installed plugins (id, name, type, description); source: one plugin in full with its source and option schema; options: saved values, presets and schema (also for chain:<id>); actions: action plugins in a profile; automations: a profile\'s triggers, chains (with setup code), cooldowns, schedules, alt tags and the trigger events.'),
   pluginId: optionsPluginId.optional(),
   profileKey: profileKeyInput.optional(),
   preset: presetInput,
@@ -674,16 +675,180 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'build_structure',
       title: 'Build structure',
-      description: 'Turn a BuildSpec (get_jnbot_reference "builder") into a Minecraft build. Returns validation errors, or size, block count, warnings and text views (one letter per block) to check it; adjust and call again. Opens in JNbot\'s Builder page unless open is false; export saves a .litematic/.schem file.',
+      description: 'Create, inspect, patch or check materials for a Minecraft BuildSpec (get_jnbot_reference "builder"). Modes: create (default with spec), get (read open build), patch (apply JSON Patch ops to open build), materials (block counts; pass profileKey+account or clientId to diff against inventory). Opens in Builder unless open is false; export saves .litematic/.schem.',
       pack: 'observe',
       schema: z.object({
-        spec: z.record(z.string(), z.unknown()),
+        mode: z.enum(['create', 'get', 'patch', 'materials']).optional(),
+        spec: z.record(z.string(), z.unknown()).optional(),
+        ops: z.array(z.object({
+          op: z.enum(['add', 'replace', 'remove', 'move', 'copy', 'test']),
+          path: z.string(),
+          from: z.string().optional(),
+          value: z.unknown().optional(),
+        }).strict()).min(1).max(100).optional().describe('JSON Patch ops for mode "patch".'),
         open: z.boolean().optional().describe('Defaults to true.'),
         views: z.array(z.enum(['top', 'south', 'north', 'east', 'west'])).max(5).optional().describe('Defaults to top and south.'),
         layers: z.array(z.number().int().min(0).max(400)).max(4).optional().describe('Y levels (from the bottom) to return as plans.'),
         export: z.enum(['litematic', 'schem']).optional(),
+        profileKey: profileKeyInput.optional().describe('materials: bot profileKey to diff inventory.'),
+        account: accountInput.optional().describe('materials: online bot account to diff inventory.'),
+        clientId: z.string().min(1).max(120).optional().describe('materials: connected Minecraft client to diff inventory.'),
       }).strict(),
-      handler: (args) => buildStructure(args as BuildToolArgs, (spec) => manager.openBuild(spec)),
+      handler: (args, requestClient) => manager.buildTool(requestClient, args),
+    },
+
+    // ---------------------------------------------------------------------------
+    // App navigation, services, Minecraft client, launcher & servers
+    // ---------------------------------------------------------------------------
+    read(
+      'navigate',
+      'Navigate JNbot',
+      'Open a page in the JNbot app for the user (e.g. after setting something up).',
+      z.object({
+        page: z.enum(APP_PAGES),
+        id: z.string().min(1).max(160).optional().describe('Item id for code (pluginId), recording, proxy_recording, or mc_server.'),
+      }).strict(),
+      (args) => manager.navigate(args),
+    ),
+
+    {
+      name: 'app_services',
+      title: 'Proxy & Discord services',
+      description: 'Check, start or stop JNbot Proxy and Discord Bot for a profile, or update Discord allowed/blocked roles (set_roles; tokens are never exposed).',
+      schema: z.object({
+        service: z.enum(['proxy', 'discord']),
+        action: z.enum(['status', 'start', 'stop', 'set_roles']),
+        profileKey: profileKeyInput,
+        roles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: allowed Discord role IDs.'),
+        blockedRoles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: blocked Discord role IDs.'),
+        requestKey,
+      }).strict().superRefine((v, ctx) => {
+        if (v.action === 'set_roles' && v.service !== 'discord')
+          ctx.addIssue({ code: 'custom', path: ['action'], message: 'set_roles is only for discord.' });
+      }),
+      handler: (args, requestClient) => manager.appServicesTool(requestClient, args),
+    },
+
+    {
+      name: 'minecraft_client',
+      title: 'Live Minecraft client & recordings',
+      description: `Read or control a live JNbot Minecraft client, plus recordings/replays. Read modes (list, state, brain_status) need observe; control, record_*, replay_start and session_control require explicit client control permission. Control actions: ${CLIENT_CONTROL_ACTIONS.join(', ')}.`,
+      schema: z.object({
+        mode: z.enum([
+          'list',
+          'state',
+          'control',
+          'record_start',
+          'record_pause',
+          'record_resume',
+          'record_stop',
+          'replay_start',
+          'session_control',
+          'brain_status',
+          'brain_train',
+        ]),
+        clientId: z.string().min(1).max(120).optional().describe('Client id or username (optional when only 1 client is connected).'),
+        include: z.array(z.enum(['inventory', 'entities', 'players', 'lookingAt', 'tasks'])).max(5).optional().describe('state: extra data to include.'),
+        action: z.enum(CLIENT_CONTROL_ACTIONS).optional().describe('control: action to run.'),
+        input: z.record(z.string(), z.unknown()).optional().describe('control: action parameters.'),
+        pluginId: pluginId.optional().describe('record_start (append take), replay_start, brain_status or brain_train.'),
+        name: z.string().trim().min(1).max(80).optional().describe('record_start: name for a new recording.'),
+        spatialMode: z.enum(['absolute', 'relative']).optional().describe('replay_start: positioning mode.'),
+        sessionId: z.string().min(1).max(120).optional().describe('session_control: session id from list.'),
+        sessionAction: z.enum(['pause', 'resume', 'stop']).optional().describe('session_control: action.'),
+        requestKey,
+      }).strict().superRefine((v, ctx) => {
+        if (v.mode === 'control' && !v.action) missingForMode(ctx, v.mode, 'action');
+        if (['replay_start', 'brain_status', 'brain_train'].includes(v.mode) && !v.pluginId) missingForMode(ctx, v.mode, 'pluginId');
+        if (v.mode === 'session_control') {
+          if (!v.sessionId) missingForMode(ctx, v.mode, 'sessionId');
+          if (!v.sessionAction) missingForMode(ctx, v.mode, 'sessionAction');
+        }
+      }),
+      handler: (args, requestClient) => manager.minecraftClientTool(requestClient, args),
+    },
+
+    {
+      name: 'minecraft_launcher',
+      title: 'Minecraft launcher & mods',
+      description: 'Set up and launch the JNbot Minecraft client, manage Fabric mods/modpacks, and read crash_report to diagnose launch crashes.',
+      schema: z.object({
+        mode: z.enum(['status', 'versions', 'mods', 'search_mods', 'install_mod', 'remove_mod', 'configure', 'launch', 'stop', 'crash_report']),
+        profileKey: profileKeyInput.optional().describe('launch/stop: profile to associate with.'),
+        version: z.string().min(1).max(40).optional().describe('Minecraft version (e.g. "1.21.4").'),
+        username: z.string().min(1).max(64).optional().describe('configure/launch: alt username.'),
+        gamemode: z.string().max(64).nullable().optional(),
+        ram: z.number().int().min(512).max(65536).optional().describe('Memory in MB.'),
+        autoJoin: z.boolean().optional(),
+        query: z.string().min(1).max(120).optional().describe('search_mods: Modrinth query.'),
+        modId: z.string().min(1).max(120).optional().describe('install_mod/remove_mod: Modrinth projectId or version id.'),
+        type: z.enum(['mod', 'modpack']).optional(),
+        isProject: z.boolean().optional().describe('Defaults to true (Modrinth projectId).'),
+        loader: z.string().max(32).optional().describe('Defaults to "fabric".'),
+        instanceId: z.string().min(1).max(120).optional().describe('stop/crash_report: instance id from status.'),
+        limit: z.number().int().min(1).max(200).optional(),
+        requestKey,
+      }).strict().superRefine((v, ctx) => {
+        if (v.mode === 'search_mods' && !v.query) missingForMode(ctx, v.mode, 'query');
+        if (['install_mod', 'remove_mod'].includes(v.mode)) {
+          if (!v.modId) missingForMode(ctx, v.mode, 'modId');
+          if (!v.version) missingForMode(ctx, v.mode, 'version');
+        }
+        if (v.mode === 'stop' && !v.instanceId) missingForMode(ctx, v.mode, 'instanceId');
+      }),
+      handler: (args, requestClient) => manager.minecraftLauncherTool(requestClient, args),
+    },
+
+    {
+      name: 'minecraft_server',
+      title: 'Hosted Minecraft servers',
+      description: 'Manage local/hosted Minecraft servers: list, detail, logs, create (needs EULA confirmation), start/stop/restart/delete, console command, Modrinth server plugins, and tunnel invites.',
+      schema: z.object({
+        mode: z.enum([
+          'list',
+          'detail',
+          'logs',
+          'create',
+          'start',
+          'stop',
+          'restart',
+          'delete',
+          'command',
+          'plugins',
+          'search_plugins',
+          'install_plugin',
+          'remove_plugin',
+          'invite',
+          'join_invite',
+        ]),
+        serverId: z.string().min(1).max(120).optional(),
+        name: z.string().trim().min(1).max(80).optional().describe('create: server name.'),
+        version: z.string().min(1).max(40).optional().describe('create: Minecraft version.'),
+        memoryMB: z.number().int().min(512).max(65536).optional(),
+        onlineMode: z.boolean().optional(),
+        eulaAccepted: z.boolean().optional().describe('create: must be true after user accepts Minecraft EULA.'),
+        deleteFiles: z.boolean().optional().describe('delete: also remove server files from disk.'),
+        command: z.string().min(1).max(500).optional().describe('command: console command (no leading slash).'),
+        query: z.string().min(1).max(120).optional().describe('search_plugins: Modrinth query.'),
+        projectId: z.string().min(1).max(120).optional().describe('install_plugin/remove_plugin: Modrinth projectId.'),
+        versionId: z.string().min(1).max(120).optional().describe('install_plugin: optional specific versionId.'),
+        invite: z.string().min(1).max(500).optional().describe('join_invite: jnbot-mc invite code.'),
+        limit: z.number().int().min(1).max(300).optional(),
+        requestKey,
+      }).strict().superRefine((v, ctx) => {
+        if (['detail', 'logs', 'start', 'stop', 'restart', 'delete', 'command', 'plugins', 'search_plugins', 'install_plugin', 'remove_plugin', 'invite'].includes(v.mode) && !v.serverId) {
+          missingForMode(ctx, v.mode, 'serverId');
+        }
+        if (v.mode === 'create') {
+          if (!v.name) missingForMode(ctx, v.mode, 'name');
+          if (!v.version) missingForMode(ctx, v.mode, 'version');
+        }
+        if (v.mode === 'command' && !v.command) missingForMode(ctx, v.mode, 'command');
+        if (v.mode === 'search_plugins' && !v.query) missingForMode(ctx, v.mode, 'query');
+        if (['install_plugin', 'remove_plugin'].includes(v.mode) && !v.projectId) missingForMode(ctx, v.mode, 'projectId');
+        if (v.mode === 'join_invite' && !v.invite) missingForMode(ctx, v.mode, 'invite');
+      }),
+      handler: (args, requestClient) => manager.minecraftServerTool(requestClient, args),
     },
   ];
 

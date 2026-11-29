@@ -207,6 +207,15 @@ const AppRoutes = () => {
     location.pathname,
   ]);
 
+  useEffect(() => {
+    return window.ipcRenderer.on('APP_NAVIGATE', (payload) => {
+      const target = typeof payload === 'string' ? payload : payload?.path;
+      if (typeof target === 'string' && target.startsWith('/')) {
+        navigate(target);
+      }
+    });
+  }, [navigate]);
+
   if (redirecting) {
     return (
       <div

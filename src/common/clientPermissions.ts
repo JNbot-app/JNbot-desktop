@@ -57,6 +57,8 @@ export interface McpPermissions {
   enabled: boolean;
   observe: McpObservePermission;
   control: McpPermission;
+  /** Control the user's live JNbot Minecraft Client (move, chat, interact, record/replay). */
+  client: McpPermission;
   code: McpPermission;
   plugins: McpPermission;
   /** Edit server profiles and their alts. */
@@ -67,6 +69,7 @@ export const defaultMcpPermissions = (): McpPermissions => ({
   enabled: false,
   observe: 'allow',
   control: 'allow',
+  client: 'ask',
   code: 'allow',
   plugins: 'allow',
   profiles: 'ask',
@@ -87,7 +90,7 @@ export interface ClientPrincipal {
 export const unrestrictedPermissions = (): ClientPermissions => ({
   profiles: '*',
   permissionMask: FULL_REMOTE_PERMISSIONS,
-  mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' },
+  mcp: { enabled: true, observe: 'allow', control: 'allow', client: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' },
 });
 
 export function hasRemotePermission(
@@ -209,6 +212,7 @@ function normalizeMcpPermissions(value: unknown): McpPermissions {
     enabled: raw.enabled === true,
     observe: raw.observe === 'deny' ? 'deny' : 'allow',
     control: raw.control === 'allow' || raw.control === 'ask' ? raw.control : 'allow',
+    client: raw.client === 'allow' || raw.client === 'deny' ? raw.client : 'ask',
     code: raw.code === 'allow' || raw.code === 'ask' ? raw.code : 'ask',
     plugins: raw.plugins === 'allow' || raw.plugins === 'ask' ? raw.plugins : 'ask',
     profiles: raw.profiles === 'allow' || raw.profiles === 'deny' ? raw.profiles : 'ask',

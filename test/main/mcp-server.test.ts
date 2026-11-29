@@ -21,13 +21,14 @@ describe('MCP tool catalog', () => {
   test('exposes a small explicit catalog and filters denied packs', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'ask', code: 'deny', plugins: 'deny', profiles: 'deny' } },
+      permissions: { mcp: { observe: 'allow', control: 'ask', client: 'ask', code: 'deny', plugins: 'deny', profiles: 'deny' } },
     };
     const names = manager.tools(client).map((tool: any) => tool.name);
     expect(names).toEqual([
       'get_jnbot_context', 'get_bot_state', 'inspect_world', 'diagnose_run', 'notes', 'get_operation',
       'control_bot', 'get_marketplace', 'install_marketplace_item', 'get_profile', 'get_alts', 'changes',
-      'get_jnbot_reference', 'build_structure',
+      'get_jnbot_reference', 'build_structure', 'navigate', 'app_services', 'minecraft_client',
+      'minecraft_launcher', 'minecraft_server',
     ]);
     expect(names).not.toContain('save_profile');
     expect(names).not.toContain('save_alts');
@@ -39,9 +40,9 @@ describe('MCP tool catalog', () => {
   test('keeps the fully enabled catalog small', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
+      permissions: { mcp: { observe: 'allow', control: 'allow', client: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
     };
-    expect(manager.tools(client)).toHaveLength(23);
+    expect(manager.tools(client)).toHaveLength(28);
   });
 
   test('advertises complete flat mode schemas for inspectors', () => {

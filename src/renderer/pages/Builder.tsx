@@ -72,6 +72,12 @@ const Builder = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep the backend aware of the currently open spec so MCP can inspect/patch it.
+  useEffect(() => {
+    if (!result.spec || imported) return;
+    window.ipcRenderer.send('BUILDER_SYNC_SPEC', result.spec);
+  }, [result.spec, imported]);
+
   if (welcome) return <BuilderWelcome onStart={dismissWelcome} />;
 
   return (

@@ -339,6 +339,12 @@ class ClientEvents_ {
     return this.mcpManager?.takePendingBuild();
   }
 
+  BUILDER_SYNC_SPEC(spec: unknown) {
+    if (spec && typeof spec === 'object') {
+      this.mcpManager?.setCurrentBuild(spec as Parameters<NonNullable<typeof this.mcpManager>['setCurrentBuild']>[0]);
+    }
+  }
+
   LLM_CANCEL(input: LlmCancelInput) {
     this.llm?.cancel(input.streamId);
   }

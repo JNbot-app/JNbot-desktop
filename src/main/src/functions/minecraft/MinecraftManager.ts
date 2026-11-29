@@ -31,6 +31,8 @@ class MinecraftManager {
   private minecraftAccounts: MinecraftAccountService;
   private readonly profileByInstance = new Map<string, number>();
   private readonly cancelledInstances = new Set<string>();
+  private readonly crashesByInstance = new Map<string, unknown>();
+  private lastCrash?: { instanceId: string; crash: unknown };
 
   private static readonly FEATURED_MODS = [
     { projectId: 'BYfVnHa7', isModPack: true, name: 'Simply Optimized' },
@@ -72,6 +74,8 @@ class MinecraftManager {
         }
       }
       if (event === 'MC_LAUNCH_CRASH_INFO' && instanceId) {
+        this.crashesByInstance.set(instanceId, data);
+        this.lastCrash = { instanceId, crash: data };
         this.profileByInstance.delete(instanceId);
       }
     });
@@ -215,6 +219,16 @@ class MinecraftManager {
 
   getLaunchLogs(bridgeInstanceId: string): MinecraftLaunchLogSnapshot {
     return this.minecraftLauncher.getRecentLogs(bridgeInstanceId);
+  }
+
+  getLastCrash(bridgeInstanceId?: string): { instanceId?: string; crash?: unknown } {
+    if (bridgeInstanceId) {
+      return {
+        instanceId: bridgeInstanceId,
+        crash: this.crashesByInstance.get(bridgeInstanceId),
+      };
+    }
+    return this.lastCrash ?? {};
   }
 
   clearLaunchLogs(bridgeInstanceId: string): boolean {

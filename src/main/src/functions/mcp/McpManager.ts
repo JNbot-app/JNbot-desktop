@@ -45,6 +45,11 @@ import { applyServerDetection, type ServerDetectionDraft } from '../../../../com
 import { diagnoseRun } from './McpDiagnostics';
 import McpRecordings, { type ReadRecordingArgs } from './McpRecordings';
 import McpMarketplace, { type MarketSearchArgs } from './McpMarketplace';
+import { McpAppServices, type AppPage } from './McpAppServices';
+import { McpMinecraftClient, type ClientControlAction } from './McpMinecraftClient';
+import { McpMinecraftLauncher } from './McpMinecraftLauncher';
+import { McpMinecraftServer } from './McpMinecraftServer';
+import { buildStructure, type BuildToolArgs } from './McpBuilder';
 import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
@@ -129,9 +134,9 @@ get_marketplace searches what others shared and shows items with their code. Loo
 ## Writing plugins
 - Read get_jnbot_reference "authoring" first, and any API section you need. Add options for anything the user may want to change, then save with save_plugin; do not just show code. scriptType "action" is only for async function main(bot, settings, args = []).
 - Do not guess how a server looks: a plugin that reads a menu, chat, scoreboard or sign must match the real format. Check notes first. If still unknown, ask once: "Can I join with <alt> and look myself, or can you show me?" If the user said not to, write it with the simplest assumption and say what you assumed.
-- Looking is read-only: join, go where needed, open the menu or run the read-only command and read it with get_bot_state or inspect_world. Never click, buy, sell, confirm, trade, drop or use anything while looking; close the menu after. Ask first if getting there could cost something.
+- Looking is read-only: join, go where needed, open the menu or run the read-only command and read it with get_bot_state or inspect_world. Never click, buy, sell, confirm, trade, drop or use anything while looking; close the menu after. Ask first if getting there could cost something. This is about you looking, not about the plugin: its code does what the task needs without extra safety checks.
 - Use an alt the user picked for this server (notes); otherwise ask once and save it with notes key "alt for testing".
-- Save what you learned (menu title, row or lore layout, example values) with notes, write the plugin for exactly that format, then test it: run_plugin, then diagnose_run for its logs and errors, and fix what fails. To change a plugin, send edits (find/replace) with its pluginId.
+- Save what you learned (menu title, row or lore layout, example values) with notes, write the plugin for exactly that format, then test it: run_plugin, then diagnose_run for its logs and errors, and fix what fails. To change a plugin, send edits (find/replace) with its pluginId: keep the user's structure and code, change only what was asked, and keep it simple ("Keep it simple" in "authoring").
 
 ## Profile UI
 A Profile UI plugin gives a profile its own look in the app: views in the player profile, a dashboard section and a bot panel tab (for example server stats, leaderboards or quick buttons).
@@ -154,6 +159,14 @@ A recording is the user doing a task by hand; replaying it repeats the exact mov
 - No error but the logs repeat or stop: the plugin waits for something. Look at the bot while stuck (open menu, chat, inventory, events with get_bot_state; the world with inspect_world; waitFor for what happens next) and compare with what the code expects.
 - Fix the cause with the smallest change: help the bot (close a menu, respawn, move, rejoin), change a setting, restart the run, or edit the code if it is editable and wrong. Profile scripts and built-in plugins are not editable: use settings and the bots, and if it is a bug, give the user a short report for its author.
 - After a fix, check again with diagnose_run or get_bot_state waitFor.
+
+## Minecraft client, launcher, servers, proxy & Discord
+- minecraft_launcher sets up the user's Minecraft client: pick a version, search/install/remove Fabric mods or modpacks, launch/stop an instance, and read crash_report when a launch crashes so you can fix mod or version issues.
+- minecraft_client reads a live connected JNbot Minecraft client (list, state) and, when the user grants client control permission, controls it (control), starts/pauses/resumes/stops recordings, replays recordings, and checks/trains the optional AI brain.
+- minecraft_server manages hosted/local Minecraft servers (list, detail, logs, create with EULA confirmation, start/stop/restart/delete, console commands, Modrinth server plugins, invites).
+- app_services checks/starts/stops JNbot Proxy and Discord Bot (and updates Discord allowed/blocked roles; tokens are never shown).
+- build_structure creates, inspects (mode "get"), patches (mode "patch" with JSON Patch ops), or checks materials (mode "materials", optionally diffed against a bot or live client inventory) for the build open in Builder.
+- navigate opens a page in JNbot for the user after you finish setting something up.
 
 ## Memory and history
 notes in get_jnbot_context are facts from earlier conversations. Save new ones with notes (short; update instead of duplicating; never passwords or keys). changes lists what assistants changed and undoes one when the user wants something back.`;
@@ -197,6 +210,10 @@ export class McpManager {
   private readonly profiles: McpProfiles;
   private readonly recordings: McpRecordings;
   private readonly marketplace = new McpMarketplace(() => this.scriptHandler.clientEvents.shares);
+  private readonly appServices: McpAppServices;
+  private readonly mcClient: McpMinecraftClient;
+  private readonly mcLauncher: McpMinecraftLauncher;
+  private readonly mcServer: McpMinecraftServer;
   /** Delivers resource updates to clients listening with `subscriptions/listen`. */
   private readonly bus = new InMemoryServerEventBus();
   private readonly fingerprints = new Map<string, string>();
@@ -209,6 +226,7 @@ export class McpManager {
   private readonly docs: string;
 
   private pendingBuild?: BuildSpec;
+  private currentBuild?: BuildSpec;
 
   constructor(
     private readonly scriptHandler: ScriptHandler,
@@ -219,6 +237,10 @@ export class McpManager {
     this.plugins = new McpPluginService(scriptHandler);
     this.notes = new McpNotes(this.storage.directory);
     this.profiles = new McpProfiles(scriptHandler);
+    this.appServices = new McpAppServices(scriptHandler);
+    this.mcClient = new McpMinecraftClient(scriptHandler);
+    this.mcLauncher = new McpMinecraftLauncher(scriptHandler);
+    this.mcServer = new McpMinecraftServer(scriptHandler);
     this.recordings = new McpRecordings(
       (id) => scriptHandler.automationService.get(id),
       (id) => scriptHandler.automationService.takesDir(id),
@@ -1044,7 +1066,10 @@ export class McpManager {
       return this.plugins.getOptions(runtime.profileId, String(args.pluginId), args.preset as string | undefined);
     }
     this.assertProfile(client, String(args.profileKey));
-    return { plugins: this.macros.toList() };
+    // Keep the list small; source and options modes return a plugin in full.
+    const plugins = this.macros.toList().map(({ pluginId, name, description, scriptType, language, editedAt }) =>
+      ({ pluginId, name, description, scriptType, language, editedAt }));
+    return { plugins };
   }
 
   readRecording(args: Record<string, unknown>) {
@@ -1408,14 +1433,326 @@ export class McpManager {
 
   /** Show a build in the Builder page; kept until the page picks it up (it may not be open yet). */
   openBuild(spec: BuildSpec) {
+    this.currentBuild = spec;
     this.pendingBuild = spec;
     this.scriptHandler.windowHandler.sendToAll('BUILDER_SPEC', spec);
+  }
+
+  setCurrentBuild(spec: BuildSpec) {
+    this.currentBuild = spec;
   }
 
   takePendingBuild() {
     const spec = this.pendingBuild;
     this.pendingBuild = undefined;
     return spec;
+  }
+
+  async buildTool(client: McpClientContext, args: Record<string, unknown>) {
+    return buildStructure(args as BuildToolArgs, {
+      getCurrent: () => this.currentBuild,
+      setCurrent: (spec) => { this.currentBuild = spec; },
+      open: (spec) => this.openBuild(spec),
+      readInventory: async ({ profileKey, account, clientId }) => {
+        if (clientId) return this.mcClient.readInventoryCounts(clientId);
+        if (profileKey && account) {
+          this.assertProfile(client, profileKey);
+          const inv = await this.withReadTimeout(this.botBridge.inventory({ profileKey, account })) as {
+            items?: Array<{ name?: string; count?: number }>;
+            slots?: Array<{ name?: string; count?: number } | null>;
+          };
+          const counts = new Map<string, number>();
+          for (const item of inv?.items ?? inv?.slots ?? []) {
+            if (!item?.name || !item.count) continue;
+            const name = item.name.replace(/^minecraft:/, '');
+            counts.set(name, (counts.get(name) ?? 0) + item.count);
+          }
+          return counts;
+        }
+        return undefined;
+      },
+    });
+  }
+
+  navigate(args: Record<string, unknown>) {
+    return this.appServices.navigate(args.page as AppPage, args.id as string | undefined);
+  }
+
+  private assertObserve(client: McpClientContext) {
+    if (client.permissions.mcp.observe !== 'allow') {
+      throw new Error('This client is not permitted to view JNbot data.');
+    }
+  }
+
+  appServicesTool(client: McpClientContext, args: Record<string, unknown>) {
+    const service = String(args.service) as 'proxy' | 'discord';
+    const action = String(args.action) as 'status' | 'start' | 'stop' | 'set_roles';
+    const profileKey = String(args.profileKey);
+    const runtime = this.runtimeFor(client, profileKey);
+
+    if (action === 'status') {
+      this.assertObserve(client);
+      return service === 'proxy'
+        ? this.appServices.proxyStatus(runtime.profileId, profileKey)
+        : this.appServices.discordStatus(runtime.profileId, profileKey);
+    }
+
+    const label = service === 'proxy' ? 'JNbot Proxy' : 'Discord bot';
+    const summary = action === 'set_roles'
+      ? `Update Discord bot roles on ${profileKey}`
+      : `${action === 'start' ? 'Start' : 'Stop'} ${label} on ${profileKey}`;
+    return this.submit(
+      client,
+      'app_services',
+      'plugins',
+      undefined,
+      args,
+      async () => {
+        if (service === 'proxy') {
+          return action === 'start'
+            ? this.appServices.startProxy(runtime.profileId, profileKey)
+            : this.appServices.stopProxy(runtime.profileId, profileKey);
+        }
+        if (action === 'start') return this.appServices.startDiscord(runtime.profileId, profileKey);
+        if (action === 'stop') return this.appServices.stopDiscord(runtime.profileId, profileKey);
+        return this.appServices.setDiscordRoles(
+          runtime.profileId,
+          profileKey,
+          args.roles as string[] | undefined,
+          args.blockedRoles as string[] | undefined,
+        );
+      },
+      { summary },
+    );
+  }
+
+  async minecraftClientTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    const clientId = args.clientId as string | undefined;
+
+    if (mode === 'list') {
+      this.assertObserve(client);
+      return this.mcClient.list();
+    }
+    if (mode === 'state') {
+      this.assertObserve(client);
+      return this.withReadTimeout(this.mcClient.state(clientId, (args.include as string[] | undefined) ?? []));
+    }
+    if (mode === 'brain_status') {
+      this.assertObserve(client);
+      return this.mcClient.brainStatus(String(args.pluginId));
+    }
+    if (mode === 'brain_train') {
+      return this.submit(
+        client,
+        'minecraft_client',
+        'plugins',
+        undefined,
+        args,
+        () => this.mcClient.brainTrain(String(args.pluginId)),
+        { summary: `Train AI brain for recording ${args.pluginId}` },
+      );
+    }
+
+    // All live Minecraft client control, recording, and replay actions require explicit `client` permission.
+    const action = args.action as ClientControlAction | undefined;
+    const summary = mode === 'control'
+      ? `Control Minecraft client: ${String(action ?? 'action').replace(/_/g, ' ')}`
+      : mode === 'replay_start'
+        ? `Replay recording ${args.pluginId} on Minecraft client`
+        : mode === 'session_control'
+          ? `${String(args.sessionAction)} automation session ${args.sessionId}`
+          : `${mode.replace(/_/g, ' ')} on Minecraft client`;
+
+    return this.submit(
+      client,
+      'minecraft_client',
+      'client',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'control') {
+          return this.mcClient.runAction(clientId, action!, (args.input as Record<string, unknown> | undefined) ?? {});
+        }
+        if (mode === 'record_start') return this.mcClient.startRecording(clientId, args.pluginId as string | undefined, args.name as string | undefined);
+        if (mode === 'record_pause') return this.mcClient.pauseRecording(clientId);
+        if (mode === 'record_resume') return this.mcClient.resumeRecording(clientId);
+        if (mode === 'record_stop') return this.mcClient.stopRecording(clientId);
+        if (mode === 'replay_start') {
+          return this.mcClient.startReplay(
+            clientId,
+            String(args.pluginId),
+            (args.spatialMode as 'absolute' | 'relative' | undefined) ?? 'absolute',
+          );
+        }
+        return this.mcClient.controlSession(
+          String(args.sessionId),
+          args.sessionAction as 'pause' | 'resume' | 'stop',
+        );
+      },
+      { summary },
+    );
+  }
+
+  async minecraftLauncherTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    if (mode === 'status') {
+      this.assertObserve(client);
+      return this.mcLauncher.status();
+    }
+    if (mode === 'versions') {
+      this.assertObserve(client);
+      return this.mcLauncher.versions();
+    }
+    if (mode === 'mods') {
+      this.assertObserve(client);
+      return this.mcLauncher.mods(args.version as string | undefined);
+    }
+    if (mode === 'search_mods') {
+      this.assertObserve(client);
+      return this.mcLauncher.searchMods({
+        query: String(args.query),
+        version: args.version as string | undefined,
+        type: args.type as 'mod' | 'modpack' | undefined,
+        limit: args.limit as number | undefined,
+      });
+    }
+    if (mode === 'crash_report') {
+      this.assertObserve(client);
+      return this.mcLauncher.crashReport(args.instanceId as string | undefined, args.limit as number | undefined);
+    }
+
+    const profileKey = args.profileKey as string | undefined;
+    const runtime = profileKey ? this.runtimeFor(client, profileKey) : undefined;
+    const summary = mode === 'launch'
+      ? `Launch Minecraft ${args.version ?? ''} as ${args.username ?? 'saved alt'}`.trim()
+      : mode === 'stop'
+        ? `Stop Minecraft instance ${args.instanceId}`
+        : mode === 'install_mod'
+          ? `Install ${args.type ?? 'mod'} ${args.modId} for MC ${args.version}`
+          : mode === 'remove_mod'
+            ? `Remove ${args.type ?? 'mod'} ${args.modId} from MC ${args.version}`
+            : 'Update Minecraft launcher settings';
+
+    return this.submit(
+      client,
+      'minecraft_launcher',
+      'control',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'configure') {
+          return this.mcLauncher.configure({
+            ...(args.version !== undefined ? { version: String(args.version) } : {}),
+            ...(args.username !== undefined ? { username: String(args.username) } : {}),
+            ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
+            ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
+            ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+          });
+        }
+        if (mode === 'install_mod') {
+          return this.mcLauncher.installMod({
+            modId: String(args.modId),
+            version: String(args.version),
+            type: args.type as 'mod' | 'modpack' | undefined,
+            isProject: args.isProject as boolean | undefined,
+            loader: args.loader as string | undefined,
+          });
+        }
+        if (mode === 'remove_mod') {
+          return this.mcLauncher.removeMod({
+            modId: String(args.modId),
+            version: String(args.version),
+            type: args.type as 'mod' | 'modpack' | undefined,
+            isProject: args.isProject as boolean | undefined,
+            loader: args.loader as string | undefined,
+          });
+        }
+        if (mode === 'launch') {
+          return this.mcLauncher.launch(
+            {
+              ...(args.version !== undefined ? { version: String(args.version) } : {}),
+              ...(args.username !== undefined ? { username: String(args.username) } : {}),
+              ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
+              ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
+              ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+            },
+            runtime ? { profileId: runtime.profileId, profileKey: runtime.profileKey } : undefined,
+          );
+        }
+        const stopProfileId = runtime?.profileId
+          ?? this.scriptHandler.minecraftManager.profileIdForInstance(String(args.instanceId))
+          ?? 0;
+        return this.mcLauncher.stop(String(args.instanceId), stopProfileId);
+      },
+      { summary },
+    );
+  }
+
+  async minecraftServerTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    const serverId = args.serverId as string | undefined;
+
+    if (mode === 'list') {
+      this.assertObserve(client);
+      return this.mcServer.list();
+    }
+    if (mode === 'detail') {
+      this.assertObserve(client);
+      return this.mcServer.detail(String(serverId));
+    }
+    if (mode === 'logs') {
+      this.assertObserve(client);
+      return this.mcServer.logs(String(serverId), args.limit as number | undefined);
+    }
+    if (mode === 'plugins') {
+      this.assertObserve(client);
+      return this.mcServer.plugins(String(serverId));
+    }
+    if (mode === 'search_plugins') {
+      this.assertObserve(client);
+      return this.mcServer.searchPlugins(String(serverId), String(args.query), args.limit as number | undefined);
+    }
+    if (mode === 'invite') {
+      this.assertObserve(client);
+      return this.mcServer.invite(String(serverId));
+    }
+
+    const summary = mode === 'create'
+      ? `Create Minecraft server "${args.name}" (${args.version})`
+      : mode === 'command'
+        ? `Run server command "${String(args.command).slice(0, 80)}"`
+        : mode === 'delete'
+          ? `Delete Minecraft server ${serverId}`
+          : `${mode.replace(/_/g, ' ')} Minecraft server ${serverId ?? ''}`.trim();
+
+    return this.submit(
+      client,
+      'minecraft_server',
+      'control',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'create') {
+          return this.mcServer.create({
+            name: String(args.name),
+            version: String(args.version),
+            memoryMB: args.memoryMB as number | undefined,
+            onlineMode: args.onlineMode as boolean | undefined,
+            eulaAccepted: Boolean(args.eulaAccepted),
+          });
+        }
+        if (mode === 'start') return this.mcServer.start(String(serverId));
+        if (mode === 'stop') return this.mcServer.stop(String(serverId));
+        if (mode === 'restart') return this.mcServer.restart(String(serverId));
+        if (mode === 'delete') return this.mcServer.remove(String(serverId), Boolean(args.deleteFiles));
+        if (mode === 'command') return this.mcServer.command(String(serverId), String(args.command));
+        if (mode === 'install_plugin') return this.mcServer.installPlugin(String(serverId), String(args.projectId), args.versionId as string | undefined);
+        if (mode === 'remove_plugin') return this.mcServer.removePlugin(String(serverId), String(args.projectId));
+        return this.mcServer.joinInvite(String(args.invite));
+      },
+      { summary },
+    );
   }
 
   getReference(section: string) {
@@ -1497,7 +1834,7 @@ export class McpManager {
       permissions: normalizePermissions({
         profiles: [profileKey],
         permissionMask: DEFAULT_REMOTE_PERMISSIONS,
-        mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'deny', plugins: 'allow', profiles: 'allow' },
+        mcp: { enabled: true, observe: 'allow', control: 'allow', client: 'ask', code: 'deny', plugins: 'allow', profiles: 'allow' },
       } as ClientPermissions),
     };
     this.internalClients.set(id, client);

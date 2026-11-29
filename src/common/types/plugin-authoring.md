@@ -60,6 +60,33 @@ async function main(bot, settings, args = []) {
 }
 ```
 
+An action with several steps runs a `BotMachine` on the bot it was given and resolves when the machine finishes. Use `machine.finish()`, not `stop()`, so the bot stays connected.
+
+```js
+const { BotMachine } = require('jnbot');
+
+async function main(bot, settings, args = []) {
+  return new Promise((resolve) => {
+    new BotMachine(
+      [
+        { name: 'open menu', when: ({ bot, state }) => !state.done && !bot.currentWindow, run: ({ bot }) => bot.openWindow(settings.command) },
+        {
+          name: 'click item',
+          when: ({ bot }) => bot.getWindowTitle()?.includes(settings.menuTitle),
+          run: async ({ bot, state }) => {
+            state.done = await bot.items(settings.item).click();
+          },
+        },
+        { name: 'done', when: ({ state }) => state.done, run: ({ machine }) => machine.finish() },
+      ],
+      { bot, state: { done: false } },
+    )
+      .onFinish(({ state }) => resolve(state.done))
+      .start();
+  });
+}
+```
+
 When a server's gamemode join or gamemode display does not match JNbot's defaults, override them per bot from the profile's on-join action, before any `await`. `bot.join`, `BotMachine` and `Bot.join({ gamemode })` all use the handler; reconnects, relog retries and sessions keep working. The handler resolves once the bot is in the gamemode and returns `false` or throws when it could not get there. The detector makes `bot.getGamemode()` report the current gamemode; without one it reports the last gamemode a join confirmed.
 
 ```js
@@ -153,6 +180,15 @@ Native support must be packaged for the device. Local inference supports desktop
 - Import JNbot helpers from `require('jnbot')`. Only these sandbox modules can be required: `axios`, `events`, selected Prismarine modules, `vec3`, and `assert`. AI-authored plugins cannot request account passwords, and without network permission they cannot use `axios`, `script.sendDiscordMessage`, `script.llm` or custom AI models.
 - [IMPORTANT] Use `BotMachine` for the entire bot task. Avoid creating long functions. Split the task up into smaller steps. This will allow the bot to recover from errors like if some action failed or the bot gets suddenly kicked to hub, BotMachine allows you to deal with these scenarios much easier. For the `when` condition, try to find when the bot should perform the action. For example, if the bot doesn\'t have a window opened -> do window action. Or if specific window must be opened, we can check it using bot.getWindowTitle(). Avoid doing stuff like state.step = "step1" and then checking for state.step === "step1" in the next task.
 
+## Keep it simple
+
+Users read and change these plugins themselves, so write code they can follow at a glance.
+
+- Short, well-named tasks and plain `if`s and loops, one statement per line. No dense one-liners or clever generic helpers.
+- Call the JNbot APIs directly (`bot.openWindow`, `bot.clickWindow`, `bot.items`, `bot.transfer`, …). Do not wrap them in helpers that add waits, retries or checks; they already handle that. Add a helper only for logic you use more than once.
+- Only add what the request needs. No checks the option schema already covers, no counting items before and after to "verify", no try/catch in every task. APIs that can fail return `null` or `false`: return early from the task and the next tick picks the right task again. A task that throws stops the machine, so when throws should be tolerated, register one `machine.onError(...)` handler.
+- When changing an existing plugin, keep its structure, names and the APIs it already uses. Change or add only the tasks and options the request is about; do not rewrite it.
+
 ## Common mistakes
 
 Check the plugin against this list before saving it.
@@ -170,4 +206,5 @@ Check the plugin against this list before saving it.
 - **Deprecated globals.** Import everything from `require('jnbot')` (`script`, `Bot`, `BotMachine`, ...) instead of the global `script`, `join`, `BotMachine` or `BotStatemachine`; use `console.log` instead of `log`.
 - **Using `script.llm` without `await script.llm.isAvailable()`.** Most users have no AI provider; notify them and stop instead of throwing.
 - **Forgetting `main()`.** Normal plugins must call `main()` at the end of the file; actions must not.
+- **Defensive or rewritten code.** Wrapper helpers around bot APIs, try/catch in every task, extra verification, or a full rewrite when only a change was asked. See "Keep it simple".
 - **Inventing API members.** If a method is not in the reference, it does not exist. Look it up with `get_jnbot_reference` or ask instead of guessing.

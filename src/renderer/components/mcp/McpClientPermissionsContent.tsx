@@ -3,6 +3,7 @@ import { Avatar, Card, Divider, Flex, Segmented, Typography, theme } from 'antd'
 import {
   ApiOutlined,
   CodeOutlined,
+  DesktopOutlined,
   EyeOutlined,
   IdcardOutlined,
   ThunderboltOutlined,
@@ -25,6 +26,12 @@ export const permissionRows: PermissionRow[] = [
     title: 'Control bots',
     description: 'Move, chat, interact and manage inventory',
     icon: <ThunderboltOutlined />,
+  },
+  {
+    key: 'client',
+    title: 'Control Minecraft client',
+    description: 'Move, chat, record and replay in your live Minecraft window',
+    icon: <DesktopOutlined />,
   },
   {
     key: 'code',

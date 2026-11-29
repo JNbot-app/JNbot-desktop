@@ -8,7 +8,7 @@ export type PairingResult = {
   stdio: Record<string, unknown>;
 };
 
-export type PermissionKey = 'observe' | 'control' | 'code' | 'plugins' | 'profiles';
+export type PermissionKey = 'observe' | 'control' | 'client' | 'code' | 'plugins' | 'profiles';
 
 export type PermissionRow = {
   key: PermissionKey;
@@ -21,6 +21,7 @@ export const defaultPermissions = {
   enabled: true,
   observe: 'allow' as const,
   control: 'allow' as const,
+  client: 'ask' as const,
   code: 'allow' as const,
   plugins: 'allow' as const,
   profiles: 'ask' as const,
