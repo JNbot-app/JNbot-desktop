@@ -370,6 +370,17 @@ export class McpManager {
     return this.status();
   }
 
+  /** Swap the relay link for a new one. Assistants re-add it and pair again. */
+  resetRemoteLink(): McpStatus {
+    const restart = this.mode === 'remote';
+    if (restart) this.relayClient.stop();
+    this.relayPairings.clear();
+    this.storage.resetInstallationId();
+    if (restart) this.relayClient.start();
+    this.emitActivity();
+    return this.status();
+  }
+
   async emergencyStop(): Promise<McpStatus> {
     this.botBridge.emergencyStop();
     return this.disable();

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, Badge, Button, Dropdown, Flex, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CheckOutlined, LinkOutlined, MoreOutlined, PlusOutlined, PoweroffOutlined } from '@ant-design/icons';
+import { CheckOutlined, LinkOutlined, MoreOutlined, PlusOutlined, PoweroffOutlined, SyncOutlined } from '@ant-design/icons';
 import type { McpStatus } from '../../../common/mcp';
 
 const { Title, Text } = Typography;
@@ -15,6 +15,7 @@ interface McpHeaderProps {
   onToggleEnabled: (enabled: boolean) => void;
   onToggleLocalOnly: () => void;
   onCopy: (value: string, label?: string) => void;
+  onResetLink: () => void;
 }
 
 const getStatus = (status: McpStatus) => {
@@ -33,13 +34,19 @@ const McpHeader: React.FC<McpHeaderProps> = ({
   onToggleEnabled,
   onToggleLocalOnly,
   onCopy,
+  onResetLink,
 }) => {
   const { token } = theme.useToken();
   const { badge, text } = getStatus(status);
   const link = status.enabled ? status.remoteEndpoint : undefined;
 
   const menu: MenuProps['items'] = [
-    ...(link ? [{ key: 'link', icon: <LinkOutlined />, label: 'Copy JNbot link' }] : []),
+    ...(link
+      ? [
+          { key: 'link', icon: <LinkOutlined />, label: 'Copy JNbot link' },
+          { key: 'reset', icon: <SyncOutlined />, label: 'Reset JNbot link' },
+        ]
+      : []),
     {
       key: 'local',
       icon: localOnly ? <CheckOutlined /> : <span style={{ display: 'inline-block', width: token.fontSize }} />,
@@ -53,6 +60,7 @@ const McpHeader: React.FC<McpHeaderProps> = ({
 
   const onMenu: MenuProps['onClick'] = ({ key }) => {
     if (key === 'link' && link) onCopy(link, 'Link copied');
+    if (key === 'reset') onResetLink();
     if (key === 'local') onToggleLocalOnly();
     if (key === 'on' || key === 'off') onToggleEnabled(key === 'on');
   };

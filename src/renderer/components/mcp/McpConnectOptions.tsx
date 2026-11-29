@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Card, Flex, Result, Segmented, Typography, theme } from 'antd';
+import { Button, Card, Flex, Result, Segmented, theme } from 'antd';
 import { ApiOutlined } from '@ant-design/icons';
 import { RiOpenaiFill } from 'react-icons/ri';
 import { SiClaude } from 'react-icons/si';
@@ -7,8 +7,6 @@ import type { McpApprovalRequest, McpClientGrant, McpStatus } from '../../../com
 import type { ApprovalDecision } from './McpApprovalItem';
 import McpRemoteSteps, { type RemoteProvider } from './McpRemoteSteps';
 import { getClientBrand } from './clientBrand';
-
-const { Text } = Typography;
 
 type Provider = RemoteProvider;
 
@@ -74,12 +72,7 @@ const McpConnectOptions: React.FC<McpConnectOptionsProps> = ({ connected, onDone
         options={OPTIONS}
       />
       <Card styles={{ body: { padding: token.paddingLG } }}>
-        <Flex vertical gap={token.marginMD}>
-          {provider === 'chatgpt' && (
-            <Text type="secondary">Needs a ChatGPT Business or Enterprise plan.</Text>
-          )}
-          <McpRemoteSteps key={provider} provider={provider} {...props} />
-        </Flex>
+        <McpRemoteSteps key={provider} provider={provider} {...props} />
       </Card>
     </Flex>
   );

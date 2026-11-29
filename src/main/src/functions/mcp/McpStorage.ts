@@ -48,6 +48,11 @@ export class McpStorage {
     return this.configuration.installationId;
   }
 
+  /** A new id gives a new relay link; the old one stops working. */
+  resetInstallationId(): void {
+    this.patch({ installationId: randomBytes(16).toString('hex') });
+  }
+
   get autoStart(): Configuration['autoStart'] {
     return this.configuration.autoStart;
   }

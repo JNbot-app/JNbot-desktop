@@ -269,6 +269,10 @@ class ClientEvents_ {
     return this.requireMcpManager().rotateClientToken(data.clientId);
   }
 
+  MCP_RESET_LINK() {
+    return this.requireMcpManager().resetRemoteLink();
+  }
+
   MCP_TEST_CLIENT(data: { clientId: string }) {
     return this.requireMcpManager().testClient(data.clientId);
   }

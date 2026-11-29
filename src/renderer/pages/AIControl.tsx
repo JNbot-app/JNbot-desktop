@@ -252,6 +252,24 @@ const AIControl: React.FC = () => {
     });
   };
 
+  const handleResetLink = () => {
+    modal.confirm({
+      title: 'Reset your JNbot link?',
+      content: 'The old link stops working. Add the new link to your AI apps again.',
+      okText: 'Reset',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await window.ipcRenderer.get('MCP_RESET_LINK');
+          message.success('New link created');
+          await refresh();
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : 'Could not reset link');
+        }
+      },
+    });
+  };
+
   const handleCopy = async (value: string, label = 'Copied') => {
     await navigator.clipboard.writeText(value);
     message.success(label);
@@ -367,6 +385,7 @@ const AIControl: React.FC = () => {
             else setMode(next);
           }}
           onCopy={handleCopy}
+          onResetLink={handleResetLink}
         />
 
         <McpApprovalQueue
