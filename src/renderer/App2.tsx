@@ -163,18 +163,6 @@ const App = () => {
         stack: err?.stack ?? info?.componentStack,
       });
     } catch {}
-    const eventId = Sentry.captureMessage(`UI error report`);
-    Sentry.showReportDialog({
-      eventId,
-      title: 'Woops! Something went wrong...',
-      subtitle: 'Help me fix the issue! Tell me what happened.',
-      subtitle2: `If not, just click 'close' below.`,
-      labelComments: 'Explain what you did to trigger this issue',
-      labelSubmit: 'Submit report',
-      onClose: () => {
-        window.history.back();
-      },
-    });
   };
 
   if (storageStartupError) {
@@ -198,7 +186,7 @@ const App = () => {
 
   if (connectState !== 'connected') {
     return (
-      <Sentry.ErrorBoundary fallback={ErrorPage} showDialog onError={onError}>
+      <Sentry.ErrorBoundary fallback={ErrorPage} onError={onError}>
         <div
           style={{
             width: '100%',
