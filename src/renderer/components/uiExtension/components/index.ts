@@ -8,6 +8,7 @@ import {
   Empty,
   Icon,
   Image,
+  List,
   Loading,
   McItem,
   McText,
@@ -28,7 +29,7 @@ import { Chart } from './Chart';
 /** Desktop renderer for every component in the catalog. */
 export const RENDERERS: Record<UiComponent, FC<UiComponentProps>> = {
   Stack, Grid, Card, Tabs, Collapse, Divider,
-  Text, Title, McText, Stat, Tag, Alert, Progress, Details, Table, Chart, Image, Icon,
+  Text, Title, McText, Stat, Tag, Alert, Progress, Details, Table, List, Chart, Image, Icon,
   McItem, PlayerHead, PlayerSkin, PlayerName, Empty, Loading, Tooltip,
   Button, Link, Input, NumberInput, Slider, Select, Switch, Segmented,
 };

@@ -44,6 +44,7 @@ test('diagnoses a failing UI extension with its runtime errors and logs', async 
     ...scriptHandler,
     clientEvents: { uiExtensions },
     macros: {
+      readPlugin: () => null,
       readPluginInfo: (id: string) => id === 'statsUi' ? { pluginId: 'statsUi', name: 'Stats', scriptType: 'profileUi', language: 'ts', network: ['api.example.com'] } : null,
       toList: () => [],
       codeFilePath: () => '',

@@ -1,4 +1,4 @@
-import { CSSProperties, FC, useContext, useMemo } from 'react';
+import { CSSProperties, FC, useContext, useMemo, useState } from 'react';
 import {
   Alert as AntAlert,
   Avatar,
@@ -205,6 +205,60 @@ export const Table: FC<UiComponentProps> = ({ p }) => {
       locale={{ emptyText: str(p.empty) || undefined }}
       scroll={{ x: 'max-content' }}
     />
+  );
+};
+
+type ListItem = Record<string, UiPropValue | undefined>;
+
+const ListRow: FC<{ item: ListItem; divider: boolean; onClick?: () => void }> = ({ item, divider, onClick }) => {
+  const { token } = theme.useToken();
+  const [hover, setHover] = useState(false);
+  const lead = elementProp(item.icon);
+  const extra = elementProp(item.extra);
+  return (
+    <Flex
+      align="center"
+      gap="small"
+      onClick={onClick}
+      onMouseEnter={onClick && (() => setHover(true))}
+      onMouseLeave={onClick && (() => setHover(false))}
+      style={{
+        padding: `${token.paddingXS}px ${onClick ? token.paddingXS : 0}px`,
+        borderTop: divider ? `1px solid ${token.colorSplit}` : undefined,
+        borderRadius: token.borderRadiusSM,
+        background: hover ? token.colorFillTertiary : undefined,
+        cursor: onClick ? 'pointer' : undefined,
+      }}
+    >
+      {lead ? <NodeView node={lead} /> : <span style={{ color: token.colorTextSecondary }}>{icon(item.icon)}</span>}
+      <Flex vertical style={{ flex: 1, minWidth: 0 }}>
+        <Typography.Text ellipsis>{cellNode(item.title)}</Typography.Text>
+        {item.description != null && (
+          <Typography.Text type="secondary" ellipsis style={{ fontSize: token.fontSizeSM }}>
+            {cellNode(item.description)}
+          </Typography.Text>
+        )}
+      </Flex>
+      {extra ? (
+        // Clicks on a button in `extra` should not also click the row.
+        <span onClick={(e) => e.stopPropagation()}><NodeView node={extra} /></span>
+      ) : item.extra != null && <Typography.Text type="secondary">{cellNode(item.extra)}</Typography.Text>}
+    </Flex>
+  );
+};
+
+/** Compact rows: an icon, a title, a description and something on the right. */
+export const List: FC<UiComponentProps> = ({ p }) => {
+  const onClick = useHandler(p.onClick);
+  const items = records(p.items);
+  if (!items.length) return p.empty ? <Typography.Text type="secondary">{str(p.empty)}</Typography.Text> : null;
+  return (
+    <div>
+      {items.map((item, i) => {
+        const key = str(item.key) || String(i);
+        return <ListRow key={key} item={item} divider={i > 0} onClick={onClick && (() => onClick(key))} />;
+      })}
+    </div>
   );
 };
 

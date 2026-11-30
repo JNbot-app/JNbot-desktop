@@ -172,6 +172,23 @@ declare const Table: Component<{
   empty?: string;
 }>;
 
+/** Compact rows, e.g. sites to vote on or kits to claim. */
+declare const List: Component<{
+  items: {
+    key?: string;
+    /** An icon name, or an element such as a PlayerHead or McItem. */
+    icon?: IconName | UiElement;
+    title: string | UiElement;
+    description?: string | UiElement;
+    /** Shown on the right, e.g. a Tag, a Button or a short text. */
+    extra?: string | number | UiElement;
+  }[];
+  /** Called with the clicked row's `key`. */
+  onClick?: Handler<[key: string]>;
+  /** Shown when there are no items. */
+  empty?: string;
+}>;
+
 /** Line, area or bar chart. Give `data` for one series or `series` for several. */
 declare const Chart: Component<{
   type?: 'line' | 'area' | 'bar';

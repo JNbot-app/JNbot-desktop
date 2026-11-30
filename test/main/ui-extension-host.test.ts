@@ -59,7 +59,7 @@ function createHost(
 ) {
   const sources = typeof code === 'string' ? { ext: code } : code;
   const scriptHandler = Object.assign(new EventEmitter(), {
-    getRuntimeByKey: () => ({ profileId: 1, activeBots: { toArray: () => bots }, activeScripts: { toObject: () => ({}) } }),
+    getRuntimeByKey: () => ({ profileId: 1, activeBots: { toArray: () => bots, getBot: () => null }, activeScripts: { toObject: () => ({}) } }),
     runByPluginId: jest.fn(async () => true),
   });
   const settings = Object.assign(new EventEmitter(), {
@@ -284,9 +284,10 @@ describe('UiExtensionHost', () => {
         },
       });
     `;
-    const { host } = createHost(true, streamCode);
+    const { host } = createHost(true, streamCode, [{ botId: 1, username: 'Steve', status: 'connected', MESSAGE_ADDRESS: 9 }]);
     await host.mount({ mountId: 'b1', profileKey: 'pika', pluginId: 'ext', surface: 'bot', props: { username: 'Steve', botId: 1 }, platform: 'desktop' }, 10 as never);
     await lastTree('b1', (tree) => tree.c?.[0] === 'waiting');
+    await new Promise((r) => setTimeout(r, 30));
     // Subscribed ONLY to 'info@9', never 'inventory@9' or 'chat@9'.
     expect(subs.has('info@9')).toBe(true);
     expect(subs.has('inventory@9')).toBe(false);

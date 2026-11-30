@@ -23,7 +23,7 @@ export const UI_COMPONENTS = [
   // Layout
   'Stack', 'Grid', 'Card', 'Tabs', 'Collapse', 'Divider',
   // Display
-  'Text', 'Title', 'McText', 'Stat', 'Tag', 'Alert', 'Progress', 'Details', 'Table',
+  'Text', 'Title', 'McText', 'Stat', 'Tag', 'Alert', 'Progress', 'Details', 'Table', 'List',
   'Chart', 'Image', 'Icon', 'McItem', 'PlayerHead', 'PlayerSkin', 'PlayerName',
   'Empty', 'Loading', 'Tooltip',
   // Input
