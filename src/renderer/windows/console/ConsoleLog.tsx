@@ -15,6 +15,7 @@ import { FullLogMessage } from '../../../main/src/types';
 import AnsiText from '../../components/common/AnsiText';
 import { logText } from '../../../common/logText';
 import ExplainErrorButton from '../../components/llm/ExplainErrorButton';
+import ConnectionErrorHint from '../../components/common/ConnectionErrorHint';
 
 export interface ConsoleLogRef {
   clearConsole: () => void;
@@ -151,6 +152,9 @@ const ConsoleLog = forwardRef<
             />
           </div>
         </div>
+        {(type === LogStatus.ERROR || type === LogStatus.WARN) && (
+          <ConnectionErrorHint message={logText(message)} />
+        )}
       </div>
     );
   };

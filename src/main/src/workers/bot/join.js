@@ -588,7 +588,7 @@ function joinWithBot(botOptions, alt, joinOptions, botId) {
 
       bot.on('error', (err) => {
         global.log(
-          `[${botOptions.username} error]: ${err?.stack || err?.toString()}`,
+          `[${botOptions.username} error${status === 0 ? ' while connecting' : ''}]: ${err?.stack || err?.toString()}`,
           'error',
         );
         if (status === 0) {

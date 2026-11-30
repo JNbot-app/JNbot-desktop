@@ -45,18 +45,10 @@ async function handleError(err) {
     });
   }
 
-  if (err.message?.includes('ECONNRESET')) {
-    global.log(
-      'received a ECONNRESET error, this means that the connection to the server was lost. If this error persists, please report it to the usserwout .',
-      'error',
-    );
-    global.log(err, 'error');
-    return;
-  }
-
   global.log(err.toString() + '\n' + (err.stack || ''), 'error');
+  // Explained to the user by the console (common/connectionErrors), not fatal for the worker.
+  if (err.message?.includes('ECONNRESET')) return;
   if (workerData.scriptName === 'macro' && !workerData.data?.devMode) {
-    if (err.message?.includes('ECONNRESET')) return;
     global.sendToClients('notification', {
       title: workerData.script + ' error',
       message:
@@ -96,10 +88,6 @@ async function handleError(err) {
     );
     return;
   } else if (err.message?.includes('write ECONNABORTED')) {
-    global.log(
-      '[write ECONNABORTED] Your own host (local) aborted the connection while there was still data in the pipeline. If this happens too often, please report it to the usserwout (via discord) .',
-      'warning',
-    );
     return;
   }
 

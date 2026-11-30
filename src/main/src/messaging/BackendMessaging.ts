@@ -275,7 +275,17 @@ export class BackendMessagingSystem {
               },
             });
           }
-          console.warn(`[messenger] rejected remote frame (${frame.envelope.event}) for ${current.subjectId}`, error);
+          // client:* frames carry the real action/channel in their payload.
+          const data = envelope.data as { event?: unknown; channel?: unknown } | undefined;
+          const action = data?.event ?? data?.channel;
+          const name = typeof action === 'string' ? `${envelope.event} ${action}` : envelope.event;
+          const { code } = error as { code?: unknown };
+          // Refusals by the access policy are expected (e.g. an older phone build); skip the stack.
+          const expected = code === 'PERMISSION_DENIED' || code === 'UNSUPPORTED_REMOTE';
+          console.warn(
+            `[messenger] rejected remote frame (${name}) for ${current.subjectId}`,
+            expected ? `${code}: ${(error as Error).message}` : error,
+          );
         }
       },
       dispose: () => {

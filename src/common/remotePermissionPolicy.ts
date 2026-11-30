@@ -7,9 +7,13 @@ import {
   USE_ACTIVE_BOTS,
   USE_HOST_TOOLS,
   USE_SCRIPTS,
+  FULL_REMOTE_PERMISSIONS,
   RemotePermission,
+  hasRemotePermission,
   type RemotePermissionFlag,
-} from '../../../common/clientPermissions';
+} from './clientPermissions';
+import { BACKEND, decodeAddress } from './messaging/Address';
+import { isBroadcastTarget, type MessageEnvelope } from './messaging/Protocol';
 
 export type OperationRestriction =
   | RemotePermissionFlag
@@ -36,7 +40,8 @@ const clientActions = buildRestrictions([
     NO_PERMISSION,
     [
       'PING', 'ERROR', 'GET_BOOTSTRAP', 'GET_JNDATA', 'GET_MACROS',
-      'GET_MINECRAFT_VERSIONS', 'LLM_STATUS', 'LLM_CANCEL', 'BUILDER_TAKE_SPEC',
+      'GET_MINECRAFT_VERSIONS', 'LLM_STATUS', 'LLM_CANCEL',
+      'BUILDER_TAKE_SPEC', 'BUILDER_SYNC_SPEC',
       // These verify the caller themselves (host prompt / mobile runtime).
       'REQUEST_INSTANCE_TRANSFER', 'READ_INSTANCE_TRANSFER_CHUNK',
       'COMPLETE_INSTANCE_TRANSFER', 'CANCEL_INSTANCE_TRANSFER',
@@ -221,4 +226,63 @@ export const remoteRestriction = {
       ? MANAGE_PLUGINS
       : USE_HOST_TOOLS;
   },
+  /** Restriction of a `client:*` request to the backend; undefined for other events. */
+  request: (event: string, payload: unknown): OperationRestriction | undefined => {
+    const field = (key: string) => {
+      const value = payload && typeof payload === 'object' ? Reflect.get(payload, key) : undefined;
+      return typeof value === 'string' ? value : '';
+    };
+    if (event === 'client:action') return remoteRestriction.clientAction(field('event'));
+    if (event === 'client:profile-action') return remoteRestriction.profileAction(field('event'));
+    if (event === 'client:invoke') return remoteRestriction.invoke(field('channel'));
+    if (event === 'client:send') {
+      return remoteRestriction.send(
+        field('channel'),
+        payload && typeof payload === 'object' ? Reflect.get(payload, 'data') : undefined,
+      );
+    }
+    return undefined;
+  },
 } as const;
+
+/**
+ * Whether a remote client with `permissionMask` may perform an operation. The
+ * desktop enforces this; clients use it to never send a request it refuses.
+ */
+export function permitsRestriction(
+  permissionMask: number,
+  restriction: OperationRestriction | undefined,
+): boolean {
+  if (restriction === undefined) return true;
+  if (restriction === 'unsupported-remote') return false;
+  if (permissionMask === FULL_REMOTE_PERMISSIONS) return true;
+  if (restriction === 'not-listed') return false;
+  const required = Array.isArray(restriction) ? restriction : [restriction as RemotePermissionFlag];
+  return required.every((permission) => hasRemotePermission(permissionMask, permission));
+}
+
+/** Permission to reach a profile worker: bots need active-bot access, scripts script access. */
+export function workerRestriction(address: number): OperationRestriction | undefined {
+  const target = decodeAddress(address);
+  if (target.kind !== 'worker' || target.profileId <= 0) return undefined;
+  return target.leafId > 0 ? USE_ACTIVE_BOTS : USE_SCRIPTS;
+}
+
+/**
+ * Operation restriction of an outgoing client frame (profile grants are checked
+ * separately by the desktop). Undefined means no capability is required.
+ */
+export function frameRestriction(
+  envelope: Pick<MessageEnvelope, 'type' | 'event' | 'to' | 'data'>,
+): OperationRestriction | undefined {
+  const { type, event, to, data } = envelope;
+  if (type === 'subscribe') {
+    const target = data && typeof data === 'object' ? Reflect.get(data, 'target') : undefined;
+    if (isBroadcastTarget(target)) {
+      return target.broadcast === 'clients' ? remoteRestriction.clientSubscription(event) : undefined;
+    }
+    return typeof to === 'number' ? workerRestriction(to) : undefined;
+  }
+  if ((type !== 'request' && type !== 'send') || typeof to !== 'number') return undefined;
+  return to === BACKEND ? remoteRestriction.request(event, data) : workerRestriction(to);
+}
