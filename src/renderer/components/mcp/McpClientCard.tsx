@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Card, Dropdown, Flex, Tag, Tooltip, Typography, theme } from 'antd';
+import { Button, Card, Dropdown, Flex, Tag, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   DeleteOutlined,
@@ -9,17 +9,11 @@ import {
   SettingOutlined,
 } from '@ant-design/icons';
 import type { McpClientGrant } from '../../../common/mcp';
-import { defaultPermissions, formatTime } from './types';
+import { accessSummary, defaultPermissions, formatTime } from './types';
 import { permissionRows } from './McpClientPermissionsContent';
 import { getClientBrand } from './clientBrand';
 
 const { Text } = Typography;
-
-const policyStyle = {
-  allow: { label: 'Allowed', color: 'colorSuccess' },
-  ask: { label: 'Asks you first', color: 'colorWarning' },
-  deny: { label: 'Blocked', color: 'colorTextQuaternary' },
-} as const;
 
 interface McpClientCardProps {
   client: McpClientGrant;
@@ -39,6 +33,7 @@ const McpClientCard: React.FC<McpClientCardProps> = ({
   const { token } = theme.useToken();
   const permissions = client.mcpPermissions ?? defaultPermissions;
   const brand = getClientBrand(client.name);
+  const access = accessSummary(permissionRows.map(({ key }) => permissions[key]));
 
   const menuItems: MenuProps['items'] = [
     {
@@ -93,35 +88,12 @@ const McpClientCard: React.FC<McpClientCardProps> = ({
               {client.revokedAt && <Tag color="error">Revoked</Tag>}
             </Flex>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              {formatTime(client.lastActivityAt)} · {profileCount}
+              {formatTime(client.lastActivityAt)} · {profileCount} · {access}
             </Text>
           </Flex>
         </Flex>
 
         <Flex align="center" gap={token.marginMD}>
-          <Flex align="center" gap={token.marginXS}>
-            {permissionRows.map(({ key, title, icon }) => {
-              const policy = policyStyle[permissions[key]];
-              return (
-                <Tooltip key={key} title={`${title}: ${policy.label}`}>
-                  <Flex
-                    align="center"
-                    justify="center"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: token.borderRadius,
-                      color: token[policy.color],
-                      background: token.colorFillQuaternary,
-                      opacity: permissions[key] === 'deny' ? 0.6 : 1,
-                    }}
-                  >
-                    {icon}
-                  </Flex>
-                </Tooltip>
-              );
-            })}
-          </Flex>
           <Button icon={<SettingOutlined />} onClick={() => onOpenPermissions(client)}>
             Manage access
           </Button>

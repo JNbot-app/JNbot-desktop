@@ -40,3 +40,12 @@ export const formatTime = (timestamp?: number): string => {
   if (days < 7) return `Active ${days}d ago`;
   return `Active ${new Date(timestamp).toLocaleDateString()}`;
 };
+
+/** One-line summary of a client's access, e.g. "Full access" or "4 allowed · 2 ask first". */
+export const accessSummary = (policies: string[]): string => {
+  const allowed = policies.filter((p) => p === 'allow').length;
+  const ask = policies.filter((p) => p === 'ask').length;
+  if (allowed === policies.length) return 'Full access';
+  if (!allowed && !ask) return 'No access';
+  return [allowed && `${allowed} allowed`, ask && `${ask} ask first`].filter(Boolean).join(' · ');
+};
