@@ -609,6 +609,7 @@ const inject = (bot) => {
 
   function mcpGetState() {
     const position = bot.entity?.position;
+    const win = bot.currentWindow;
     return {
       username: bot.username,
       connected: Boolean(bot.username && bot.entity),
@@ -623,7 +624,18 @@ const inject = (bot) => {
       gamemode: bot.getGamemode?.() ?? bot.currentGamemode ?? null,
       selectedSlot: (bot.quickBarSlot ?? 0) + 1,
       heldItem: createItemSlotPacket(bot.heldItem, bot.heldItem?.slot),
-      windowOpen: Boolean(bot.currentWindow),
+      windowOpen: Boolean(win),
+      window: win
+        ? {
+            title: toAnsi(bot.getWindowTitle(win)),
+            type: win.type,
+            inventoryStart: win.inventoryStart,
+            items: win.slots
+              .slice(0, win.inventoryStart)
+              .map((slot, index) => createItemSlotPacket(slot, index))
+              .filter(Boolean),
+          }
+        : null,
     };
   }
 
@@ -674,9 +686,36 @@ const inject = (bot) => {
     const packet = createInventoryPacket() ?? { items: [] };
     return {
       ...packet,
-      items: packet.items.map((item, slot) =>
-        item ? { ...item, slot: item.slot ?? slot } : null,
+      items: packet.items
+        .map((item, slot) => (item ? { ...item, slot: item.slot ?? slot } : null))
+        .filter(Boolean),
+    };
+  }
+
+  function mcpGetScoreboard() {
+    const sidebar = bot.scoreboard?.sidebar;
+    if (!sidebar) return null;
+    const rawItems = Array.isArray(sidebar.items)
+      ? sidebar.items
+      : Object.values(sidebar.itemsMap ?? sidebar.items ?? {});
+    const lines = rawItems
+      .map((item) => ({
+        text: toAnsi(
+          typeof item?.displayName === 'string'
+            ? item.displayName
+            : item?.displayName?.toString?.() ?? item?.name ?? '',
+        ),
+        value: typeof item?.value === 'number' ? item.value : null,
+      }))
+      .filter((entry) => entry.text.length > 0);
+    return {
+      name: sidebar.name ?? null,
+      title: toAnsi(
+        typeof sidebar.title === 'string'
+          ? sidebar.title
+          : sidebar.title?.toString?.() ?? '',
       ),
+      lines,
     };
   }
 
@@ -1002,6 +1041,7 @@ const inject = (bot) => {
     editorContext,
     mcpGetChat,
     mcpGetInventory,
+    mcpGetScoreboard,
     mcpGetPlayers,
     mcpGetNearbyEntities,
     mcpGetBlockAt,

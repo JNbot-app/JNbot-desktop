@@ -225,6 +225,10 @@ export class McpBotBridge {
     return this.request(this.target(target), 'mcpGetEvents', input);
   }
 
+  scoreboard(target: McpBotTarget) {
+    return this.request(this.target(target), 'mcpGetScoreboard');
+  }
+
   wait(target: McpBotTarget, input: Record<string, unknown>) {
     return this.request(this.target(target), 'mcpWaitForEvent', input);
   }

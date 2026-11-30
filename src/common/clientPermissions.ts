@@ -208,13 +208,15 @@ export function normalizePermissions(value: unknown): ClientPermissions {
 
 function normalizeMcpPermissions(value: unknown): McpPermissions {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<McpPermissions>;
+  const tri = (v: unknown, fallback: McpPermission): McpPermission =>
+    v === 'allow' || v === 'ask' || v === 'deny' ? v : fallback;
   return {
     enabled: raw.enabled === true,
     observe: raw.observe === 'deny' ? 'deny' : 'allow',
-    control: raw.control === 'allow' || raw.control === 'ask' ? raw.control : 'allow',
-    client: raw.client === 'allow' || raw.client === 'deny' ? raw.client : 'ask',
-    code: raw.code === 'allow' || raw.code === 'ask' ? raw.code : 'ask',
-    plugins: raw.plugins === 'allow' || raw.plugins === 'ask' ? raw.plugins : 'ask',
-    profiles: raw.profiles === 'allow' || raw.profiles === 'deny' ? raw.profiles : 'ask',
+    control: tri(raw.control, 'allow'),
+    client: tri(raw.client, 'ask'),
+    code: tri(raw.code, 'ask'),
+    plugins: tri(raw.plugins, 'ask'),
+    profiles: tri(raw.profiles, 'ask'),
   };
 }

@@ -2,7 +2,9 @@ import McpManager, {
   asStructuredContent,
   MCP_GUIDE,
   MCP_INSTRUCTIONS,
+  MCP_RECORDINGS_GUIDE,
 } from '../../src/main/src/functions/mcp/McpManager';
+import { normalizePermissions } from '../../src/common/clientPermissions';
 import * as z from 'zod/v4';
 import {
   getPluginSchema,
@@ -26,10 +28,12 @@ describe('MCP tool catalog', () => {
     const names = manager.tools(client).map((tool: any) => tool.name);
     expect(names).toEqual([
       'get_jnbot_context', 'get_bot_state', 'inspect_world', 'diagnose_run', 'notes', 'get_operation',
-      'control_bot', 'get_marketplace', 'install_marketplace_item', 'get_profile', 'get_alts', 'changes',
+      'control_bot', 'get_marketplace', 'get_profile', 'get_alts',
       'get_jnbot_reference', 'build_structure', 'navigate', 'app_services', 'minecraft_client',
       'minecraft_launcher', 'minecraft_server',
     ]);
+    expect(names).not.toContain('install_marketplace_item');
+    expect(names).not.toContain('changes');
     expect(names).not.toContain('save_profile');
     expect(names).not.toContain('save_alts');
     expect(names).not.toContain('wait_for_approval');
@@ -66,6 +70,24 @@ describe('MCP tool catalog', () => {
     expect(MCP_INSTRUCTIONS.length).toBeLessThan(2_000);
     const manager = Object.create(McpManager.prototype) as any;
     expect(manager.getReference('guide').content).toBe(MCP_GUIDE);
+    expect(manager.getReference('recordings').content).toBe(MCP_RECORDINGS_GUIDE);
+    expect(manager.getReference('aiApi').content).toContain('script.ai');
+    expect(manager.getReference('profileUi').content).toContain('# Profile UI plugins');
+  });
+
+  test('preserves deny permissions during normalization', () => {
+    const normalized = normalizePermissions({
+      mcp: { enabled: true, observe: 'deny', control: 'deny', client: 'deny', code: 'deny', plugins: 'deny', profiles: 'deny' },
+    });
+    expect(normalized.mcp).toEqual({
+      enabled: true,
+      observe: 'deny',
+      control: 'deny',
+      client: 'deny',
+      code: 'deny',
+      plugins: 'deny',
+      profiles: 'deny',
+    });
   });
 
   test('a write returns its result, or how to keep waiting for approval', async () => {
@@ -93,14 +115,17 @@ describe('MCP tool catalog', () => {
       chat: jest.fn().mockResolvedValue({ entries: [] }),
       inventory: jest.fn().mockResolvedValue({ items: [] }),
       players: jest.fn().mockResolvedValue({ entries: [{ username: 'Alex', ping: 1, gamemode: 0 }], total: 1, truncated: false }),
+      scoreboard: jest.fn().mockResolvedValue({ name: 'sb', title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] }),
     };
 
     await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne' })).resolves.toEqual({ state: { health: 20 } });
     expect(manager.botBridge.chat).not.toHaveBeenCalled();
     expect(manager.botBridge.players).not.toHaveBeenCalled();
+    expect(manager.botBridge.scoreboard).not.toHaveBeenCalled();
 
-    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne', include: ['players'] })).resolves.toMatchObject({
+    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne', include: ['players', 'scoreboard'] })).resolves.toMatchObject({
       players: { entries: [{ username: 'Alex' }], total: 1, truncated: false },
+      scoreboard: { title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] },
     });
   });
 

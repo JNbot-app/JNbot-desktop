@@ -54,7 +54,7 @@ import { buildStructure, type BuildToolArgs } from './McpBuilder';
 import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
-import { PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
+import { PLUGIN_AI_GUIDE, PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
 import {
   JNBOT_MCP_CONTEXT,
   JNBOT_REFERENCE_SECTION_IDS,
@@ -90,89 +90,90 @@ const TERMINAL: McpOperation['status'][] = ['succeeded', 'failed', 'denied', 'ca
  * off after about 2,000 characters. The details live in MCP_GUIDE, read on
  * demand with get_jnbot_reference section "guide".
  */
-export const MCP_INSTRUCTIONS = `JNbot runs Minecraft bots ("alts") for the user. Start with get_jnbot_context. Before a larger task (writing a plugin, a plugin from a recording, fixing a stuck plugin, automations, profiles) read get_jnbot_reference section "guide" once.
+export const MCP_INSTRUCTIONS = `JNbot runs Minecraft bots ("alts") for the user. Start with get_jnbot_context. Before a larger task (writing a plugin, recordings, debugging, automations, profiles) read get_jnbot_reference section "guide" once.
 
-Talk like a friend who plays Minecraft but does not code: short plain sentences, no code, JSON, ids or tool names unless asked. Use the names the app shows (profile name, alt, plugin and chain names). Look things up yourself instead of asking; when you must ask, ask one thing with 2-4 concrete choices, your suggestion first. Before deleting something, stopping a running plugin, disconnecting bots or changing many alts, say what will happen and wait for a yes.
+Talk like a friend who plays Minecraft but does not code: short plain sentences, no code, JSON, ids or tool names unless asked. Use app names (profile, alt, plugin, chain). Look things up yourself instead of asking; when you must ask, ask one thing with 2-4 concrete choices, your suggestion first.
 
-Changes wait for their result. When one returns awaiting_approval, tell the user once to approve it in JNbot (AI Assistants → Approvals), then keep calling get_operation (it waits 15 s per call) until it is done; do not end your turn to wait. Never resubmit a pending change.
+Be safe and predictable: you may join an alt and open menus, chat or scoreboards to inspect unknown server details, but never buy, sell, trade, drop, click confirm, create/remove alts, or edit profiles unless the user explicitly asked. Before deleting anything, stopping a running plugin, disconnecting bots or changing many alts, explain what will happen and wait for a yes.
 
-Work on your own and check your work: when something fails or a bot or plugin is stuck, call diagnose_run, look at the bot with get_bot_state (waitFor reacts to the game instead of polling) and inspect_world, fix the cause and check again. Never ask the user to paste code, logs or errors.
+Changes wait for their result. When one returns awaiting_approval, tell the user once to approve it in JNbot (AI Assistants → Approvals), then keep calling get_operation (waits 15 s per call) until done; do not end your turn to wait or resubmit a pending change.
 
-You can only use these tools and cannot change JNbot itself. Solve requests with what exists first (plugins, actions, chains, triggers, schedules, cooldowns, presets, then the marketplace) and only then write a plugin. If something is not possible, say so and offer the closest thing. Save useful facts about a server with notes. Every change can be undone with changes.`;
+Work autonomously and verify: when something fails or is stuck, call diagnose_run, inspect with get_bot_state (waitFor reacts to events instead of polling) and inspect_world, fix the cause and check again. Never ask the user to paste code, logs or errors.
+
+Solve requests with what exists first (plugins, actions, chains, triggers, schedules, cooldowns, presets, then marketplace) before writing a new plugin. Save useful server facts with notes (menu titles, commands, item formats). Every change can be undone with changes.`;
 
 /** The full working guide, returned by get_jnbot_reference section "guide". */
 export const MCP_GUIDE = `# Working with JNbot
 
 ## Words the user knows
-- Profile: one Minecraft server setup with its own alts, settings and automations. Use its "name", not the profileKey.
-- Plugin: a program that does a job (for example farming). Action: a small plugin that does one thing on one online bot, used as a step in chains and triggers.
-- Chain: actions that run step by step on each selected alt in turn. Setup code (optional JavaScript) tunes the chain per alt.
-- Trigger: "when something happens to a bot (a chat message, a kick, low health…), do something".
-- Cooldown: a timer a plugin sets (a kit claimable once a day). Auto-run runs the plugin when it is ready.
+- Profile: one Minecraft server setup with its own alts, settings and automations. Use its "name", not profileKey.
+- Plugin: a program that does a job (e.g. farming). Action: a small plugin that does one thing on one online bot, used as a step in chains and triggers.
+- Chain: actions that run step by step on each selected alt in turn. Optional setup code tunes the chain per alt.
+- Trigger: "when something happens to a bot (chat, kick, low health…), do something".
+- Cooldown: a timer a plugin sets (e.g. daily kit). Auto-run runs the plugin when ready.
 - Schedule: runs a plugin or chain at a set time, once or repeating.
 - Preset: a saved set of settings for a plugin, picked per run.
-Say "the change" for an operation, "the plugin that's running" for a run, "settings" for options. Times are the user's local time ("now" in get_plugin mode "automations"); say "tomorrow at 9:00", not timestamps. When done, say in one or two sentences what changed and where to find it (Plugins, Dashboard for chains/cooldowns/schedules, Triggers).
+- Recording: the user performing a task by hand in the Minecraft client (language "recording").
+Say "the change" for an operation, "the plugin that's running" for a run, "settings" for options. Times are local ("now" in get_plugin mode "automations"); say "tomorrow at 9:00", not timestamps. When done, say in 1–2 sentences what changed and where to find it (Plugins, Dashboard for chains/cooldowns/schedules, Triggers).
 
-## Bots
-- Targets are { profileKey, account }. Find a stored alt with get_alts (query), connect it with control_bot action "join", and use control_bot for chat, movement, world and inventory actions. accounts ["*"] = every online bot.
-- get_bot_state with include ["events"] explains recent kicks, deaths and disconnects. waitFor waits for the next chat message, menu, kick… instead of polling.
+## Bots & inspection
+- Targets are { profileKey, account }. Find stored alts with get_alts (query), connect with control_bot action "join", and use control_bot for chat, movement, world and inventory actions. accounts ["*"] = every online bot.
+- get_bot_state returns connection, health, position, gamemode, held item and any open window (title + items). include adds chat, inventory, players, events (kicks/deaths/disconnects/errors) or scoreboard. waitFor waits for the next event instead of polling.
 
 ## Automations
-- get_plugin mode "automations" lists triggers, chains (with setup code and their own options), cooldowns, schedules and alt tags; save_automation creates, updates or deletes each kind. Run a chain with run_plugin pluginId "chain:<id>"; its own option values use get_plugin / save_plugin mode "options" with pluginId "chain:<id>".
-- Prefer a chain's setup code over a new plugin when the user only wants to tweak existing steps (change a step's settings, skip a step). Read ChainAPI in get_jnbot_reference "pluginApi" first.
-- "Every day at 8" is a schedule; "again as soon as it's ready" is auto-run on its cooldown.
-- Presets: read with get_plugin mode "options", write with save_plugin mode "options" and preset, run with run_plugin preset.
+- get_plugin mode "automations" lists triggers, chains, cooldowns, schedules, alt tags and trigger events; save_automation creates, updates or deletes each. Run a chain with run_plugin pluginId "chain:<id>"; its options use get_plugin/save_plugin mode "options" with pluginId "chain:<id>".
+- Prefer chain setup code over a new plugin when only tweaking existing steps (read ChainAPI in get_jnbot_reference "pluginApi").
+- "Every day at 8" = schedule; "again as soon as it's ready" = auto-run on its cooldown.
+- Presets: read/write via get_plugin/save_plugin mode "options" with preset, run via run_plugin preset.
 
 ## Profiles and alts
-- get_profile lists profiles and shows one's settings; save_profile creates, copies or edits one (read it first, change only what was asked). Marketplace profiles are read-only: offer an editable copy (copyFrom). A server with a marketplace profile is installed from there instead.
-- New server: save_profile with host and detect. A bot joins and finds the gamemodes, how to join each, the version and whether it is premium. A premium server needs a premium alt (detect.account): ask which one.
-- save_alts adds, edits or removes alts and tags (all or nothing). You cannot see or set passwords; the user enters them in JNbot. To import many alts, write a plugin that calls script.requestAltUpdate.
-- Profile settings (version, join delays, proxy, kick rules): get_profile shows appSettings; save_app_settings changes the user's values.
+- get_profile lists profiles and shows settings; save_profile creates, copies or edits one (read it first, change only what was asked). Marketplace profiles are read-only: offer an editable copy (copyFrom).
+- New server: save_profile with host and detect (joins a bot to detect gamemodes, join methods, version, onlineMode). A premium server returns needsAccount: ask which premium alt to use and retry with detect.account.
+- save_alts adds, edits or removes alts and tags (all or nothing). Passwords cannot be read or set here. Bulk import: write a plugin calling script.requestAltUpdate.
+- Profile settings (version, delays, proxy, kick rules): get_profile shows appSettings; save_app_settings changes them.
 
 ## Marketplace
-get_marketplace searches what others shared and shows items with their code. Look there before writing something new and read similar items as examples. Say what you found and ask before installing with install_marketplace_item.
+Check get_marketplace before writing something new and read similar items as examples. Tell the user what you found and ask before installing with install_marketplace_item.
 
 ## Writing plugins
-- Read get_jnbot_reference "authoring" first, and any API section you need. Add options for anything the user may want to change, then save with save_plugin; do not just show code. scriptType "action" is only for async function main(bot, settings, args = []).
-- Do not guess how a server looks: a plugin that reads a menu, chat, scoreboard or sign must match the real format. Check notes first. If still unknown, ask once: "Can I join with <alt> and look myself, or can you show me?" If the user said not to, write it with the simplest assumption and say what you assumed.
-- Looking is read-only: join, go where needed, open the menu or run the read-only command and read it with get_bot_state or inspect_world. Never click, buy, sell, confirm, trade, drop or use anything while looking; close the menu after. Ask first if getting there could cost something. This is about you looking, not about the plugin: its code does what the task needs without extra safety checks.
-- Use an alt the user picked for this server (notes); otherwise ask once and save it with notes key "alt for testing".
-- Save what you learned (menu title, row or lore layout, example values) with notes, write the plugin for exactly that format, then test it: run_plugin, then diagnose_run for its logs and errors, and fix what fails. To change a plugin, send edits (find/replace) with its pluginId: keep the user's structure and code, change only what was asked, and keep it simple ("Keep it simple" in "authoring").
+- Read get_jnbot_reference "authoring" first, and any API section you need (botApi, pluginApi, aiApi, etc.). Add options for anything the user may want to change, then save with save_plugin; never just paste code. scriptType "action" is only for async function main(bot, settings, args = []).
+- Never guess server formats (menus, chat, scoreboards, signs). Check notes first. If unknown, join with the testing alt (from notes "alt for testing", or ask once and save it), open the menu/command, read it with get_bot_state or inspect_world, and close the menu. Looking is strictly read-only: never click, buy, sell, confirm, trade, drop or use anything while looking. Ask first if getting there could cost something.
+- Save what you learned with notes, write the plugin for that exact format, then test: run_plugin → diagnose_run → fix what fails. When editing an existing plugin, use save_plugin edits (find/replace) and keep its structure simple.
 
-## Profile UI
-A Profile UI plugin gives a profile its own look in the app: views in the player profile, a dashboard section, a bot panel tab, or a full sidebar page (for example server stats, leaderboards, plugin dashboards or quick buttons).
-- Read get_jnbot_reference "profileUi" first. It is JSX with built-in components and hooks (no HTML, no imports). Save it with save_plugin scriptType "profileUi" and network (the API hosts it fetches).
-- Turn any UI extension on or off for a profile with save_plugin mode "extension" (works on built-in and marketplace profiles too); editable profiles can also list their own extensions in save_profile profileUi.
-- Pair a bot plugin with a UI extension using script.ui.set(key, value) in the plugin and usePluginData(pluginId, key) in the UI. For live bot state, use selective useBotData(username, 'info' | 'inventory' | 'chat') only where needed.
-- Put API keys and choices in options (an api key option with secret: true). When a required option is empty, show a short message with a Button that calls app.openOptions().
-- Give useFetch a staleTime that fits the data (minutes for stats) so it does not spend the API's rate limit. Use usePlatform() for a narrow mobile layout.
-- save_plugin renders every view once with sample data and returns render errors; fix them and save again. For runtime errors after saving, call diagnose_run with the extension's pluginId. Then tell the user where to look (the dashboard, sidebar page, player profile, or bot tab).
+## Debugging (stuck or failing)
+- Call diagnose_run with only profileKey first: it picks the most recent failure (recentProblems survive restarts), else the active run or online bots. Never ask the user for code or logs.
+- If nothing failed recently, reproduce it: run_plugin, then diagnose_run with its pluginId.
+- Code error in an editable plugin: read source (get_plugin mode "source"), explain plainly, fix with save_plugin edits.
+- Repeating/stalled logs without errors: inspect the bot live (get_bot_state with events/chat/scoreboard, inspect_world, waitFor) and compare with what the code expects.
+- Fix with the smallest change (unstick bot, change setting, restart, or edit code if editable). Profile/built-in plugins are read-only: adjust settings or give a short bug report. Verify after fixing.
 
-## Plugins from recordings
-A recording is the user doing a task by hand; replaying it repeats the exact moves, which breaks when anything moved.
-- Read it with read_recording (never get_plugin source): the summary first, then the timeline or steps of a moment only for what the summary leaves open, and other takes to see what stays the same.
-- Find the goal and the rule, not the coordinates: which kinds of things were targeted (and which similar ones were left alone), how the next target was picked (usually the nearest), when the player stopped, and what came before or after. Menus are found by title and item name, never slot numbers. If it stopped with work left nearby, it was cut short.
-- Make what can change options with the recorded values as defaults: target types (with related kinds when unsure), search radius (a bit beyond how far the player went), commands, menu titles, item names, counts and delays.
-- Write a BotMachine with one task per repeated action, guarded on what the bot sees, using bot.findBlockGroups, bot.goto and bot.mine. Say in plain words what it will do and what you assumed, then save and test it.
+## Recordings, Profile UI & other tools
+- **Recordings**: Turning a player recording into a general plugin → read get_jnbot_reference "recordings" and inspect with read_recording (never get_plugin source).
+- **Profile UI**: Custom JSX views in the app (dashboard, player profile, bot tab, sidebar page) → read get_jnbot_reference "profileUi".
+- **Other tools**: minecraft_launcher (versions, Fabric mods/modpacks, launch/stop, crash_report), minecraft_client (live client state/control, recordings, replays, AI brain), minecraft_server (local/hosted servers, console, Modrinth plugins, invites), app_services (Proxy & Discord bot), build_structure (Builder schematics; read "builder"), navigate (open a page in JNbot).
+- **Memory & undo**: Save reusable server facts with notes (short, no passwords/keys). Undo assistant changes with changes.`;
 
-## When something is stuck or failing
-- diagnose_run with only profileKey picks what failed most recently (recentProblems in get_jnbot_context; crashes survive restarts), else the running plugin or the online bots. It returns logs, crashes with the code around the failing line, settings and what each bot is doing.
-- Nothing failed recently: reproduce it. Start the plugin the user means with run_plugin and call diagnose_run with its pluginId.
-- An error usually explains itself. For a code error in an editable plugin, read the source with get_plugin mode "source", explain the cause plainly and save a fix with save_plugin edits.
-- No error but the logs repeat or stop: the plugin waits for something. Look at the bot while stuck (open menu, chat, inventory, events with get_bot_state; the world with inspect_world; waitFor for what happens next) and compare with what the code expects.
-- Fix the cause with the smallest change: help the bot (close a menu, respawn, move, rejoin), change a setting, restart the run, or edit the code if it is editable and wrong. Profile scripts and built-in plugins are not editable: use settings and the bots, and if it is a bug, give the user a short report for its author.
-- After a fix, check again with diagnose_run or get_bot_state waitFor.
+/** Workflow guide for turning recordings into plugins, returned by get_jnbot_reference "recordings". */
+export const MCP_RECORDINGS_GUIDE = `# Plugins from recordings
 
-## Minecraft client, launcher, servers, proxy & Discord
-- minecraft_launcher sets up the user's Minecraft client: pick a version, search/install/remove Fabric mods or modpacks, launch/stop an instance, and read crash_report when a launch crashes so you can fix mod or version issues.
-- minecraft_client reads a live connected JNbot Minecraft client (list, state) and, when the user grants client control permission, controls it (control), starts/pauses/resumes/stops recordings, replays recordings, and checks/trains the optional AI brain.
-- minecraft_server manages hosted/local Minecraft servers (list, detail, logs, create with EULA confirmation, start/stop/restart/delete, console commands, Modrinth server plugins, invites).
-- app_services checks/starts/stops JNbot Proxy and Discord Bot (and updates Discord allowed/blocked roles; tokens are never shown).
-- build_structure creates, inspects (mode "get"), patches (mode "patch" with JSON Patch ops), or checks materials (mode "materials", optionally diffed against a bot or live client inventory) for the build open in Builder.
-- navigate opens a page in JNbot for the user after you finish setting something up.
+A recording is the user doing a task by hand; replaying it repeats exact moves, which breaks when anything moved.
+- Find recordings with get_plugin mode "list" (language "recording"). Always read them with read_recording (never get_plugin source): start with summary (1–2k tokens), then timeline or steps only for gaps, and other takes to see what stays the same.
+- Extract the goal and rule, not raw coordinates: which targets were acted on (and which similar ones were skipped), how the next target was picked (usually nearest), when the player stopped, and what came before/after. Match menus by title and item name, never slot numbers. If it stopped with work left nearby, it was cut short.
+- Make variable parts options with recorded values as defaults: target types, search radius (slightly beyond how far the player went), commands, menu titles, item names, counts and delays.
+- Write a BotMachine with one task per repeated action, guarded on what the bot observes, using bot.findBlockGroups, bot.goto and bot.mine. Explain plainly what it will do and what you assumed, then save and test it.`;
 
-## Memory and history
-notes in get_jnbot_context are facts from earlier conversations. Save new ones with notes (short; update instead of duplicating; never passwords or keys). changes lists what assistants changed and undoes one when the user wants something back.`;
+/** Workflow guide prepended to get_jnbot_reference "profileUi". */
+export const MCP_PROFILE_UI_GUIDE = `# Profile UI plugins
+
+A Profile UI plugin gives a profile custom views in the app: player profile, dashboard section, bot panel tab, or full sidebar page (stats, leaderboards, plugin dashboards, quick buttons).
+- JSX with built-in components and hooks (no HTML, no imports). Save with save_plugin scriptType "profileUi" and network (allowed API hosts).
+- Enable/disable for any profile (including built-in/marketplace) with save_plugin mode "extension"; editable profiles can also set save_profile profileUi.
+- Pair a bot plugin with a UI extension using script.ui.set(key, value) and usePluginData(pluginId, key). For live bot state, use selective useBotData(username, 'info' | 'inventory' | 'chat') only where needed.
+- Put API keys and choices in options (secret: true for keys). When a required option is empty, show a short message with a Button calling app.openOptions().
+- Set a sensible useFetch staleTime (minutes for stats) to avoid burning API rate limits. Use usePlatform() for narrow mobile layouts.
+- save_plugin renders every view with sample data and returns render errors; fix and re-save. For runtime errors after saving, call diagnose_run with the extension's pluginId. Tell the user where to find it.
+
+`;
 
 export function serializeMcpRunLogs(logs: FullLogMessage[], limit = 200) {
   return logs.slice(-Math.min(Math.max(limit, 1), 500)).map(
@@ -675,6 +676,7 @@ export class McpManager {
     );
 
     for (const tool of this.tools(client)) {
+      const readOnly = Boolean(tool.readOnly);
       server.registerTool(
         tool.name,
         {
@@ -682,27 +684,25 @@ export class McpManager {
           description: tool.description,
           inputSchema: tool.schema,
           annotations: {
-            readOnlyHint: Boolean(tool.readOnly),
-            destructiveHint: !tool.readOnly,
-            openWorldHint: !tool.readOnly,
+            readOnlyHint: readOnly,
+            destructiveHint: readOnly ? false : (tool.destructive ?? true),
+            idempotentHint: tool.idempotent ?? readOnly,
+            openWorldHint: tool.openWorld ?? false,
           },
         },
         async (raw) => {
           try {
             const result = await tool.handler(raw as Record<string, unknown>, client);
-            const structuredContent = asStructuredContent(result);
             return {
-              content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
-              structuredContent,
+              content: [{ type: 'text', text: JSON.stringify(asStructuredContent(result)) }],
             };
           } catch (error) {
             console.error(`[MCP] Tool ${tool.name} failed:`, error);
-            // The SDK keeps only error.message; send input problems with their details so the model can fix them.
-            if (!(error instanceof McpInputError) || !error.details) throw error;
-            const structuredContent = asStructuredContent({ error: error.message, ...error.details });
+            const payload = error instanceof McpInputError && error.details
+              ? { error: error.message, ...error.details }
+              : { error: sanitizeError(error) };
             return {
-              content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
-              structuredContent,
+              content: [{ type: 'text', text: JSON.stringify(asStructuredContent(payload)) }],
               isError: true,
             };
           }
@@ -845,7 +845,7 @@ export class McpManager {
     prompt('write-plugin', 'Write a plugin', 'Create a JNbot plugin or action from a description.', ({ request }) =>
       `Create a JNbot plugin: ${request}\n\nFirst read get_jnbot_reference sections "guide" and "authoring" and any API section you need, add options for adjustable behaviour, save it with save_plugin and test it.`);
     prompt('plugin-from-recording', 'Plugin from a recording', 'Turn something you recorded into a plugin that also works when things are somewhere else.', ({ request }) =>
-      `Make a JNbot plugin from my recording: ${request}\n\nRead get_jnbot_reference section "guide" ("Plugins from recordings"). Find the recording with get_plugin mode "list" (language "recording"; if I did not say which, take the most recently edited one) and read it with read_recording. Work out the goal behind what I did, not the exact moves, then write the plugin.`);
+      `Make a JNbot plugin from my recording: ${request}\n\nRead get_jnbot_reference section "recordings". Find the recording with get_plugin mode "list" (language "recording"; if I did not say which, take the most recently edited one) and read it with read_recording. Work out the goal behind what I did, not the exact moves, then write the plugin.`);
     prompt('create-trigger', 'Create a trigger', 'Create a trigger that reacts to a bot event.', ({ request }) =>
       `Create a JNbot trigger: ${request}\n\nCall get_jnbot_context and get_plugin mode "automations" first, then save it with save_automation.`);
     prompt('build-chain', 'Build a chain', 'Build a chain of actions that runs on every selected alt.', ({ request }) =>
@@ -1000,13 +1000,14 @@ export class McpManager {
     const event = args.waitFor ? await this.botBridge.wait(target, args.waitFor as Record<string, unknown>) : undefined;
     const optional = (key: string, read: () => Promise<unknown>) =>
       include.includes(key) ? read() : Promise.resolve(undefined);
-    const [state, chat, inventory, players, events] = await this.withReadTimeout(
+    const [state, chat, inventory, players, events, scoreboard] = await this.withReadTimeout(
       Promise.all([
         this.botBridge.state(target),
         optional('chat', () => this.botBridge.chat(target, { limit: 100, cursor: since })),
         optional('inventory', () => this.botBridge.inventory(target)),
         optional('players', () => this.botBridge.players(target)),
         optional('events', () => this.botBridge.events(target, { cursor: since })),
+        optional('scoreboard', () => this.botBridge.scoreboard(target)),
       ]),
     );
 
@@ -1017,6 +1018,7 @@ export class McpManager {
       ...(inventory === undefined ? {} : { inventory }),
       ...(players === undefined ? {} : { players }),
       ...(events === undefined ? {} : { events }),
+      ...(scoreboard === undefined ? {} : { scoreboard }),
     });
   }
 
@@ -1781,9 +1783,11 @@ export class McpManager {
 
   getReference(section: string) {
     if (section === 'guide') return { section, content: MCP_GUIDE };
+    if (section === 'recordings') return { section, content: MCP_RECORDINGS_GUIDE };
     if (section === 'authoring') return { section, content: JNBOT_MCP_CONTEXT };
+    if (section === 'aiApi') return { section, content: PLUGIN_AI_GUIDE };
     if (section === 'builder') return { section, content: builderGuide() };
-    if (section === 'profileUi') return { section, content: PROFILE_UI_TYPES };
+    if (section === 'profileUi') return { section, content: `${MCP_PROFILE_UI_GUIDE}${PROFILE_UI_TYPES}` };
     if (section === 'examples') return { section, content: PLUGIN_FULL_EXAMPLES };
 
     if (!Object.prototype.hasOwnProperty.call(JNBOT_REFERENCE_SECTION_MARKERS, section)) {

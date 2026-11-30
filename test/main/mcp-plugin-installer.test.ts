@@ -143,11 +143,12 @@ test('requires an async action entry point and validates bot APIs', async () => 
     {
       language: 'js',
       scriptType: 'script',
-      source: `const { script } = require('jnbot'); script.notARealMethod();`,
+      source: `const { script } = require('jnbot'); script.notARealMethod(); bot.notARealMethod();`,
     },
     false,
   );
   expect(invalidScript.errors.join('\n')).toContain('script.notARealMethod');
+  expect(invalidScript.errors.join('\n')).toContain('bot.notARealMethod');
 });
 
 test('Profile UI plugins are checked by rendering every view and keep their allowed sites', async () => {

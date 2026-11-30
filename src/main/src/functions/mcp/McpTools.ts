@@ -28,8 +28,12 @@ export interface McpToolDefinition {
   title: string;
   description: string;
   pack?: McpPack;
+  packs?: McpPack[];
   schema: z.ZodTypeAny;
   readOnly?: boolean;
+  destructive?: boolean;
+  idempotent?: boolean;
+  openWorld?: boolean;
   handler: (args: Record<string, unknown>, client: McpClientContext) => Promise<unknown> | unknown;
 }
 
@@ -304,13 +308,16 @@ const BOT_ACTION_INPUTS = Object.entries(BOT_ACTIONS)
   .map(([name, { input }]) => (input ? `${name} ${input}` : name))
   .join('; ');
 
-const REFERENCE_SECTIONS = ['guide', ...JNBOT_REFERENCE_SECTION_IDS, 'builder', 'profileUi'] as const;
+const REFERENCE_SECTIONS = ['guide', 'recordings', 'aiApi', ...JNBOT_REFERENCE_SECTION_IDS, 'builder', 'profileUi'] as const;
 
-export function isPackPermitted(permissions: ClientPermissions, pack?: McpPack): boolean {
+export function isPackPermitted(permissions: ClientPermissions, pack?: McpPack, packs?: McpPack[]): boolean {
+  if (packs?.length) return packs.some((entry) => isPackPermitted(permissions, entry));
   if (!pack) return true;
   if (pack === 'observe') return permissions.mcp.observe === 'allow';
   return permissions.mcp[pack] !== 'deny';
 }
+
+type ToolFlags = Pick<McpToolDefinition, 'destructive' | 'idempotent' | 'openWorld' | 'packs'>;
 
 /**
  * Creates all MCP tool definitions and binds them to the manager and calling client.
@@ -322,6 +329,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     description: string,
     schema: z.ZodTypeAny,
     handler: McpToolDefinition['handler'],
+    flags?: ToolFlags,
   ): McpToolDefinition => ({
     name,
     title,
@@ -330,6 +338,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     handler,
     pack: 'observe',
     readOnly: true,
+    ...flags,
   });
 
   const write = (
@@ -339,6 +348,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     pack: McpPack,
     schema: z.ZodTypeAny,
     handler: McpToolDefinition['handler'],
+    flags?: ToolFlags,
   ): McpToolDefinition => ({
     name,
     title,
@@ -346,6 +356,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     pack,
     schema,
     handler,
+    ...flags,
   });
 
   const tools: McpToolDefinition[] = [
@@ -368,14 +379,14 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_bot_state',
       'Get bot state',
-      'One online bot: connection, health, food, position, gamemode, held item and open window. include adds chat, inventory, players or events (kicks, deaths, disconnects, errors, opened windows). waitFor first waits (max 15 s) for the next event, e.g. a server reply in chat or a menu opening, instead of polling.',
+      'One online bot: connection, health, food, position, gamemode, held item and open window (title + items). include adds chat, inventory, players, events (kicks/deaths/disconnects/errors) or scoreboard. waitFor waits (max 15 s) for the next event instead of polling.',
       z.object({
         ...targetSchema,
-        include: z.array(z.enum(['chat', 'inventory', 'players', 'events'])).max(4).optional(),
-        since: z.string().max(20).optional().describe('Only chat and events after this cursor (from a previous response).'),
+        include: z.array(z.enum(['chat', 'inventory', 'players', 'events', 'scoreboard'])).max(5).optional(),
+        since: z.string().max(20).optional().describe('Only chat/events after this cursor.'),
         waitFor: z.object({
           event: z.enum(['chat', 'window', 'inventory', 'gamemode', 'health', 'death', 'spawn', 'kicked', 'disconnect']),
-          match: z.string().max(200).optional().describe('Only chat or reasons containing this text, or matching /regex/i.'),
+          match: z.string().max(200).optional().describe('Filter chat/reason by substring or /regex/i.'),
           // The relay gives up after 20 seconds, so a wait must end well before that.
           timeoutMs: z.number().int().min(100).max(15_000).optional().describe('Defaults to 15000.'),
         }).strict().optional(),
@@ -394,7 +405,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'diagnose_run',
       'Diagnose a plugin or bot',
-      'Use first when a plugin or bot is stuck, does nothing or fails; never ask the user for code or logs. With only profileKey it picks the plugin that failed most recently, else the newest run or the online bots. runId or pluginId (also after the run ended) or account narrow it. Returns what each bot is doing (standing still, pathfinding, open menu, prompts, recent chat, kicks, deaths), the plugin\'s recent logs and crashes with the code around the failing line, its settings, whether its code is editable, and hints.',
+      'Call first when a plugin or bot is stuck or failing; never ask the user for code or logs. With only profileKey, picks the latest failure, active run or online bots. Returns bot state, recent logs, crashes with code excerpt, settings, editability and hints.',
       z.object({
         profileKey: profileKeyInput,
         runId: z.number().int().positive().optional(),
@@ -407,13 +418,15 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'notes',
       title: 'Server notes',
-      description: 'Notes about a profile\'s server kept between conversations (get_jnbot_context shows them shortened). Without key: read them (query filters). With key and text: save a fact (a command, warp, menu layout, what gets alts kicked, a preference); an existing key is replaced, empty text deletes it. Never save passwords or keys.',
+      description: 'Persistent server notes per profile (shown shortened in get_jnbot_context). Without key: list/search. With key + text: save a fact (commands, menu layouts, testing alt, preferences); empty text deletes. Never save passwords or keys.',
       pack: 'observe',
+      destructive: false,
+      idempotent: true,
       schema: z.object({
         profileKey: profileKeyInput,
         query: z.string().max(100).optional(),
-        key: z.string().trim().min(1).max(MAX_NOTE_KEY).optional().describe('Short topic, like "sell command".'),
-        text: z.string().max(MAX_NOTE_TEXT).optional().describe('The fact in a sentence or two. Empty deletes the note.'),
+        key: z.string().trim().min(1).max(MAX_NOTE_KEY).optional().describe('Short topic, e.g. "sell command".'),
+        text: z.string().max(MAX_NOTE_TEXT).optional().describe('1–2 sentences. Empty deletes.'),
       }).strict().refine((value) => (value.key === undefined) === (value.text === undefined), { message: 'Saving needs both key and text.', path: ['text'] }),
       handler: (args, requestClient) => manager.notesTool(requestClient, args),
     },
@@ -421,7 +434,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'get_operation',
       title: 'Get operation',
-      description: 'Wait for a change that was still pending (for example waiting for the user\'s approval). Waits up to 15 s for it to finish and returns its result; call again while it is still pending.',
+      description: 'Wait up to 15 s for a pending change (e.g. awaiting_approval) and return its result; repeat while still pending.',
       readOnly: true,
       schema: z.object({ operationId: z.string().uuid() }).strict(),
       handler: (args) => manager.awaitOperation(client, String(args.operationId), OPERATION_POLL_MS),
@@ -433,21 +446,22 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'control_bot',
       'Control bots',
-      `Make one bot (account) or several (accounts, ["*"] = every online bot) do something. join connects a stored alt; every other action needs an online bot. Actions and their input: ${BOT_ACTION_INPUTS}.`,
+      `Run one action on a bot (account) or several (accounts, ["*"] = all online). join connects a stored alt; other actions need an online bot. Actions: ${BOT_ACTION_INPUTS}.`,
       'control',
       z.object({
         ...multiTargetSchema,
         action: z.enum(Object.keys(BOT_ACTIONS) as [string, ...string[]]),
-        input: z.record(z.string(), z.unknown()).optional().describe('The action\'s input, as listed in the description.'),
+        input: z.record(z.string(), z.unknown()).optional().describe('Action input per description.'),
         requestKey,
       }).strict().superRefine(requireAccount),
       (args) => manager.controlBot(client, args),
+      { openWorld: true },
     ),
 
     write(
       'run_bot_script',
       'Run bot script',
-      'Run one-shot JavaScript against one online bot, for short targeted checks or tasks; plugin code belongs in save_plugin.',
+      'Run one-shot JavaScript on one online bot for short checks/tasks; reusable code belongs in save_plugin.',
       'code',
       z.object({
         ...targetSchema,
@@ -465,6 +479,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         () => manager.getBotBridge().script(manager.target(args), String(args.code), Number(args.timeoutMs) || 60_000),
         { summary: `Run code on ${args.account}: ${args.purpose}` },
       ),
+      { openWorld: true },
     ),
 
     // ---------------------------------------------------------------------------
@@ -473,7 +488,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'get_plugin',
       title: 'Get plugin',
-      description: 'Read plugins: list (installed plugins with ids), source, options (saved values, presets and schema; also chain:<id>), actions (action plugins usable in chains and triggers) or automations (a profile\'s triggers, chains, cooldowns, schedules, alt tags, trigger events and the user\'s current time). Before writing a plugin read get_jnbot_reference section "authoring".',
+      description: 'Read plugins: list (ids/types), source (full code + schema), options (values/presets/schema; also chain:<id>), actions (for chains/triggers) or automations (triggers, chains, cooldowns, schedules, alt tags, trigger events, local "now"). Read get_jnbot_reference "authoring" before writing plugins.',
       pack: 'plugins',
       readOnly: true,
       schema: getPluginSchema,
@@ -483,26 +498,27 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_plugin',
       'Save plugin',
-      'Create or update a plugin or action (mode source), only its option schema (schema), one profile\'s saved option values or a preset (options), or turn a UI extension on/off for a profile (extension). Create with name, source and scriptType; update with pluginId and edits (find/replace) or the full source. An update keeps what you leave out. Source is checked before saving. Can be undone with changes.',
+      'Create/update a plugin or action (source), option schema only (schema), saved option values/preset (options), or toggle a profileUi extension (extension). Updates keep omitted fields; prefer edits (find/replace) over full source. Validated before saving; undoable with changes.',
       'plugins',
       savePluginSchema,
       (args) => manager.savePlugin(client, args),
+      { destructive: false },
     ),
 
     {
       name: 'read_recording',
       title: 'Read recording',
-      description: 'Read a recording (a plugin with language "recording") without filling your context. summary (default, 1-2k tokens) has what was done to which blocks, mobs, menus and items, the repeating loop, the block groups worked on and their order, movement, and the world and inventory before and after. timeline pages one line per phase; steps pages the raw steps. fromSec/toSec zoom in, offset pages, take reads another example of the same task.',
+      description: 'Read a recording (language "recording") compactly. summary (default) shows actions, loops, block groups, menus and before/after state; timeline/steps page details. Use fromSec/toSec, offset, or take for other takes.',
       pack: 'plugins',
       readOnly: true,
       schema: z.object({
         pluginId,
         detail: z.enum(['summary', 'timeline', 'steps']).optional(),
-        take: z.string().max(80).optional().describe('Another take from the summary\'s otherTakes.'),
+        take: z.string().max(80).optional().describe('Another take from summary.otherTakes.'),
         fromSec: z.number().min(0).optional(),
         toSec: z.number().min(0).optional(),
-        offset: z.number().int().min(0).optional().describe('nextOffset from the previous page.'),
-        limit: z.number().int().min(1).max(200).optional().describe('Page size (defaults 60 phases / 40 steps).'),
+        offset: z.number().int().min(0).optional().describe('nextOffset from previous page.'),
+        limit: z.number().int().min(1).max(200).optional().describe('Page size (default 60 phases / 40 steps).'),
       }).strict(),
       handler: (args) => manager.readRecording(args),
     },
@@ -510,18 +526,18 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'run_plugin',
       'Run or stop plugin',
-      'run: start a plugin or chain (chain:<id>); the result has its runId. action: run an action plugin on online bots (account or accounts). stop: stop a running plugin by runId. Use diagnose_run to follow a run\'s logs and errors.',
+      'run: start a plugin or chain (chain:<id>), returns runId. action: run an action plugin on online bots. stop: stop by runId. Use diagnose_run to inspect logs/errors.',
       'plugins',
       z.object({
         mode: z.enum(['run', 'action', 'stop']),
         profileKey: profileKeyInput,
         pluginId: runnablePluginId.optional(),
-        runId: z.number().int().positive().optional().describe('stop: the run to stop.'),
+        runId: z.number().int().positive().optional().describe('stop: runId to stop.'),
         account: z.string().max(64).optional(),
         accounts: multiTargetSchema.accounts,
-        args: z.array(z.unknown()).max(50).optional().describe('action: positional arguments.'),
+        args: z.array(z.unknown()).max(50).optional().describe('action: positional args.'),
         preset: presetInput,
-        optionOverrides: z.record(z.string(), z.unknown()).optional().describe('Option values for this run only.'),
+        optionOverrides: z.record(z.string(), z.unknown()).optional().describe('One-run option overrides.'),
         requestKey,
       }).strict().superRefine((value, ctx) => {
         if (value.mode === 'stop' ? !value.runId : !value.pluginId)
@@ -529,6 +545,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         if (value.mode === 'action') requireAccount(value, ctx);
       }),
       (args) => manager.runPlugin(client, args),
+      { openWorld: true },
     ),
 
     write(
@@ -576,7 +593,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_marketplace',
       'Search marketplace',
-      'Search plugins, bundles, profiles, chains and triggers other users shared and the JNbot team reviewed; check here before writing something new and use items as examples. Without id: matches (all query words must match; profileKey keeps items for that profile), with whether they are installed. With id (or a share link): what it contains and adds and its plugins\' code (shortened; pluginId gives one plugin\'s full code).',
+      'Search shared plugins, bundles, profiles, chains and triggers; check before writing new code. Without id: search matches (all query words must match). With id or share link: details and code (pass pluginId for one plugin\'s full code).',
       z.object({
         id: z.string().trim().min(1).max(300).optional(),
         query: z.string().trim().max(100).optional(),
@@ -586,13 +603,16 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         limit: z.number().int().min(1).max(50).optional().describe('Defaults to 20.'),
       }).strict(),
       (args, requestClient) => manager.getMarketplace(requestClient, args),
+      { openWorld: true },
     ),
 
-    // No pack: plugins or profiles permission is checked per kind.
     {
       name: 'install_marketplace_item',
       title: 'Install from marketplace',
-      description: 'Install a marketplace item or share link: a plugin, bundle or profile, or a chain or trigger into profileKey. A plugin the user has with other code is kept and the shared one added as a copy. Unreviewed items, new publishers and plugin updates always wait for the user\'s approval. Tell the user what you install first.',
+      description: 'Install a marketplace item or share link (plugin, bundle, profile, or chain/trigger into profileKey). Tell the user what you install first; unreviewed/new/updated items always require approval.',
+      packs: ['plugins', 'profiles'],
+      destructive: false,
+      openWorld: true,
       schema: z.object({
         id: z.string().trim().min(1).max(300).describe('Item id from get_marketplace, or a share link.'),
         profileKey: profileKeyInput.optional().describe('Required for chains and triggers.'),
@@ -607,7 +627,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_profile',
       'Get profile',
-      'Without profileKey: every profile this client may use (also ones not open) and whether it is editable. With profileKey: its settings as save_profile takes them (server, gamemodes, ranks and gkits, join methods, dashboard and blocked plugins, default app settings) plus appSettings: the settings in use and which the user changed. Marketplace profiles are read-only.',
+      'Without profileKey: all permitted profiles and editability. With profileKey: server, gamemodes, ranks/gkits, join methods, dashboard/blocked plugins, defaults and appSettings. Marketplace profiles are read-only.',
       z.object({ profileKey: profileKeyInput.optional() }).strict(),
       (args, requestClient) => manager.getProfile(requestClient, args),
     ),
@@ -615,16 +635,17 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_profile',
       'Save profile',
-      'Create a profile (name and host, or host with detect to find gamemodes, join methods, version and premium by joining it), copy one (copyFrom) or edit one (profileKey). Fields left out keep their value; lists replace the whole list. A marketplace profile cannot be edited: offer an editable copy. Can be undone with changes.',
+      'Create (name + host, or host + detect), copy (copyFrom) or edit (profileKey) a profile. Omitted fields are kept; lists replace. Marketplace profiles are read-only (use copyFrom). Undoable with changes.',
       'profiles',
       saveProfileSchema,
       (args) => manager.saveProfile(client, args),
+      { destructive: false, openWorld: true },
     ),
 
     read(
       'get_alts',
       'Get alts',
-      'Find a profile\'s stored alts (query filters by name) with premium, whether a password is set (never the password), ranks, gkits and tags, plus the alt tags.',
+      'List/search stored alts for a profile (premium, hasPassword, ranks, gkits, tags) plus alt tags.',
       z.object({
         profileKey: profileKeyInput,
         query: z.string().trim().max(64).optional(),
@@ -636,7 +657,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_alts',
       'Save alts',
-      'Add, edit (rename, premium, ranks, gkits) or remove alts, and create, edit or delete alt tags, all or nothing. Ranks and gkits must exist in the profile. Passwords cannot be set here. For a bulk import write a plugin that calls script.requestAltUpdate. Can be undone with changes.',
+      'Add, edit or remove alts and alt tags (atomic). Ranks/gkits must exist in the profile; passwords cannot be set here. Undoable with changes.',
       'profiles',
       saveAltsSchema,
       (args) => manager.saveAlts(client, args),
@@ -645,17 +666,18 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_app_settings',
       'Save profile settings',
-      'Change or reset the user\'s own settings for one profile (Minecraft version, join delays, timeouts, proxy, kick rules); get_profile shows them under appSettings. Works on built-in profiles. Can be undone with changes.',
+      'Change or reset profile appSettings (version, delays, timeouts, proxy, kick rules). Works on built-in profiles; undoable with changes.',
       'profiles',
       saveAppSettingsSchema,
       (args) => manager.saveAppSettings(client, args),
+      { destructive: false },
     ),
 
-    // No pack: listing shows only this client's profiles; undoing checks plugins or profiles per change.
     {
       name: 'changes',
       title: 'Changes and undo',
-      description: 'Without revert: what assistants changed recently (plugins, settings, automations, profiles, alts), newest first. With revert: undo that change; it fails when the same things changed again since (pass force only after the user agrees to lose those). Undoing a created plugin or profile deletes it: confirm first.',
+      description: 'Without revert: recent assistant changes, newest first. With revert: undo that changeId (force only if user agrees to overwrite newer edits; confirm before undoing a created plugin/profile).',
+      packs: ['plugins', 'profiles'],
       schema: z.object({
         revert: z.string().uuid().optional().describe('changeId to undo.'),
         force: z.boolean().optional(),
@@ -671,7 +693,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_jnbot_reference',
       'Get JNbot reference',
-      'Documentation on demand. guide: how to work with JNbot (plugins, recordings, debugging, automations; read it before larger tasks); authoring: how to write plugins and the main APIs (read before save_plugin); examples: complete example plugins; builder: the BuildSpec format for build_structure; profileUi: Profile UI plugins (a profile\'s own views in the app); the other sections are full API types. Never guess members that are not documented.',
+      'Docs on demand. guide: working with JNbot; recordings: turning recordings into plugins; authoring: writing plugins (read before save_plugin); aiApi: script.llm & script.ai; examples: complete plugins; builder: BuildSpec format; profileUi: Profile UI views; other sections: full API types. Never guess undocumented members.',
       z.object({ section: z.enum(REFERENCE_SECTIONS) }).strict(),
       (args) => manager.getReference(String(args.section)),
     ),
@@ -679,8 +701,9 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'build_structure',
       title: 'Build structure',
-      description: 'Create, inspect, patch or check materials for a Minecraft BuildSpec (get_jnbot_reference "builder"). Modes: create (default with spec), get (read open build), patch (apply JSON Patch ops to open build), materials (block counts; pass profileKey+account or clientId to diff against inventory). Opens in Builder unless open is false; export saves .litematic/.schem.',
+      description: 'Create, inspect (get), patch (JSON Patch ops) or check materials (optionally diffed against bot/client inventory) for a BuildSpec (get_jnbot_reference "builder"). Opens in Builder unless open is false; export saves .litematic/.schem.',
       pack: 'observe',
+      destructive: false,
       schema: z.object({
         mode: z.enum(['create', 'get', 'patch', 'materials']).optional(),
         spec: z.record(z.string(), z.unknown()).optional(),
@@ -704,27 +727,33 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     // ---------------------------------------------------------------------------
     // App navigation, services, Minecraft client, launcher & servers
     // ---------------------------------------------------------------------------
-    read(
-      'navigate',
-      'Navigate JNbot',
-      'Open a page in the JNbot app for the user (e.g. after setting something up).',
-      z.object({
+    {
+      name: 'navigate',
+      title: 'Navigate JNbot',
+      description: 'Open a page in JNbot for the user (e.g. after setting something up).',
+      pack: 'observe',
+      destructive: false,
+      idempotent: true,
+      schema: z.object({
         page: z.enum(APP_PAGES),
         id: z.string().min(1).max(160).optional().describe('Item id for code (pluginId), recording, proxy_recording, or mc_server.'),
       }).strict(),
-      (args) => manager.navigate(args),
-    ),
+      handler: (args) => manager.navigate(args),
+    },
 
     {
       name: 'app_services',
       title: 'Proxy & Discord services',
       description: 'Check, start or stop JNbot Proxy and Discord Bot for a profile, or update Discord allowed/blocked roles (set_roles; tokens are never exposed).',
+      packs: ['observe', 'plugins'],
+      destructive: false,
+      openWorld: true,
       schema: z.object({
         service: z.enum(['proxy', 'discord']),
         action: z.enum(['status', 'start', 'stop', 'set_roles']),
         profileKey: profileKeyInput,
-        roles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: allowed Discord role IDs.'),
-        blockedRoles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: blocked Discord role IDs.'),
+        roles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: allowed role IDs.'),
+        blockedRoles: z.array(z.string().min(1).max(64)).max(100).optional().describe('discord set_roles: blocked role IDs.'),
         requestKey,
       }).strict().superRefine((v, ctx) => {
         if (v.action === 'set_roles' && v.service !== 'discord')
@@ -736,7 +765,9 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'minecraft_client',
       title: 'Live Minecraft client & recordings',
-      description: `Read or control a live JNbot Minecraft client, plus recordings/replays. Read modes (list, state, brain_status) need observe; control, record_*, replay_start and session_control require explicit client control permission. Control actions: ${CLIENT_CONTROL_ACTIONS.join(', ')}.`,
+      description: `Read or control a live JNbot Minecraft client, recordings/replays and AI brain. Read modes (list, state, brain_status) need observe; control/record/replay need client permission. Actions: ${CLIENT_CONTROL_ACTIONS.join(', ')}.`,
+      packs: ['observe', 'client'],
+      openWorld: true,
       schema: z.object({
         mode: z.enum([
           'list',
@@ -751,14 +782,14 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
           'brain_status',
           'brain_train',
         ]),
-        clientId: z.string().min(1).max(120).optional().describe('Client id or username (optional when only 1 client is connected).'),
-        include: z.array(z.enum(['inventory', 'entities', 'players', 'lookingAt', 'tasks'])).max(5).optional().describe('state: extra data to include.'),
-        action: z.enum(CLIENT_CONTROL_ACTIONS).optional().describe('control: action to run.'),
-        input: z.record(z.string(), z.unknown()).optional().describe('control: action parameters.'),
+        clientId: z.string().min(1).max(120).optional().describe('Client id or username (optional if 1 connected).'),
+        include: z.array(z.enum(['inventory', 'entities', 'players', 'lookingAt', 'tasks'])).max(5).optional().describe('state: extra data.'),
+        action: z.enum(CLIENT_CONTROL_ACTIONS).optional().describe('control: action.'),
+        input: z.record(z.string(), z.unknown()).optional().describe('control: action params.'),
         pluginId: pluginId.optional().describe('record_start (append take), replay_start, brain_status or brain_train.'),
-        name: z.string().trim().min(1).max(80).optional().describe('record_start: name for a new recording.'),
+        name: z.string().trim().min(1).max(80).optional().describe('record_start: new recording name.'),
         spatialMode: z.enum(['absolute', 'relative']).optional().describe('replay_start: positioning mode.'),
-        sessionId: z.string().min(1).max(120).optional().describe('session_control: session id from list.'),
+        sessionId: z.string().min(1).max(120).optional().describe('session_control: session id.'),
         sessionAction: z.enum(['pause', 'resume', 'stop']).optional().describe('session_control: action.'),
         requestKey,
       }).strict().superRefine((v, ctx) => {
@@ -775,11 +806,13 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'minecraft_launcher',
       title: 'Minecraft launcher & mods',
-      description: 'Set up and launch the JNbot Minecraft client, manage Fabric mods/modpacks, and read crash_report to diagnose launch crashes.',
+      description: 'Configure/launch the JNbot Minecraft client, manage Fabric mods/modpacks, and read crash_report to diagnose launch crashes.',
+      packs: ['observe', 'control'],
+      openWorld: true,
       schema: z.object({
         mode: z.enum(['status', 'versions', 'mods', 'search_mods', 'install_mod', 'remove_mod', 'configure', 'launch', 'stop', 'crash_report']),
         profileKey: profileKeyInput.optional().describe('launch/stop: profile to associate with.'),
-        version: z.string().min(1).max(40).optional().describe('Minecraft version (e.g. "1.21.4").'),
+        version: z.string().min(1).max(40).optional().describe('Minecraft version, e.g. "1.21.4".'),
         username: z.string().min(1).max(64).optional().describe('configure/launch: alt username.'),
         gamemode: z.string().max(64).nullable().optional(),
         ram: z.number().int().min(512).max(65536).optional().describe('Memory in MB.'),
@@ -806,7 +839,9 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'minecraft_server',
       title: 'Hosted Minecraft servers',
-      description: 'Manage local/hosted Minecraft servers: list, detail, logs, create (needs EULA confirmation), start/stop/restart/delete, console command, Modrinth server plugins, and tunnel invites.',
+      description: 'Manage local/hosted Minecraft servers: list, detail, logs, create (needs EULA confirmation), start/stop/restart/delete, console command, Modrinth plugins and tunnel invites.',
+      packs: ['observe', 'control'],
+      openWorld: true,
       schema: z.object({
         mode: z.enum([
           'list',
@@ -830,12 +865,12 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
         version: z.string().min(1).max(40).optional().describe('create: Minecraft version.'),
         memoryMB: z.number().int().min(512).max(65536).optional(),
         onlineMode: z.boolean().optional(),
-        eulaAccepted: z.boolean().optional().describe('create: must be true after user accepts Minecraft EULA.'),
-        deleteFiles: z.boolean().optional().describe('delete: also remove server files from disk.'),
-        command: z.string().min(1).max(500).optional().describe('command: console command (no leading slash).'),
+        eulaAccepted: z.boolean().optional().describe('create: true only after user accepts Minecraft EULA.'),
+        deleteFiles: z.boolean().optional().describe('delete: also delete server files.'),
+        command: z.string().min(1).max(500).optional().describe('command: console command (no leading /).'),
         query: z.string().min(1).max(120).optional().describe('search_plugins: Modrinth query.'),
         projectId: z.string().min(1).max(120).optional().describe('install_plugin/remove_plugin: Modrinth projectId.'),
-        versionId: z.string().min(1).max(120).optional().describe('install_plugin: optional specific versionId.'),
+        versionId: z.string().min(1).max(120).optional().describe('install_plugin: specific versionId.'),
         invite: z.string().min(1).max(500).optional().describe('join_invite: jnbot-mc invite code.'),
         limit: z.number().int().min(1).max(300).optional(),
         requestKey,
@@ -856,5 +891,5 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     },
   ];
 
-  return tools.filter((tool) => isPackPermitted(client.permissions, tool.pack));
+  return tools.filter((tool) => isPackPermitted(client.permissions, tool.pack, tool.packs));
 }

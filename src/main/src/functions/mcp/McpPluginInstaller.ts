@@ -323,18 +323,18 @@ export class McpPluginInstaller {
 
     if (scriptType === 'action') {
       errors.push(...this.actionContract(sourceFile));
-      const directBotMembers = this.directBotMembers(sourceFile);
-      const supportedBotMembers = this.publicBotMembers();
-      for (const member of directBotMembers)
-        if (!supportedBotMembers.has(member))
-          errors.push(
-            `Unknown bot API: bot.${member}. Read get_jnbot_reference section "authoring" or "botApi" before retrying.`,
-          );
-      if (/bot\.chat\s*\(\s*['"]\//.test(source) && /(?:onceWithTimeout|\.once)\s*\(\s*['"]windowOpen['"]/.test(source))
-        errors.push(
-          'Use await bot.openWindow(command, options) instead of bot.chat(command) followed by a windowOpen wait.',
-        );
     }
+    const directBotMembers = this.directBotMembers(sourceFile);
+    const supportedBotMembers = this.publicBotMembers();
+    for (const member of directBotMembers)
+      if (!supportedBotMembers.has(member))
+        errors.push(
+          `Unknown bot API: bot.${member}. Read get_jnbot_reference section "authoring" or "botApi" before retrying.`,
+        );
+    if (/bot\.chat\s*\(\s*['"]\//.test(source) && /(?:onceWithTimeout|\.once)\s*\(\s*['"]windowOpen['"]/.test(source))
+      errors.push(
+        'Use await bot.openWindow(command, options) instead of bot.chat(command) followed by a windowOpen wait.',
+      );
     const supportedScriptMembers = this.publicScriptMembers();
     for (const member of this.directScriptMembers(sourceFile))
       if (!supportedScriptMembers.has(member))
