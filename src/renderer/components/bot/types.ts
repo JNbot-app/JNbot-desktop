@@ -96,4 +96,5 @@ export interface TabRef {
   update: (data: any) => void;
 }
 
-export type TabKey = 'info' | 'chat' | 'actions' | 'inventory' | 'movement' | 'triggers' | 'map' | 'code' | 'profile';
+/** `ext:<pluginId>` is the tab of a UI extension. */
+export type TabKey = 'info' | 'chat' | 'actions' | 'inventory' | 'movement' | 'triggers' | 'map' | 'code' | `ext:${string}`;

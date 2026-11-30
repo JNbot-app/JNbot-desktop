@@ -1,7 +1,7 @@
 import type { UiNode } from 'common/uiExtension';
 
 /** Views remembered; each tree is capped by the host (UI_LIMITS), so this stays small. */
-const MAX_VIEWS = 8;
+const MAX_VIEWS = 16;
 const views = new Map<string, UiNode | null>();
 
 /**

@@ -151,7 +151,7 @@ export const saveProfileSchema = z.object({
   scripts: z.array(z.object({ pluginId: plainPluginId, hidden: z.boolean().optional().describe('Hide from the dashboard; still usable by chains.') }).strict()).max(100).optional().describe('The full, ordered list of plugins on the profile\'s dashboard.'),
   disallowedPlugins: z.array(plainPluginId).max(200).optional().describe('Full list of plugins that may not run on this profile.'),
   botExtension: plainPluginId.nullable().optional().describe('Plugin loaded into every bot of this profile to extend or override bot methods; null removes it.'),
-  profileUi: plainPluginId.nullable().optional().describe('Profile UI plugin (scriptType profileUi) that adds the profile\'s own views to the player profile, dashboard and bot panel; null removes it.'),
+  profileUi: z.array(plainPluginId).max(20).optional().describe('The profile\'s own UI extensions (scriptType profileUi), in order: views for the player profile, dashboard and bot panel. Replaces the list; [] removes them.'),
   appSettingsDefaults: z.record(z.string(), z.unknown()).optional().describe('Replaces the profile\'s default app settings. Keys: version, ip, port, serverIpRotation, retryOnLoginFail, auto_v4guard, autoResourcePackAccept, joinServerTimeout, join_delay, join_delay_premium, delay_between_actions (ms), kickBehaviour { defaultAction, rules: [{ id, kickMessage, action }] } with action 0|1|2, proxy { enabled, urls }.'),
   detect: z.object({
     account: accountName.optional().describe('A stored premium alt, signed in to Microsoft in JNbot, to look with.'),

@@ -3,6 +3,7 @@ import { Form, Input, Modal, Select, Segmented, Typography } from 'antd';
 import {
   ThunderboltOutlined,
   FileTextOutlined,
+  AppstoreOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { pluginInfoError } from '../../common/pluginInfoLimits';
@@ -33,13 +34,16 @@ const CreateMacroDialog: React.FC<{
     {},
   );
   const selectedLanguage = Form.useWatch('language', form);
+  const selectedScriptType = Form.useWatch('scriptType', form);
   const currentFolder = useSettingsStore((state) => state.pluginsUi.folder);
   const actions = usePluginActions();
 
   const onCreate = async () => {
     const { name, description, language } = form.getFieldsValue();
+    const picked = form.getFieldValue('scriptType');
+    // Recordings are scripts, and components cannot be UI extensions.
     const scriptType =
-      language === 'recording' ? 'script' : form.getFieldValue('scriptType');
+      language === 'recording' || (language === 'components' && picked === 'profileUi') ? 'script' : picked;
     const err = pluginInfoError(name, description);
     if (err) {
       setError(err);
@@ -74,6 +78,7 @@ const CreateMacroDialog: React.FC<{
       if (selectedFolder) {
         actions.movePlugin(response.pluginId, selectedFolder);
       }
+      if (scriptType === 'profileUi') actions.setExtension(response.pluginId, true);
 
       window.ipcRenderer.action('GET_MACROS');
       onClose();
@@ -150,7 +155,7 @@ const CreateMacroDialog: React.FC<{
         <Form.Item
           name="scriptType"
           label="Type"
-          hidden={selectedLanguage === 'recording'}
+          hidden={selectedLanguage === 'recording' || selectedLanguage === 'components'}
         >
           <Segmented
             block
@@ -161,6 +166,7 @@ const CreateMacroDialog: React.FC<{
                 label: 'Action',
                 icon: <ThunderboltOutlined />,
               },
+              { value: 'profileUi', label: 'UI extension', icon: <AppstoreOutlined /> },
             ]}
           />
         </Form.Item>
@@ -168,7 +174,9 @@ const CreateMacroDialog: React.FC<{
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {selectedLanguage === 'recording'
             ? 'Record a task in the JNbot client and replay it on clients or bots.'
-            : 'Actions are short scripts you can run while a bot is online. Plugins run as full scripts.'}
+            : selectedScriptType === 'profileUi'
+              ? 'UI extensions add views to the dashboard, bot panel and player profile of the profiles you show them on.'
+              : 'Actions are short scripts you can run while a bot is online. Plugins run as full scripts.'}
         </Typography.Text>
       </Form>
     </Modal>

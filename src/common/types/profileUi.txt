@@ -1,11 +1,13 @@
 // ─── Profile UI extension API ───────────────────────────────────────────
 //
-// A Profile UI extension adds views to the app for one profile. Export the
-// views you want; every one is optional:
+// A Profile UI extension adds views to the app. A profile shows its own
+// extensions plus the ones the user turned on for it. Export the views you
+// want; every one is optional:
 //
 //   export default defineExtension({
+//     title: 'Votes',                                              // section and tab name
 //     player: ({ username }) => <Card title={username}>…</Card>,  // player drawer
-//     dashboard: () => <Grid>…</Grid>,                             // dashboard
+//     dashboard: () => <Grid>…</Grid>,                             // dashboard section
 //     bot: ({ username, botId }) => <Stack>…</Stack>,              // bot panel tab
 //   })
 //
@@ -329,6 +331,21 @@ interface AltInfo {
 /** The profile's accounts. Passwords are never included. */
 declare function useAlts(): AltInfo[];
 
+interface CooldownInfo {
+  id: string;
+  name: string;
+  /** The plugin it runs. */
+  pluginId: string;
+  /** `cooldown` restarts when it runs; `schedule` runs at set times. */
+  kind: 'cooldown' | 'schedule';
+  /** When it is ready (ms since 1970); in the past when it is ready now. */
+  readyAt: number;
+  /** Runs its plugin by itself when ready. */
+  autoStart: boolean;
+}
+/** The profile's cooldowns and schedules (Automation), kept up to date. */
+declare function useCooldowns(): CooldownInfo[];
+
 /** This extension's option values (from Configuration in the plugin settings), kept up to date. */
 declare function useOptions<T = Record<string, any>>(): T;
 
@@ -437,6 +454,8 @@ declare const app: {
 interface PlayerViewProps { username: string }
 interface BotViewProps { username: string; botId: number }
 interface Extension {
+  /** Name of the dashboard section and bot tab (at most 40 characters). Default: the plugin name. */
+  title?: string;
   /** The player drawer, opened by clicking a player name anywhere. */
   player?: (props: PlayerViewProps) => UiElement | null;
   /** A section on the dashboard. */

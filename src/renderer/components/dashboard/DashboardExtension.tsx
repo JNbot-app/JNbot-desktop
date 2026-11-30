@@ -1,17 +1,20 @@
-import { FC } from 'react';
+import { FC, Fragment } from 'react';
 import ExtensionOptionsButton from '../uiExtension/ExtensionOptionsButton';
 import ExtensionSurface from '../uiExtension/ExtensionSurface';
-import { useExtensionSurfaces } from '../uiExtension/useExtensionSurfaces';
+import { useSurfaceExtensions } from '../uiExtension/useExtensions';
 import SectionHeading from './SectionHeading';
 
-/** The active profile's own dashboard section, when its UI extension has one. */
+/** A dashboard section per UI extension of the active profile that has one. */
 const DashboardExtension: FC = () => {
-  const { profileKey, name, surfaces } = useExtensionSurfaces();
-  if (!surfaces?.includes('dashboard')) return null;
+  const { profileKey, extensions } = useSurfaceExtensions('dashboard');
   return (
     <>
-      <SectionHeading extra={<ExtensionOptionsButton />}>{name || 'Profile'}</SectionHeading>
-      <ExtensionSurface profileKey={profileKey} surface="dashboard" />
+      {extensions?.map((extension) => (
+        <Fragment key={extension.pluginId}>
+          <SectionHeading extra={<ExtensionOptionsButton extension={extension} />}>{extension.title}</SectionHeading>
+          <ExtensionSurface profileKey={profileKey} pluginId={extension.pluginId} surface="dashboard" />
+        </Fragment>
+      ))}
     </>
   );
 };

@@ -12,9 +12,8 @@ import {
 } from '@ant-design/icons';
 import { Flex } from 'antd';
 import botEvents from '../../utils/botEvents';
-import { selectJNdata, useSettingsStore } from '../../redux/settings';
 import ExtensionOptionsButton from '../uiExtension/ExtensionOptionsButton';
-import { useExtensionSurfaces } from '../uiExtension/useExtensionSurfaces';
+import { useSurfaceExtensions } from '../uiExtension/useExtensions';
 import type { BotInfo, ChatData, TabKey } from './types';
 
 // Sections are code-split so only the one being viewed is ever loaded.
@@ -86,39 +85,37 @@ export const BOT_SECTIONS: BotSection[] = [
   },
 ];
 
-/** The bot sections, plus the profile's own one when its UI extension has a bot view. */
+/** The bot sections, plus a tab per UI extension of the active profile with a bot view. */
 export function useBotSections(): BotSection[] {
-  const { profileKey, surfaces } = useExtensionSurfaces();
-  const label = useSettingsStore((state) => {
-    const data = selectJNdata(state)?.data?.[profileKey];
-    return data?.shortName || data?.name || 'Profile';
-  });
-  const hasBotView = !!surfaces?.includes('bot');
+  const { profileKey, extensions } = useSurfaceExtensions('bot');
   return useMemo(
     () =>
-      hasBotView
+      extensions?.length
         ? [
             ...BOT_SECTIONS,
-            {
-              key: 'profile',
-              label,
-              icon: <ApiOutlined />,
-              render: (bot) => (
-                <>
-                  <Flex justify="end">
-                    <ExtensionOptionsButton />
-                  </Flex>
-                  <ExtensionSurface
-                    profileKey={profileKey}
-                    surface="bot"
-                    props={{ username: bot.username, botId: bot.botId }}
-                  />
-                </>
-              ),
-            },
+            ...extensions.map(
+              (extension): BotSection => ({
+                key: `ext:${extension.pluginId}`,
+                label: extension.title,
+                icon: <ApiOutlined />,
+                render: (bot) => (
+                  <>
+                    <Flex justify="end">
+                      <ExtensionOptionsButton extension={extension} />
+                    </Flex>
+                    <ExtensionSurface
+                      profileKey={profileKey}
+                      pluginId={extension.pluginId}
+                      surface="bot"
+                      props={{ username: bot.username, botId: bot.botId }}
+                    />
+                  </>
+                ),
+              }),
+            ),
           ]
         : BOT_SECTIONS,
-    [hasBotView, label, profileKey],
+    [extensions, profileKey],
   );
 }
 

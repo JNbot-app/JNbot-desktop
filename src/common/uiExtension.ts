@@ -121,6 +121,8 @@ export interface UiMountRequest {
   /** Client-chosen id, unique per client. */
   mountId: string;
   profileKey: string;
+  /** The extension to show; ignored for a preview. */
+  pluginId?: string;
   surface: UiSurface;
   props?: Record<string, unknown>;
   platform: UiPlatform;
@@ -138,14 +140,48 @@ export interface UiEventRequest {
   args?: unknown[];
 }
 
-export interface UiSurfacesResult {
-  /** Plugin id of the profile's extension, if it has one. */
-  pluginId?: string;
-  /** The extension's name, e.g. as the dashboard section title. */
-  name?: string;
+/** One extension shown on a profile. */
+export interface UiExtensionInfo {
+  pluginId: string;
+  /** The extension's `title`, else its plugin name: the dashboard section and bot tab label. */
+  title: string;
   surfaces: UiSurface[];
   /** The extension's option schema, when it has options. */
   config?: PluginOptionSchema;
+}
+
+/** Answer of `UI_EXT_SURFACES`: the profile's extensions that started, in display order. */
+export interface UiSurfacesResult {
+  extensions: UiExtensionInfo[];
+}
+
+/** Per-profile plugin state; `extension` turns a UI extension on or off for that profile. */
+export type UiPluginData = Record<string, { extension?: boolean } | undefined> | undefined;
+
+/**
+ * The UI extensions a profile shows, in order: the profile's own ones unless
+ * the user turned them off, then library extensions the user turned on.
+ * Library extensions are off by default as most are made for one profile.
+ */
+export function enabledExtensions<S extends { pluginId: string }>(
+  own: S[] | undefined,
+  library: { pluginId: string; scriptType?: string }[],
+  pluginData: UiPluginData,
+  disallowed: string[] = [],
+): { pluginId: string; script?: S }[] {
+  const list: { pluginId: string; script?: S }[] = [];
+  const seen = new Set(disallowed);
+  for (const script of own ?? [])
+    if (!seen.has(script.pluginId) && pluginData?.[script.pluginId]?.extension !== false) {
+      seen.add(script.pluginId);
+      list.push({ pluginId: script.pluginId, script });
+    }
+  for (const plugin of library)
+    if (plugin.scriptType === 'profileUi' && !seen.has(plugin.pluginId) && pluginData?.[plugin.pluginId]?.extension) {
+      seen.add(plugin.pluginId);
+      list.push({ pluginId: plugin.pluginId });
+    }
+  return list;
 }
 
 /** Bot events an extension can listen to with `useBotEvent`. */

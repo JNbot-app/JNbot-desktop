@@ -235,8 +235,8 @@ const ProfileWizard = () => {
               )}
               {section === 'profileUi' && (
                 <StepProfileUi
-                  value={profile.profileUiAction}
-                  onChange={(profileUiAction) => patch({ profileUiAction })}
+                  value={profile.profileUiActions ?? []}
+                  onChange={(profileUiActions) => patch({ profileUiActions: profileUiActions.length ? profileUiActions : undefined })}
                 />
               )}
               {section === 'botExtension' && (

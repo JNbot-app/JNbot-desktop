@@ -1645,7 +1645,11 @@ function Dashboard() {
   );
 }
 
-export default defineExtension({ player: Player, dashboard: Dashboard });
+export default defineExtension({
+  // title: 'Stats', // name of the dashboard section and bot tab; default: the plugin name
+  player: Player,
+  dashboard: Dashboard,
+});
 `,
       };
     else if (scriptType === 'botExtension')

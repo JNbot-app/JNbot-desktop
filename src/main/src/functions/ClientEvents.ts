@@ -1347,7 +1347,8 @@ class ClientEvents_ {
         if (kind === 'profile' && !this.accessControl.hasPermission(originAddress, MANAGE_PROFILES)) {
           throw new Error('This device is not allowed to install profiles.');
         }
-        if ((kind === 'chain' || kind === 'trigger') && input.profileKey) {
+        // Chains and triggers install into it; UI extensions get turned on for it.
+        if (kind !== 'profile' && input.profileKey) {
           this.accessControl.assertProfile(originAddress, input.profileKey);
         }
       }),

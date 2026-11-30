@@ -285,6 +285,15 @@ async function installPlugins(
   return { ids, added };
 }
 
+/** Turn newly installed UI extensions on for the profile they were installed from. */
+function enableExtensions(ctx: ShareContext, pluginIds: Iterable<string>, profileKey?: string) {
+  if (!profileKey) return;
+  const patches = [...pluginIds]
+    .filter((pluginId) => ctx.macros.readPluginInfo(pluginId)?.scriptType === 'profileUi')
+    .map((pluginId) => ({ path: ['pluginData', pluginId, 'extension'], value: true }));
+  if (patches.length) ctx.settings.updateProfileSettings(profileKey, patches);
+}
+
 function profileSettings(ctx: ShareContext, profileKey?: string) {
   if (!profileKey) throw new Error('A profile is required.');
   return ctx.settings.getProfileSettings(profileKey);
@@ -317,6 +326,7 @@ const plugin: ShareKindHandler = {
     const { ids, added } = await installPlugins(envelope, input, ctx);
     const localId = ids.get(envelope.plugins[0].source.pluginId);
     if (!localId || !added.has(localId)) throw new Error(NOTHING_INSTALLED);
+    enableExtensions(ctx, [localId], input.profileKey);
     return localId;
   },
 };
@@ -355,6 +365,7 @@ const bundle: ShareKindHandler = {
     const folder = input.existingRef ?? envelope.meta.title.trim().slice(0, 100);
     const { added } = await installPlugins(envelope, input, ctx);
     if (!added.size) throw new Error(NOTHING_INSTALLED);
+    enableExtensions(ctx, added, input.profileKey);
     const pluginMetadata = { ...ctx.settings.shared.pluginMetadata };
     for (const pluginId of added) pluginMetadata[pluginId] = { ...pluginMetadata[pluginId], folder };
     ctx.settings.updateShared({ pluginMetadata }, true);

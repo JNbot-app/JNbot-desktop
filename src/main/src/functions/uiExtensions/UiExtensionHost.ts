@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import type { Address } from '../../../../common/messaging';
 import { USE_ACTIVE_BOTS, USE_SCRIPTS } from '../../../../common/clientPermissions';
+import { reminderDueAt } from '../../../../common/cooldowns';
 import { presetValues } from '../../../../common/pluginPresets';
 import { isPluginDisallowed } from '../../../../common/profiles';
 import type { ProfileScript } from '../../../../common/profileScripts';
@@ -11,9 +12,11 @@ import {
   UI_EXT_RENDER_EVENT,
   UI_LIMITS,
   UI_SURFACES,
+  enabledExtensions,
   isHttpUrl,
   sanitizeUiTree,
   type UiEventRequest,
+  type UiExtensionInfo,
   type UiHostRequest,
   type UiLogMessage,
   type UiMountRequest,
@@ -34,8 +37,8 @@ import { UiSandbox, type SandboxInput } from './UiSandbox';
 import { UiExtensionStorage } from './UiExtensionStorage';
 import { isAllowedHost, secureFetch, type FetchRequest, type FetchResult } from './secureFetch';
 
-type Topic = 'bots' | 'plugins' | 'alts' | 'options';
-const TOPICS = new Set<string>(['bots', 'plugins', 'alts', 'options']);
+type Topic = 'bots' | 'plugins' | 'alts' | 'options' | 'cooldowns';
+const TOPICS = new Set<string>(['bots', 'plugins', 'alts', 'options', 'cooldowns']);
 
 /** Keep a runtime around this long after its last view closes, so reopening is instant. */
 const IDLE_MS = 60_000;
@@ -71,6 +74,8 @@ interface Runtime {
   profileKey: string;
   pluginId: string;
   info: MacroInfo;
+  /** The extension's own `title`, once it started. */
+  title?: string;
   hash: string;
   preview: boolean;
   sandbox: UiSandbox;
@@ -103,9 +108,11 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 /**
  * Runs Profile UI extensions and connects them to the clients showing them.
  *
- * One sandbox runs per profile extension and serves every view of it (the
- * player drawer, the dashboard, a bot panel, on desktop and mobile), so their
- * fetch cache and state are shared and an idle profile costs nothing.
+ * A profile shows its own extensions plus the library ones the user turned on
+ * (see `enabledExtensions`). One sandbox runs per extension of a profile and
+ * serves every view of it (the player drawer, the dashboard, a bot panel, on
+ * desktop and mobile), so their fetch cache and state are shared and an idle
+ * profile costs nothing.
  * Clients mount a surface, receive render trees on `UI_EXT_RENDER_EVENT` and
  * send events back. Anything that changes the app (running plugins, chat,
  * opening pages) only works shortly after the user clicked something in that
@@ -132,7 +139,9 @@ export class UiExtensionHost {
     settings.on('shared', () => {
       for (const runtime of this.runtimes.values()) this.refreshTopics(runtime.profileKey);
     });
-    settings.on('JNdata', () => this.reloadChangedProfiles());
+    settings.on('JNdata', () => {
+      for (const runtime of [...this.runtimes.values()]) this.closeIfRemoved(runtime);
+    });
     backendMessaging.router.onUnregister((address) => {
       for (const mount of [...this.mounts.values()])
         if (mount.client === address) this.unmount({ mountId: mount.mountId }, address);
@@ -143,18 +152,22 @@ export class UiExtensionHost {
 
   async surfaces(profileKey: string, origin?: Address): Promise<UiSurfacesResult> {
     this.access.assertProfile(origin, profileKey);
-    const runtime = await this.profileRuntime(profileKey).catch((error) => {
-      console.warn(`[ui-ext] surfaces(${profileKey}): loading the extension failed:`, error);
-      return null;
-    });
-    if (!runtime) return { surfaces: [] };
-    const surfaces = await runtime.ready.catch((error) => {
-      console.warn(`[ui-ext] surfaces(${profileKey}): extension did not start:`, error?.message ?? error);
-      return [];
-    });
-    this.scheduleIdle(runtime);
-    const config = runtime.info.config?.length ? runtime.info.config : undefined;
-    return { pluginId: runtime.pluginId, name: runtime.info.name, surfaces, config };
+    const extensions = await Promise.all(
+      this.profileScripts(profileKey).map(async ({ pluginId }): Promise<UiExtensionInfo | null> => {
+        try {
+          const runtime = await this.profileRuntime(profileKey, pluginId);
+          if (!runtime) return null;
+          const surfaces = await runtime.ready;
+          this.scheduleIdle(runtime);
+          const config = runtime.info.config?.length ? runtime.info.config : undefined;
+          return { pluginId, title: runtime.title || runtime.info.name, surfaces, config };
+        } catch (error) {
+          console.warn(`[ui-ext] surfaces(${profileKey}): ${pluginId} did not start:`, (error as Error)?.message ?? error);
+          return null;
+        }
+      }),
+    );
+    return { extensions: extensions.filter((extension) => !!extension?.surfaces.length) as UiExtensionInfo[] };
   }
 
   async mount(request: UiMountRequest, origin: Address = 0 as Address): Promise<UiMountResult> {
@@ -166,7 +179,7 @@ export class UiExtensionHost {
     try {
       runtime = request.preview
         ? await this.previewRuntime(key, request)
-        : await this.profileRuntime(request.profileKey);
+        : await this.profileRuntime(request.profileKey, String(request.pluginId ?? ''));
       if (!runtime) return { ok: false, reason: 'none' };
       const surfaces = await runtime.ready;
       if (!surfaces.includes(request.surface)) {
@@ -237,30 +250,30 @@ export class UiExtensionHost {
 
   // ---- runtimes ---------------------------------------------------------------
 
-  private profileScript(profileKey: string): ProfileScript | null {
+  /** The extensions the profile shows: its own plus the library ones turned on. */
+  private profileScripts(profileKey: string): ProfileScript[] {
     const data = this.settings.JNdata?.data?.[profileKey];
-    const script = data?.profileUiAction;
-    return script && !isPluginDisallowed(data, script.pluginId) ? script : null;
+    const { pluginData } = this.settings.getProfileSettings(profileKey);
+    return enabledExtensions(data?.profileUiActions, this.macros.toList(), pluginData, data?.disallowedPlugins).map(
+      ({ pluginId, script }) => script ?? { id: pluginId, pluginId, source: { kind: 'plugin', pluginId } },
+    );
   }
 
-  /** The profile's extension, (re)loaded when its code changed. */
-  private profileRuntime(profileKey: string): Promise<Runtime | null> {
-    const inFlight = this.loading.get(profileKey);
+  /** One extension of the profile, (re)loaded when its code changed. */
+  private profileRuntime(profileKey: string, pluginId: string): Promise<Runtime | null> {
+    const key = `${profileKey}\0${pluginId}`;
+    const inFlight = this.loading.get(key);
     if (inFlight) return inFlight;
-    const load = this.loadProfileRuntime(profileKey).finally(() => this.loading.delete(profileKey));
-    this.loading.set(profileKey, load);
+    const load = this.loadProfileRuntime(key, profileKey, pluginId).finally(() => this.loading.delete(key));
+    this.loading.set(key, load);
     return load;
   }
 
-  private async loadProfileRuntime(profileKey: string): Promise<Runtime | null> {
-    const script = this.profileScript(profileKey);
-    const existing = this.runtimes.get(profileKey);
+  private async loadProfileRuntime(key: string, profileKey: string, pluginId: string): Promise<Runtime | null> {
+    const script = this.profileScripts(profileKey).find((candidate) => candidate.pluginId === pluginId);
+    const existing = this.runtimes.get(key);
     if (!script) {
-      const data = this.settings.JNdata?.data?.[profileKey];
-      console.info(
-        `[ui-ext] ${profileKey}: no extension`,
-        !data ? '(profile not in JNdata)' : !data.profileUiAction ? '(no profileUiAction)' : `(plugin ${data.profileUiAction.pluginId} is disallowed)`,
-      );
+      console.info(`[ui-ext] ${profileKey}: extension ${pluginId} is not turned on`);
       existing?.dispose();
       return null;
     }
@@ -275,14 +288,14 @@ export class UiExtensionHost {
     const hash = sha(JSON.stringify([code, info.network ?? [], info.config ?? []]));
     if (existing && existing.hash === hash) return existing;
     console.info(`[ui-ext] ${profileKey}: starting "${info.name}" (${script.source.kind}, ${code.length} chars)`);
-    const runtime = await this.createRuntime(profileKey, profileKey, info, code, hash, false);
+    const runtime = await this.createRuntime(key, profileKey, info, code, hash, false);
     if (existing) {
       // Move open views to the new code.
       for (const mount of existing.mounts) this.attach(mount, runtime);
       existing.mounts.clear();
       existing.dispose();
     }
-    this.runtimes.set(profileKey, runtime);
+    this.runtimes.set(key, runtime);
     return runtime;
   }
 
@@ -310,7 +323,10 @@ export class UiExtensionHost {
     });
     ready.catch(() => undefined);
     const offSettings = () => this.settings.off(`profile:settings:${profileKey}`, onSettings);
-    const onSettings = () => this.refreshTopics(profileKey);
+    const onSettings = () => {
+      this.closeIfRemoved(runtime);
+      this.refreshTopics(profileKey);
+    };
     this.settings.on(`profile:settings:${profileKey}`, onSettings);
 
     const runtime: Runtime = {
@@ -408,19 +424,16 @@ export class UiExtensionHost {
     runtime.dispose();
   }
 
-  private reloadChangedProfiles() {
-    for (const runtime of [...this.runtimes.values()]) {
-      if (runtime.preview) continue;
-      const script = this.profileScript(runtime.profileKey);
-      if (script?.pluginId === runtime.pluginId) continue;
-      // The profile dropped or replaced its extension: close its views.
-      for (const mount of runtime.mounts) {
-        this.mounts.delete(mount.key);
-        this.sendRender(mount, { mountId: mount.mountId, tree: null }, true);
-      }
-      runtime.mounts.clear();
-      runtime.dispose();
+  /** Close the views of an extension that was removed or turned off. */
+  private closeIfRemoved(runtime: Runtime) {
+    if (runtime.preview || runtime.dead) return;
+    if (this.profileScripts(runtime.profileKey).some((script) => script.pluginId === runtime.pluginId)) return;
+    for (const mount of runtime.mounts) {
+      this.mounts.delete(mount.key);
+      this.sendRender(mount, { mountId: mount.mountId, tree: null }, true);
     }
+    runtime.mounts.clear();
+    runtime.dispose();
   }
 
   // ---- sandbox output ---------------------------------------------------------
@@ -441,6 +454,7 @@ export class UiExtensionHost {
     }
     switch (op) {
       case 'ready':
+        if (typeof data?.title === 'string') runtime.title = data.title.trim().slice(0, 40) || undefined;
         resolveReady(Array.isArray(data?.surfaces) ? data.surfaces : []);
         return;
       case 'fatal':
@@ -823,6 +837,15 @@ export class UiExtensionHost {
           plugin: 'SCRIPT_NAME' in bot ? bot.SCRIPT_NAME : undefined,
           pluginId: 'PLUGIN_ID' in bot ? bot.PLUGIN_ID : undefined,
           minecraft: bot.origin === 'minecraft',
+        }));
+      case 'cooldowns':
+        return (this.settings.getProfileSettings(runtime.profileKey).reminders ?? []).map((reminder) => ({
+          id: reminder.id,
+          name: reminder.name,
+          pluginId: reminder.pluginId,
+          kind: reminder.kind === 'schedule' ? 'schedule' : 'cooldown',
+          readyAt: reminderDueAt(reminder),
+          autoStart: !!reminder.autoStart,
         }));
       case 'plugins': {
         const running = new Set(

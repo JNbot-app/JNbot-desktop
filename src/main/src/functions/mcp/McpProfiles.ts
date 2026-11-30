@@ -36,7 +36,7 @@ export type ProfileInput = {
   scripts?: Array<{ pluginId: string; hidden?: boolean }>;
   disallowedPlugins?: string[];
   botExtension?: string | null;
-  profileUi?: string | null;
+  profileUi?: string[];
   appSettingsDefaults?: Record<string, unknown>;
   dryRun?: boolean;
 };
@@ -126,7 +126,7 @@ export class McpProfiles {
   /** The profile as the assistant edits it: plugin references by pluginId, no bundled code. */
   view(profileKey: string, profile = this.settings.profiles.get(profileKey)) {
     const data: JNdataDataSection | undefined = profile && !profile.sourceProfileId
-      ? { ...profile.data, scripts: profile.scripts, botExtensionAction: profile.botExtensionAction, profileUiAction: profile.profileUiAction, disallowedPlugins: profile.disallowedPlugins }
+      ? { ...profile.data, scripts: profile.scripts, botExtensionAction: profile.botExtensionAction, profileUiActions: profile.profileUiActions, disallowedPlugins: profile.disallowedPlugins }
       : this.settings.JNdata.data[profileKey];
     if (!data) throw new McpInputError('Unknown profile.', { field: 'profileKey', correction: 'Use a profileKey from get_profile.' });
     const ranksGkits: JNdataServer = (profile && !profile.sourceProfileId ? profile.gamemodes : this.settings.JNdata.servers[profileKey]) ?? {};
@@ -163,7 +163,7 @@ export class McpProfiles {
         .map((script) => ({ ...ref(script), ...(script.hidden ? { hidden: true } : {}) })),
       disallowedPlugins: data.disallowedPlugins ?? [],
       botExtension: data.botExtensionAction ? ref(data.botExtensionAction) : null,
-      profileUi: data.profileUiAction ? ref(data.profileUiAction) : null,
+      profileUi: (data.profileUiActions ?? []).map(ref),
       appSettingsDefaults: data.appSettingsDefaults ?? {},
       ...(this.settings.JNdata.data[profileKey] ? {
         accountCount: this.settings.getAltsWithDataForProfile(profileKey).length,
@@ -297,10 +297,12 @@ export class McpProfiles {
       profile.botExtensionAction = input.botExtension === null
         ? undefined
         : reference('botExtension', input.botExtension, ['botExtension', 'action'], profile.botExtensionAction ? [profile.botExtensionAction] : []);
-    if (input.profileUi !== undefined)
-      profile.profileUiAction = input.profileUi === null
-        ? undefined
-        : reference('profileUi', input.profileUi, ['profileUi'], profile.profileUiAction ? [profile.profileUiAction] : []);
+    if (input.profileUi) {
+      if (new Set(input.profileUi).size !== input.profileUi.length)
+        throw new McpInputError('An extension can only be on a profile once.', { field: 'profileUi' });
+      const current = profile.profileUiActions ?? [];
+      profile.profileUiActions = input.profileUi.map((pluginId) => reference('profileUi', pluginId, ['profileUi'], current));
+    }
 
     return normalizeProfileGamemodes(profile);
   }

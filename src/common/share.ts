@@ -361,6 +361,10 @@ export function pluginChoices(
   };
 }
 
+/** Chains and triggers install into the active profile, and UI extensions get turned on for it. */
+export const shareInstallProfile = (kind: ShareKind, profileKey?: string | null): { profileKey?: string } =>
+  kind !== 'profile' && profileKey ? { profileKey } : {};
+
 export interface ShareInstallInput {
   id: string;
   decisions: Array<{
@@ -371,7 +375,7 @@ export interface ShareInstallInput {
     acceptUnverified: boolean;
   }>;
   trustPublisher?: boolean;
-  /** Target profile for chains and triggers. */
+  /** Target profile for chains and triggers; installed UI extensions are turned on for it. */
   profileKey?: string;
 }
 

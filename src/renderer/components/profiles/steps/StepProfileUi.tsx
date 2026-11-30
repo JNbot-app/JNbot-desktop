@@ -1,10 +1,11 @@
 import { FC, useEffect, useState } from 'react';
-import { Card, Empty, Select, Space, theme } from 'antd';
+import { Card, Empty, Flex, Segmented, Select, Space, theme } from 'antd';
 import { EyeOutlined } from '@ant-design/icons';
 import {
   useSettingsStore,
   selectActiveServerId,
   selectAlts,
+  selectMacros,
 } from '../../../redux/settings';
 import ProfileActionPicker from '../scripts/ProfileActionPicker';
 import SectionHeader from '../SectionHeader';
@@ -13,8 +14,8 @@ import type { ProfileScript } from '../../../../common/profileScripts';
 import type { UiPreviewSource } from '../../../../common/uiExtension';
 
 interface Props {
-  value: ProfileScript | undefined;
-  onChange: (next: ProfileScript | undefined) => void;
+  value: ProfileScript[];
+  onChange: (next: ProfileScript[]) => void;
 }
 
 /** Loads the code of a library plugin so it can be previewed before the profile is saved. */
@@ -39,42 +40,62 @@ function usePluginSource(script: ProfileScript | undefined) {
   return source;
 }
 
-/** Wizard step that binds a Profile UI extension to the profile, with a preview of its player view. */
+const CREATE_MODAL = {
+  title: 'Create profile UI plugin',
+  defaultName: 'My profile UI',
+  defaultDescription: 'Adds custom views for this profile.',
+  helpText: 'Creates a plugin with a working example. Use Edit code afterwards to customize it.',
+};
+
+/** Wizard step that binds Profile UI extensions to the profile, with a preview of a player view. */
 const StepProfileUi: FC<Props> = ({ value, onChange }) => {
   const { token } = theme.useToken();
   const alts = useSettingsStore(selectAlts);
+  const macros = useSettingsStore(selectMacros).list;
   const profileKey = useSettingsStore(selectActiveServerId) ?? '';
   const [username, setUsername] = useState(alts[0]?.username ?? 'Notch');
-  const source = usePluginSource(value);
+  const [previewed, setPreviewed] = useState(0);
+  const preview = value[Math.min(previewed, value.length - 1)];
+  const source = usePluginSource(preview);
+  // An empty picker at the end adds an extension; clearing a picker removes it.
+  const pick = (index: number, script: ProfileScript | undefined) =>
+    onChange(script ? Object.assign([...value], { [index]: script }) : value.filter((_, i) => i !== index));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div>
         <SectionHeader title="Profile UI">
-          An extension that adds this server's own views: player stats,
-          a dashboard, bot panels. Leave empty for the basic view.
+          Extensions that add this server's own views: player stats,
+          dashboard sections, bot panels. Leave empty for the basic view.
         </SectionHeader>
-        <ProfileActionPicker
-          scriptType="profileUi"
-          value={value}
-          onChange={onChange}
-          placeholder="Select a profile UI plugin"
-          createModal={{
-            title: 'Create profile UI plugin',
-            defaultName: 'My profile UI',
-            defaultDescription: 'Adds custom views for this profile.',
-            helpText:
-              'Creates a plugin with a working example. Use Edit code afterwards to customize it.',
-          }}
-        />
+        <Flex vertical gap={8}>
+          {[...value, undefined].map((script, index) => (
+            <ProfileActionPicker
+              key={script?.id ?? 'new'}
+              scriptType="profileUi"
+              value={script}
+              onChange={(next) => pick(index, next)}
+              placeholder={script || !value.length ? 'Select a profile UI plugin' : 'Add another profile UI plugin'}
+              createModal={CREATE_MODAL}
+            />
+          ))}
+        </Flex>
       </div>
 
-      {value && (
+      {preview && (
         <Card
           size="small"
           title={
             <Space>
               <EyeOutlined /> Preview
+              {value.length > 1 && (
+                <Segmented
+                  size="small"
+                  value={value.indexOf(preview)}
+                  onChange={setPreviewed}
+                  options={value.map((script, index) => ({ value: index, label: macros.find((macro) => macro.pluginId === script.pluginId)?.name ?? script.pluginId }))}
+                />
+              )}
               {alts.length > 0 && (
                 <Select
                   size="small"

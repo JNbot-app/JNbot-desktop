@@ -9,7 +9,7 @@ import {
 import { ALT_EDITOR_TAB } from 'renderer/components/other/botSideBar/panelTabs';
 import ExtensionOptionsButton from 'renderer/components/uiExtension/ExtensionOptionsButton';
 import ExtensionSurface from 'renderer/components/uiExtension/ExtensionSurface';
-import { useExtensionSurfaces } from 'renderer/components/uiExtension/useExtensionSurfaces';
+import { useSurfaceExtensions } from 'renderer/components/uiExtension/useExtensions';
 import { usePanelContext } from '../SidePanelContextProvider';
 import type { AccountProfilePanelData } from './accountProfileTab';
 import DefaultPlayerView from './DefaultPlayerView';
@@ -19,7 +19,9 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
 }) => {
   const { setPanel } = usePanelContext();
   const alts = useSettingsStore(selectAlts);
-  const { profileKey, surfaces } = useExtensionSurfaces();
+  const { profileKey, extensions } = useSurfaceExtensions('player');
+  // One extension's options sit in the header; several each get a titled section.
+  const single = extensions?.length === 1 ? extensions[0] : undefined;
   const alt = useMemo(
     () =>
       alts.find(
@@ -55,7 +57,7 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
           {data.username}
         </Typography.Text>
         <Flex gap={4} align="center">
-          {surfaces?.includes('player') && <ExtensionOptionsButton />}
+          {single && <ExtensionOptionsButton extension={single} />}
           {alt && (
             <>
               <Button variant="filled" icon={<EditOutlined />} onClick={editAlt}>
@@ -79,14 +81,29 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
           )}
         </Flex>
       </Flex>
-      {surfaces?.includes('player') ? (
-        <ExtensionSurface
-          profileKey={profileKey}
-          surface="player"
-          props={props}
-          fallback={<DefaultPlayerView username={data.username} alt={alt} />}
-        />
-      ) : surfaces ? (
+      {extensions?.length ? (
+        <Flex vertical gap={16}>
+          {extensions.map((extension) => (
+            <div key={extension.pluginId}>
+              {!single && (
+                <Flex align="center" justify="space-between">
+                  <Typography.Title level={5} style={{ margin: 0 }}>
+                    {extension.title}
+                  </Typography.Title>
+                  <ExtensionOptionsButton extension={extension} />
+                </Flex>
+              )}
+              <ExtensionSurface
+                profileKey={profileKey}
+                pluginId={extension.pluginId}
+                surface="player"
+                props={props}
+                fallback={single && <DefaultPlayerView username={data.username} alt={alt} />}
+              />
+            </div>
+          ))}
+        </Flex>
+      ) : extensions ? (
         <DefaultPlayerView username={data.username} alt={alt} />
       ) : null}
     </div>

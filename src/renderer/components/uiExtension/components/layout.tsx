@@ -45,11 +45,13 @@ export const Grid: FC<UiComponentProps> = ({ p, c }) => {
 
 export const Card: FC<UiComponentProps> = ({ p, c }) => {
   const onClick = useHandler(p.onClick);
+  const extra = elementProp(p.extra);
   return (
     <AntCard
       size="small"
       title={str(p.title) || undefined}
-      extra={<NodeView node={elementProp(p.extra)} />}
+      // Any `extra` makes AntD draw a header, so leave it out when there is none.
+      extra={extra && <NodeView node={extra} />}
       hoverable={!!onClick}
       onClick={onClick ? () => onClick() : undefined}
       style={{ height: p.fill ? '100%' : undefined, minWidth: 0 }}

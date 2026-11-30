@@ -391,6 +391,8 @@ export type ScriptSettingsSection = {
 export type PluginData = {
   [pluginId: string]: {
     pinned: boolean;
+    /** A UI extension turned on (or the profile's own one turned off) for this profile. */
+    extension?: boolean;
   };
 };
 
@@ -636,12 +638,8 @@ export type JNdataDataSection = {
    * compatibility — a missing/empty list renders no script cards.
    */
   scripts?: ProfileScriptList;
-  /**
-   * Optional plugin reference that renders the player-profile drawer.
-   * Resolved + executed in a sandbox on the main side. See
-   * `ProfileUiRunner`.
-   */
-  profileUiAction?: ProfileScript;
+  /** The profile's own UI extensions. See `UiExtensionHost`. */
+  profileUiActions?: ProfileScript[];
   /**
    * Optional plugin reference that is loaded as the *last*
    * plugin in every bot worker for this server. Lets the user override

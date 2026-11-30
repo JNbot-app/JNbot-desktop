@@ -43,7 +43,7 @@ export function isSectionConfigured(
         (profile.disallowedPlugins ?? []).length > 0
       );
     case 'profileUi':
-      return !!profile.profileUiAction;
+      return !!profile.profileUiActions?.length;
     case 'botExtension':
       return !!profile.botExtensionAction;
     case 'appSettings':

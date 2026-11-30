@@ -50,25 +50,31 @@ function Player({ username }) {
 export default { player: Player };
 `;
 
-function createHost(permissions = true, code = CODE, bots: unknown[] = []) {
+function createHost(
+  permissions = true,
+  code: string | Record<string, string> = CODE,
+  bots: unknown[] = [],
+  { pluginData = {}, library = [] as unknown[] } = {},
+) {
+  const sources = typeof code === 'string' ? { ext: code } : code;
   const scriptHandler = Object.assign(new EventEmitter(), {
     getRuntimeByKey: () => ({ profileId: 1, activeBots: { toArray: () => bots }, activeScripts: { toObject: () => ({}) } }),
     runByPluginId: jest.fn(async () => true),
   });
   const settings = Object.assign(new EventEmitter(), {
     JNdata: {
-      data: { pika: { name: 'Pika', profileUiAction: { id: 'ui', pluginId: 'ext', source: { kind: 'plugin', pluginId: 'ext' } } } },
+      data: { pika: { name: 'Pika', profileUiActions: [{ id: 'ui', pluginId: 'ext', source: { kind: 'plugin', pluginId: 'ext' } }] } },
       servers: {},
     },
     profiles: {
       scripts: {
-        resolve: async () => ({
-          info: { pluginId: 'ext', name: 'Ext', language: 'js', config: [], network: ['api.example.com'] },
-          code: { code },
+        resolve: async ({ pluginId }: { pluginId: string }) => ({
+          info: { pluginId, name: pluginId === 'ext' ? 'Ext' : pluginId, language: 'js', config: [], network: ['api.example.com'] },
+          code: { code: sources[pluginId as keyof typeof sources] },
         }),
       },
     },
-    getProfileSettings: () => ({ scripts: {} }),
+    getProfileSettings: () => ({ scripts: {}, pluginData, reminders: [] }),
     getAltsWithDataForProfile: () => [],
   });
   const access = {
@@ -79,7 +85,7 @@ function createHost(permissions = true, code = CODE, bots: unknown[] = []) {
   const host = new UiExtensionHost(
     scriptHandler as never,
     settings as never,
-    { toList: () => [], readPluginInfo: () => null } as never,
+    { toList: () => library, readPluginInfo: () => null } as never,
     access as never,
   );
   return { host, scriptHandler, access };
@@ -102,8 +108,8 @@ describe('UiExtensionHost', () => {
   it('only runs plugins from a click, as the clicking device', async () => {
     const { host, scriptHandler, access } = createHost();
     const ADDRESS = 7 as never;
-    expect(await host.surfaces('pika', ADDRESS)).toEqual({ pluginId: 'ext', name: 'Ext', surfaces: ['player'] });
-    expect(await host.mount({ mountId: 'm', profileKey: 'pika', surface: 'player', props: { username: 'Steve' }, platform: 'desktop' }, ADDRESS)).toEqual({ ok: true });
+    expect(await host.surfaces('pika', ADDRESS)).toEqual({ extensions: [{ pluginId: 'ext', title: 'Ext', surfaces: ['player'] }] });
+    expect(await host.mount({ mountId: 'm', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'Steve' }, platform: 'desktop' }, ADDRESS)).toEqual({ ok: true });
 
     // The effect tried to start a plugin without a click.
     const refused = await lastTree('m', (tree) => textOf(tree).startsWith('effect'));
@@ -124,7 +130,7 @@ describe('UiExtensionHost', () => {
 
   it('refuses actions the device has no permission for', async () => {
     const { host, scriptHandler } = createHost(false);
-    await host.mount({ mountId: 'n', profileKey: 'pika', surface: 'player', props: { username: 'Alex' }, platform: 'mobile' }, 3 as never);
+    await host.mount({ mountId: 'n', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'Alex' }, platform: 'mobile' }, 3 as never);
     const tree = await lastTree('n', (t) => textOf(t).startsWith('effect'));
     expect(await host.event({ mountId: 'n', handler: tree.c[1].p.onClick.$h }, 3 as never)).toEqual({
       error: 'This device may not run plugins.',
@@ -144,7 +150,7 @@ describe('UiExtensionHost', () => {
     `;
     const bots = [{ botId: 4, username: 'Steve', status: 'connected', MESSAGE_ADDRESS: 99 }];
     const { host } = createHost(true, code, bots);
-    await host.mount({ mountId: 'b', profileKey: 'pika', surface: 'bot', props: { username: 'Steve', botId: 4 }, platform: 'desktop' }, 5 as never);
+    await host.mount({ mountId: 'b', profileKey: 'pika', pluginId: 'ext', surface: 'bot', props: { username: 'Steve', botId: 4 }, platform: 'desktop' }, 5 as never);
     await lastTree('b', (tree) => tree.c[0] === 'quiet');
     for (let i = 0; i < 50 && !subs.has('chat@99'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     subs.get('chat@99')!({ message: 'hello' });
@@ -164,11 +170,11 @@ describe('UiExtensionHost', () => {
     `;
     fetches.splice(0);
     const { host } = createHost(true, code);
-    await host.mount({ mountId: 'f1', profileKey: 'pika', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
+    await host.mount({ mountId: 'f1', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
     expect((await lastTree('f1', (tree) => tree.c[0] !== 'loading')).c[0]).toBe('wins 1');
     host.unmount({ mountId: 'f1' }, 6 as never);
-    (host as any).runtimes.get('pika').dispose();
-    await host.mount({ mountId: 'f2', profileKey: 'pika', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
+    (host as any).runtimes.get('pika\0ext').dispose();
+    await host.mount({ mountId: 'f2', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'A' }, platform: 'desktop' }, 6 as never);
     expect((await lastTree('f2', (tree) => tree.c[0] !== 'loading')).c[0]).toBe('wins 1');
     expect(fetches).toHaveLength(1);
     unregister.forEach((fn) => fn(6));
@@ -183,8 +189,27 @@ describe('UiExtensionHost', () => {
     expect((await checkExtension('export default {}', 'js')).errors[0]).toMatch(/Export at least one view/);
   });
 
+  it('adds library extensions only once turned on, under their own title', async () => {
+    const votes = `
+      export default defineExtension({
+        title: 'Votes',
+        dashboard: () => <Text>{useCooldowns().length + ' cooldowns'}</Text>,
+      });
+    `;
+    const library = [{ pluginId: 'votes', name: 'Vote sites', scriptType: 'profileUi' }];
+    const off = createHost(true, { ext: CODE, votes }, [], { library });
+    expect((await off.host.surfaces('pika', 2 as never)).extensions.map((e) => e.pluginId)).toEqual(['ext']);
+    expect(await off.host.mount({ mountId: 'v0', profileKey: 'pika', pluginId: 'votes', surface: 'dashboard', platform: 'desktop' }, 2 as never)).toEqual({ ok: false, reason: 'none' });
+
+    const on = createHost(true, { ext: CODE, votes }, [], { library, pluginData: { votes: { extension: true }, ext: { extension: false } } });
+    expect(await on.host.surfaces('pika', 2 as never)).toEqual({ extensions: [{ pluginId: 'votes', title: 'Votes', surfaces: ['dashboard'] }] });
+    await on.host.mount({ mountId: 'v1', profileKey: 'pika', pluginId: 'votes', surface: 'dashboard', platform: 'desktop' }, 2 as never);
+    expect((await lastTree('v1', (tree) => typeof tree.c?.[0] === 'string')).c[0]).toBe('0 cooldowns');
+    unregister.forEach((fn) => fn(2));
+  });
+
   it('reports a profile without an extension', async () => {
     const { host } = createHost();
-    expect(await host.mount({ mountId: 'x', profileKey: 'other', surface: 'player', platform: 'desktop' }, 1 as never)).toEqual({ ok: false, reason: 'none' });
+    expect(await host.mount({ mountId: 'x', profileKey: 'other', pluginId: 'ext', surface: 'player', platform: 'desktop' }, 1 as never)).toEqual({ ok: false, reason: 'none' });
   });
 });

@@ -9,6 +9,7 @@ import {
   previewNeedsCheck,
   previewOverview,
   shareInstallKey,
+  shareInstallProfile,
   shareInstallState,
   type ShareInstallInput,
   type SharePluginAction,
@@ -173,9 +174,7 @@ const ShareReviewPanel: React.FC<SharePanelData> = ({
         acceptUnverified: true,
       })),
       trustPublisher,
-      ...(loaded.kind === 'chain' || loaded.kind === 'trigger'
-        ? { profileKey }
-        : {}),
+      ...shareInstallProfile(loaded.kind, profileKey),
     } satisfies ShareInstallInput);
   };
 

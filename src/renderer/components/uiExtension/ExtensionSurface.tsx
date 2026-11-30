@@ -23,12 +23,14 @@ type State =
 
 export interface ExtensionSurfaceProps {
   profileKey: string;
+  /** The extension to show; leave out for a preview. */
+  pluginId?: string;
   surface: UiSurface;
   /** Passed to the extension's view; a change remounts it. */
   props?: Record<string, unknown>;
   /** Render unsaved code instead of the profile's extension. */
   preview?: UiPreviewSource;
-  /** Shown when the profile has no extension for this surface. */
+  /** Shown when the extension is not (or no longer) on the profile. */
   fallback?: ReactNode;
   onLog?: (message: UiLogMessage) => void;
 }
@@ -36,6 +38,7 @@ export interface ExtensionSurfaceProps {
 /** Shows one view of a Profile UI extension and relays its events. */
 const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
   profileKey,
+  pluginId,
   surface,
   props,
   preview,
@@ -43,7 +46,7 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
   onLog,
 }) => {
   const propsKey = JSON.stringify(props ?? {});
-  const cacheKey = preview ? '' : `${profileKey}\0${surface}\0${propsKey}`;
+  const cacheKey = preview ? '' : `${profileKey}\0${pluginId}\0${surface}\0${propsKey}`;
   const cachedState = (): State => {
     const tree = cacheKey ? renderCache.get(cacheKey) : undefined;
     return tree === undefined ? { status: 'loading' } : { status: 'ready', tree };
@@ -86,7 +89,7 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
     setMountId(id);
     setState(cachedState());
     const { result, unmount } = mountSurface(
-      { mountId: id, profileKey, surface, props: JSON.parse(propsKey), platform: 'desktop', preview },
+      { mountId: id, profileKey, pluginId, surface, props: JSON.parse(propsKey), platform: 'desktop', preview },
       {
         render: (rendered) => {
           if (rendered.error !== undefined) {
@@ -113,7 +116,7 @@ const ExtensionSurface: FC<ExtensionSurfaceProps> = ({
     };
     // `preview` is compared by content so a re-created object does not remount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileKey, surface, propsKey, preview?.code, preview?.language, preview?.pluginId, attempt]);
+  }, [profileKey, pluginId, surface, propsKey, preview?.code, preview?.language, preview?.pluginId, attempt]);
 
   const context = useMemo<UiViewContextValue>(
     () => ({

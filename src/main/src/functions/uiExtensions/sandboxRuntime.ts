@@ -542,6 +542,7 @@ const RUNTIME = String.raw`(() => {
   const useBots = () => useTopic('bots', 'useBots', EMPTY);
   const usePlugins = () => useTopic('plugins', 'usePlugins', EMPTY);
   const useAlts = () => useTopic('alts', 'useAlts', EMPTY);
+  const useCooldowns = () => useTopic('cooldowns', 'useCooldowns', EMPTY);
   const useOptions = () => useTopic('options', 'useOptions', freeze({}));
 
   // Persistent key/value storage for this extension on this profile.
@@ -583,7 +584,7 @@ const RUNTIME = String.raw`(() => {
     return fiberCtx.fiber.mount.platform;
   };
 
-  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useOptions, useStorage, usePlatform, useBotEvent };
+  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useCooldowns, useOptions, useStorage, usePlatform, useBotEvent };
   for (const name in hooks) define(name, hooks[name]);
 
   // ---- app ----------------------------------------------------------------
@@ -621,7 +622,7 @@ const RUNTIME = String.raw`(() => {
       for (const name of SURFACES) if (typeof source[name] === 'function') surfaces[name] = source[name];
       if (!Object.keys(surfaces).length)
         throw new Error('Export at least one view: export default { player, dashboard, bot }.');
-      send('ready', { surfaces: Object.keys(surfaces) });
+      send('ready', { surfaces: Object.keys(surfaces), title: typeof source.title === 'string' ? source.title : undefined });
     } catch (err) {
       send('fatal', errorText(err));
     }

@@ -1,16 +1,16 @@
 import { FC } from 'react';
 import { Button, Tooltip } from 'antd';
 import { SettingOutlined } from '@ant-design/icons';
+import type { UiExtensionInfo } from 'common/uiExtension';
 import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
 import { EXTENSION_OPTIONS_TAB, type ExtensionOptionsPanelData } from '../other/botSideBar/panelTabs';
-import { useExtensionSurfaces } from './useExtensionSurfaces';
 
-/** Opens the options of the active profile's UI extension; hidden when it has none. */
-const ExtensionOptionsButton: FC = () => {
-  const { pluginId, name, config } = useExtensionSurfaces();
+/** Opens the options of a UI extension; hidden when it has none. */
+const ExtensionOptionsButton: FC<{ extension: UiExtensionInfo }> = ({ extension }) => {
   const { setPanel } = usePanelContext();
-  if (!pluginId || !config) return null;
-  const data: ExtensionOptionsPanelData = { pluginId, name: name || 'Options', config };
+  const { pluginId, title, config } = extension;
+  if (!config) return null;
+  const data: ExtensionOptionsPanelData = { pluginId, name: title, config };
   return (
     <Tooltip title="Options">
       <Button
