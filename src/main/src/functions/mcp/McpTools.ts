@@ -208,7 +208,7 @@ const plainPluginOnly = (value: { mode: string; pluginId?: string }, ctx: z.Refi
 };
 
 export const getPluginSchema = z.object({
-  mode: z.enum(['list', 'source', 'options', 'actions', 'automations']).describe('list: installed plugins (id, name, type, description); source: one plugin in full with its source and option schema; options: saved values, presets and schema (also for chain:<id>); actions: action plugins in a profile; automations: a profile\'s triggers, chains (with setup code), cooldowns, schedules, alt tags and the trigger events.'),
+  mode: z.enum(['list', 'source', 'options', 'actions', 'automations']).describe('list: installed plugins (id, name, type, description, and enabled for profileUi on this profile); source: one plugin in full with its source and option schema; options: saved values, presets and schema (also for chain:<id>); actions: action plugins in a profile; automations: a profile\'s triggers, chains (with setup code), cooldowns, schedules, alt tags and the trigger events.'),
   pluginId: optionsPluginId.optional(),
   profileKey: profileKeyInput.optional(),
   preset: presetInput,
@@ -219,7 +219,7 @@ export const getPluginSchema = z.object({
 });
 
 export const savePluginSchema = z.object({
-  mode: z.enum(['source', 'schema', 'options']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values.'),
+  mode: z.enum(['source', 'schema', 'options', 'extension']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values; extension: turn a UI extension (profileUi) on or off for one profile.'),
   name: z.string().trim().min(1).max(PLUGIN_NAME_MAX).optional().describe('Plugin display name. Required to create a plugin; an update keeps the current name.'),
   source: z.string().min(1).max(512 * 1024).optional().describe('Complete JavaScript or TypeScript plugin source. To change an existing plugin, prefer edits.'),
   edits: z.array(z.object({
@@ -236,6 +236,7 @@ export const savePluginSchema = z.object({
   values: z.record(z.string(), z.unknown()).optional().describe('Saved option values keyed by option id. Required by options mode.'),
   replace: z.boolean().optional().describe('In options mode, replace all saved values instead of merging. Defaults to false.'),
   preset: z.string().min(1).max(60).optional().describe('In options mode, write to this preset (id or name). A new name creates the preset from the Default values.'),
+  enabled: z.boolean().optional().describe('In extension mode, whether the UI extension is shown on this profile.'),
   dryRun: z.boolean().optional().describe('In source mode, only validate and return a diff against the current source; nothing is saved.'),
   requestKey,
 }).strict().superRefine((value, ctx) => {
@@ -251,6 +252,9 @@ export const savePluginSchema = z.object({
   }
   if (value.mode === 'options') {
     for (const field of ['profileKey', 'pluginId', 'values'] as const) if (value[field] === undefined) missingForMode(ctx, value.mode, field);
+  }
+  if (value.mode === 'extension') {
+    for (const field of ['profileKey', 'pluginId', 'enabled'] as const) if (value[field] === undefined) missingForMode(ctx, value.mode, field);
   }
 });
 
@@ -300,7 +304,7 @@ const BOT_ACTION_INPUTS = Object.entries(BOT_ACTIONS)
   .map(([name, { input }]) => (input ? `${name} ${input}` : name))
   .join('; ');
 
-const REFERENCE_SECTIONS = [...JNBOT_REFERENCE_SECTION_IDS, 'builder', 'profileUi'] as const;
+const REFERENCE_SECTIONS = ['guide', ...JNBOT_REFERENCE_SECTION_IDS, 'builder', 'profileUi'] as const;
 
 export function isPackPermitted(permissions: ClientPermissions, pack?: McpPack): boolean {
   if (!pack) return true;
@@ -479,7 +483,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_plugin',
       'Save plugin',
-      'Create or update a plugin or action (mode source), only its option schema (schema), or one profile\'s saved option values or a preset (options). Create with name, source and scriptType; update with pluginId and edits (find/replace) or the full source. An update keeps what you leave out. Source is checked before saving. Can be undone with changes.',
+      'Create or update a plugin or action (mode source), only its option schema (schema), one profile\'s saved option values or a preset (options), or turn a UI extension on/off for a profile (extension). Create with name, source and scriptType; update with pluginId and edits (find/replace) or the full source. An update keeps what you leave out. Source is checked before saving. Can be undone with changes.',
       'plugins',
       savePluginSchema,
       (args) => manager.savePlugin(client, args),

@@ -162,4 +162,41 @@ describe('MCP triggers and chains', () => {
     await service.saveSchedule(1, { id: created.id }, true);
     expect(settings().reminders).toEqual([]);
   });
+
+  test('turns UI extensions on and off per profile and validates plugin kind', () => {
+    let profileSettings: any = { pluginData: { libui: { pinned: true } } };
+    const macrosById: Record<string, any> = {
+      libui: { pluginId: 'libui', name: 'Stats', scriptType: 'profileUi' },
+      blocked: { pluginId: 'blocked', name: 'Blocked UI', scriptType: 'profileUi' },
+      normal: { pluginId: 'normal', name: 'Normal', scriptType: 'script' },
+    };
+    const service = new McpPluginService({
+      getRuntime: () => ({ profileKey: 'jartex' }),
+      settings: {
+        JNdata: {
+          data: {
+            jartex: {
+              profileUiActions: [{ id: 's1', pluginId: 'bundledUi', source: { kind: 'bundled', infoPath: 'a', codePath: 'b' } }],
+              disallowedPlugins: ['blocked'],
+            },
+          },
+        },
+        getProfileSettings: () => profileSettings,
+        replaceProfileSettings: (_key: string, value: unknown) => {
+          profileSettings = value;
+        },
+      },
+      macros: { readPluginInfo: (id: string) => macrosById[id] },
+    } as any);
+
+    expect(service.setExtensionEnabled('jartex', 'libui', true)).toEqual({ pluginId: 'libui', profileKey: 'jartex', enabled: true });
+    expect(profileSettings.pluginData.libui).toEqual({ pinned: true, extension: true });
+
+    expect(service.setExtensionEnabled('jartex', 'bundledUi', false)).toEqual({ pluginId: 'bundledUi', profileKey: 'jartex', enabled: false });
+    expect(profileSettings.pluginData.bundledUi).toEqual({ pinned: false, extension: false });
+
+    expect(() => service.setExtensionEnabled('jartex', 'normal', true)).toThrow('profileUi');
+    expect(() => service.setExtensionEnabled('jartex', 'missing', true)).toThrow('Unknown UI extension');
+    expect(() => service.setExtensionEnabled('jartex', 'blocked', true)).toThrow('disallowed');
+  });
 });

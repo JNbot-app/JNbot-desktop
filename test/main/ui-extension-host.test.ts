@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import { transformSync } from 'esbuild';
+import { pluginUiDataStore } from '../../src/main/src/functions/uiExtensions/PluginUiDataStore';
 
 const sent: Array<{ event: string; to: unknown; data: any }> = [];
 const unregister: Array<(address: number) => void> = [];
@@ -211,5 +212,90 @@ describe('UiExtensionHost', () => {
   it('reports a profile without an extension', async () => {
     const { host } = createHost();
     expect(await host.mount({ mountId: 'x', profileKey: 'other', pluginId: 'ext', surface: 'player', platform: 'desktop' }, 1 as never)).toEqual({ ok: false, reason: 'none' });
+  });
+
+  it('bridges live plugin data via usePluginData and unsubscribes on unmount', async () => {
+    const bridgeCode = `
+      export default defineExtension({
+        dashboard: () => {
+          const coins = usePluginData('farmer', 'coins', 0);
+          return <Text>{'coins ' + coins}</Text>;
+        },
+      });
+    `;
+    pluginUiDataStore.clear('pika', 'farmer');
+    pluginUiDataStore.set('pika', 'farmer', 'coins', 42);
+    const { host } = createHost(true, bridgeCode);
+    await host.mount({ mountId: 'p1', profileKey: 'pika', pluginId: 'ext', surface: 'dashboard', platform: 'desktop' }, 8 as never);
+    expect((await lastTree('p1', (tree) => tree.c?.[0] === 'coins 42')).c[0]).toBe('coins 42');
+    pluginUiDataStore.set('pika', 'farmer', 'coins', 99);
+    expect((await lastTree('p1', (tree) => tree.c?.[0] === 'coins 99')).c[0]).toBe('coins 99');
+    host.unmount({ mountId: 'p1' }, 8 as never);
+    await new Promise((r) => setTimeout(r, 50));
+    expect((host as any).runtimes.get('pika\0ext').pluginData.plugins.size).toBe(0);
+    pluginUiDataStore.clear('pika', 'farmer');
+    unregister.forEach((fn) => fn(8));
+  });
+
+  it('supports page surface and new UI primitives in checkExtension', async () => {
+    const code = `
+      export default defineExtension({
+        page: () => (
+          <Stack>
+            <Alert message="Ready" tone="success" />
+            <McItem name="diamond_sword" count={1} label="Sword" />
+            <NumberInput value={5} min={1} max={10} />
+            <Slider value={50} min={0} max={100} />
+            <Collapse items={[{ key: 'a', label: 'Details', children: <Text>Hi</Text> }]} />
+          </Stack>
+        ),
+      });
+    `;
+    const result = await checkExtension(code, 'js', { render: true });
+    expect(result).toEqual({ views: ['page'], errors: [] });
+  });
+
+  it('records runtime render errors and console logs for MCP diagnostics', async () => {
+    const brokenCode = `
+      export default defineExtension({
+        dashboard: () => {
+          console.warn('about to fail');
+          throw new Error('boom in dashboard');
+        },
+      });
+    `;
+    const { host } = createHost(true, brokenCode);
+    await host.mount({ mountId: 'err1', profileKey: 'pika', pluginId: 'ext', surface: 'dashboard', platform: 'desktop' }, 9 as never);
+    await new Promise((r) => setTimeout(r, 150));
+    const diag = host.getDiagnostics('pika', 'ext');
+    expect(diag?.errors.some((e) => e.phase === 'render' && e.surface === 'dashboard' && e.message.includes('boom in dashboard'))).toBe(true);
+    expect(diag?.logs.some((l) => l.level === 'warn' && l.text.includes('about to fail'))).toBe(true);
+    const problems = host.recentProblems('pika');
+    expect(problems[0]).toMatchObject({ pluginId: 'ext', kind: 'profileUi' });
+    unregister.forEach((fn) => fn(9));
+  });
+
+  it('subscribes selectively to one bot channel via useBotData and unsubscribes on unmount', async () => {
+    const streamCode = `
+      export default defineExtension({
+        bot: ({ username }) => {
+          const info = useBotData(username, 'info');
+          return <Text>{info ? 'hp ' + info.health : 'waiting'}</Text>;
+        },
+      });
+    `;
+    const { host } = createHost(true, streamCode);
+    await host.mount({ mountId: 'b1', profileKey: 'pika', pluginId: 'ext', surface: 'bot', props: { username: 'Steve', botId: 1 }, platform: 'desktop' }, 10 as never);
+    await lastTree('b1', (tree) => tree.c?.[0] === 'waiting');
+    // Subscribed ONLY to 'info@9', never 'inventory@9' or 'chat@9'.
+    expect(subs.has('info@9')).toBe(true);
+    expect(subs.has('inventory@9')).toBe(false);
+    expect(subs.has('chat@9')).toBe(false);
+    subs.get('info@9')?.({ username: 'Steve', health: 18, hunger: 20 });
+    expect((await lastTree('b1', (tree) => tree.c?.[0] === 'hp 18')).c[0]).toBe('hp 18');
+    host.unmount({ mountId: 'b1' }, 10 as never);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(subs.has('info@9')).toBe(false);
+    unregister.forEach((fn) => fn(10));
   });
 });

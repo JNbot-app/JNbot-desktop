@@ -3230,6 +3230,17 @@ interface LlmAPI {
  *   script.files.append('chat.log', `${new Date().toISOString()} ${message.toString()}\n`);
  * });
  */
+interface ScriptUiAPI {
+  /** Publish a JSON-serializable value for UI extensions on this profile (`usePluginData`). */
+  set(key: string, value: unknown): void;
+  /** Read a value previously published by this plugin on this profile. */
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  /** Remove a published key. */
+  delete(key: string): void;
+  /** Remove all keys published by this plugin on this profile. */
+  clear(): void;
+}
+
 interface PluginFilesAPI {
   /** Add text to the end of a file, creating it if needed. Cheap: writes are batched. */
   append(name: string, text: string): void;
@@ -3247,6 +3258,8 @@ interface PluginFilesAPI {
 interface ScriptAPI {
   /** Private text files for this plugin, e.g. logs (see {@link PluginFilesAPI}). */
   files: PluginFilesAPI;
+  /** Publish live data for UI extensions on this profile (`usePluginData`). */
+  ui: ScriptUiAPI;
   /** Local inference. Agents start with no tools and do not load a model until used. */
   ai: AiAPI;
   /** Cloud AI through the user's own provider (see {@link LlmAPI}); unavailable for most users. */

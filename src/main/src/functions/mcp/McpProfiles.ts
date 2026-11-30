@@ -9,6 +9,7 @@ import {
   type CustomProfile,
 } from '../../../../common/profiles';
 import type { ProfileScript } from '../../../../common/profileScripts';
+import { enabledExtensions } from '../../../../common/uiExtension';
 import { newTagId, TAG_COLOR_PALETTE } from '../../../../common/altTags';
 import { isProfileSpecificSetting, pickProfileSpecific, PROFILE_SPECIFIC_APP_SETTINGS } from '../../../../common/appSettingsSchema';
 import type { AltTag, AltWithData, AppSettings, GamemodeJoinBehaviour, JNdataDataSection, JNdataServer } from '../../types';
@@ -166,6 +167,12 @@ export class McpProfiles {
       profileUi: (data.profileUiActions ?? []).map(ref),
       appSettingsDefaults: data.appSettingsDefaults ?? {},
       ...(this.settings.JNdata.data[profileKey] ? {
+        enabledProfileUi: enabledExtensions(
+          data.profileUiActions,
+          this.scriptHandler.macros.toList(),
+          this.settings.getProfileSettings(profileKey)?.pluginData,
+          data.disallowedPlugins,
+        ).map(({ pluginId, script }) => (script ? ref(script) : { pluginId, name: names.get(pluginId) ?? pluginId })),
         accountCount: this.settings.getAltsWithDataForProfile(profileKey).length,
         appSettings: this.appSettings(profileKey),
       } : {}),

@@ -1,4 +1,5 @@
 import { PROFILE_UI_TYPES } from '../../../../common/profileUiTypesSource';
+import { enabledExtensions } from '../../../../common/uiExtension';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -139,11 +140,13 @@ get_marketplace searches what others shared and shows items with their code. Loo
 - Save what you learned (menu title, row or lore layout, example values) with notes, write the plugin for exactly that format, then test it: run_plugin, then diagnose_run for its logs and errors, and fix what fails. To change a plugin, send edits (find/replace) with its pluginId: keep the user's structure and code, change only what was asked, and keep it simple ("Keep it simple" in "authoring").
 
 ## Profile UI
-A Profile UI plugin gives a profile its own look in the app: views in the player profile, a dashboard section and a bot panel tab (for example server stats, leaderboards or quick buttons).
-- Read get_jnbot_reference "profileUi" first. It is JSX with built-in components and hooks (no HTML, no imports). Save it with save_plugin scriptType "profileUi" and network (the API hosts it fetches), then attach it with save_profile profileUi.
+A Profile UI plugin gives a profile its own look in the app: views in the player profile, a dashboard section, a bot panel tab, or a full sidebar page (for example server stats, leaderboards, plugin dashboards or quick buttons).
+- Read get_jnbot_reference "profileUi" first. It is JSX with built-in components and hooks (no HTML, no imports). Save it with save_plugin scriptType "profileUi" and network (the API hosts it fetches).
+- Turn any UI extension on or off for a profile with save_plugin mode "extension" (works on built-in and marketplace profiles too); editable profiles can also list their own extensions in save_profile profileUi.
+- Pair a bot plugin with a UI extension using script.ui.set(key, value) in the plugin and usePluginData(pluginId, key) in the UI. For live bot state, use selective useBotData(username, 'info' | 'inventory' | 'chat') only where needed.
 - Put API keys and choices in options (an api key option with secret: true). When a required option is empty, show a short message with a Button that calls app.openOptions().
 - Give useFetch a staleTime that fits the data (minutes for stats) so it does not spend the API's rate limit. Use usePlatform() for a narrow mobile layout.
-- save_plugin renders every view once with sample data and returns render errors; fix them and save again. Then tell the user where to look (the dashboard, a player's profile, a bot's tab).
+- save_plugin renders every view once with sample data and returns render errors; fix them and save again. For runtime errors after saving, call diagnose_run with the extension's pluginId. Then tell the user where to look (the dashboard, sidebar page, player profile, or bot tab).
 
 ## Plugins from recordings
 A recording is the user doing a task by hand; replaying it repeats the exact moves, which breaks when anything moved.
@@ -1065,10 +1068,24 @@ export class McpManager {
       const runtime = this.runtimeFor(client, String(args.profileKey));
       return this.plugins.getOptions(runtime.profileId, String(args.pluginId), args.preset as string | undefined);
     }
-    this.assertProfile(client, String(args.profileKey));
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    const data = this.scriptHandler.settings?.JNdata?.data?.[profileKey];
+    const pluginData = this.scriptHandler.settings?.getProfileSettings?.(profileKey)?.pluginData;
+    const list = this.macros.toList();
+    const activeExtensions = new Set(
+      enabledExtensions(data?.profileUiActions, list, pluginData, data?.disallowedPlugins).map(({ pluginId }) => pluginId),
+    );
     // Keep the list small; source and options modes return a plugin in full.
-    const plugins = this.macros.toList().map(({ pluginId, name, description, scriptType, language, editedAt }) =>
-      ({ pluginId, name, description, scriptType, language, editedAt }));
+    const plugins = list.map(({ pluginId, name, description, scriptType, language, editedAt }) => ({
+      pluginId,
+      name,
+      description,
+      scriptType,
+      language,
+      editedAt,
+      ...(scriptType === 'profileUi' ? { enabled: activeExtensions.has(pluginId) } : {}),
+    }));
     return { plugins };
   }
 
@@ -1115,15 +1132,22 @@ export class McpManager {
     const pluginName = pluginId ? this.pluginName(pluginId) : String(normalizedArgs.name);
     const summary = mode === 'options'
       ? `Changed the settings of ${pluginName}${normalizedArgs.preset ? ` (preset ${normalizedArgs.preset})` : ''}`
-      : mode === 'schema'
-        ? `Changed which settings ${pluginName} has`
-        : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
+      : mode === 'extension'
+        ? `${normalizedArgs.enabled ? 'Turned on' : 'Turned off'} UI extension ${pluginName}`
+        : mode === 'schema'
+          ? `Changed which settings ${pluginName} has`
+          : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
     return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, () => this.changes.track({
       clientName: client.name,
       summary,
       profileKey: target?.profileKey,
-      plugin: mode === 'options' ? undefined : { pluginId },
+      plugin: mode === 'options' || mode === 'extension' ? undefined : { pluginId },
     }, async () => {
+      if (mode === 'extension') {
+        const profileKey = String(normalizedArgs.profileKey);
+        this.assertProfile(client, profileKey);
+        return this.plugins.setExtensionEnabled(profileKey, String(normalizedArgs.pluginId), Boolean(normalizedArgs.enabled));
+      }
       if (mode === 'options') {
         const runtime = this.runtimeFor(client, String(normalizedArgs.profileKey));
         return this.plugins.updateOptions(

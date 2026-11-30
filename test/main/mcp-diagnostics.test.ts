@@ -29,3 +29,29 @@ test('with nothing to look at it tells the assistant to reproduce the problem', 
   expect(result.recentlyEditedPlugins).toEqual([]);
   expect(result.hints[0]).toContain('Reproduce it yourself');
 });
+
+test('diagnoses a failing UI extension with its runtime errors and logs', async () => {
+  const uiExtensions = {
+    recentProblems: () => [{ pluginId: 'statsUi', name: 'Stats', kind: 'profileUi', errorCount: 1, lastAt: Date.now(), lastMessage: '[dashboard] API host not allowed' }],
+    getDiagnostics: (_profile: string, id: string) => id === 'statsUi' ? {
+      pluginId: 'statsUi',
+      name: 'Stats',
+      errors: [{ at: Date.now(), phase: 'render', surface: 'dashboard', message: 'API host not allowed' }],
+      logs: [{ at: Date.now(), level: 'warn', text: 'fetching stats' }],
+    } : null,
+  };
+  const sh = {
+    ...scriptHandler,
+    clientEvents: { uiExtensions },
+    macros: {
+      readPluginInfo: (id: string) => id === 'statsUi' ? { pluginId: 'statsUi', name: 'Stats', scriptType: 'profileUi', language: 'ts', network: ['api.example.com'] } : null,
+      toList: () => [],
+      codeFilePath: () => '',
+    },
+  };
+  const result: any = await diagnoseRun(sh as any, {} as any, plugins as any, { ...runtime([]), profileKey: 'pika' } as any, {});
+  expect(result.plugin.pluginId).toBe('statsUi');
+  expect(result.uiExtension.errors[0].message).toContain('API host not allowed');
+  expect(result.uiExtension.logs[0].text).toBe('fetching stats');
+  expect(result.hints.join(' ')).toContain('save_plugin network');
+});

@@ -1,5 +1,6 @@
 import { CSSProperties, FC, useContext, useMemo } from 'react';
 import {
+  Alert as AntAlert,
   Avatar,
   Descriptions,
   Empty as AntEmpty,
@@ -13,6 +14,7 @@ import {
   Typography,
   theme,
 } from 'antd';
+import textures from '../../other/botSideBar/panelTabs/inventory/textures.json';
 import {
   elementProp,
   isSafeImageUrl,
@@ -281,3 +283,80 @@ export const Tooltip: FC<UiComponentProps> = ({ p, c }) => (
     </span>
   </AntTooltip>
 );
+
+export const Alert: FC<UiComponentProps> = ({ p }) => {
+  const types = ['success', 'info', 'warning', 'error'] as const;
+  const type = types.find((candidate) => candidate === p.tone) ?? 'info';
+  return (
+    <AntAlert
+      type={type}
+      title={str(p.message)}
+      description={str(p.description) || undefined}
+      showIcon={p.showIcon !== false}
+    />
+  );
+};
+
+const ITEM_TEXTURES = textures as Record<string, string>;
+
+export const McItem: FC<UiComponentProps> = ({ p }) => {
+  const { token } = theme.useToken();
+  const rawName = str(p.name).trim().toLowerCase().replace(/^minecraft:/, '');
+  if (!rawName) return null;
+  const size = Math.min(64, Math.max(16, num(p.size) ?? 28));
+  const count = num(p.count);
+  const label = str(p.label);
+  const src = ITEM_TEXTURES[rawName];
+  const glyph = (
+    <span
+      style={{
+        position: 'relative',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: size,
+        height: size,
+        borderRadius: token.borderRadiusSM,
+        background: token.colorFillTertiary,
+        flexShrink: 0,
+      }}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={label || rawName}
+          style={{ width: size - 4, height: size - 4, imageRendering: 'pixelated', objectFit: 'contain' }}
+        />
+      ) : (
+        <Typography.Text type="secondary" style={{ fontSize: Math.max(10, Math.round(size * 0.4)) }}>
+          ?
+        </Typography.Text>
+      )}
+      {count != null && count > 1 && (
+        <span
+          style={{
+            position: 'absolute',
+            right: 1,
+            bottom: 0,
+            fontSize: 10,
+            fontWeight: 700,
+            lineHeight: 1,
+            color: token.colorText,
+            background: token.colorBgElevated,
+            padding: '0 2px',
+            borderRadius: 2,
+          }}
+        >
+          {Math.round(count)}
+        </span>
+      )}
+    </span>
+  );
+  if (!label) return <AntTooltip title={rawName}>{glyph}</AntTooltip>;
+  return (
+    <Flex align="center" gap={token.paddingXS} component="span" style={{ display: 'inline-flex' }}>
+      {glyph}
+      <Typography.Text>{label}</Typography.Text>
+    </Flex>
+  );
+};

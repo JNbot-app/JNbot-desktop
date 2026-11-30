@@ -6,6 +6,7 @@ function setup(initial: CustomProfile[] = []) {
   let profiles = initial.map((profile) => structuredClone(profile));
   const altData: Record<string, Array<{ username: string; data: any }>> = {};
   const altTags: Record<string, any[]> = {};
+  const pluginData: Record<string, Record<string, { pinned?: boolean; extension?: boolean }>> = {};
   const overrides: Record<string, Record<string, unknown>> = {};
   const settings = {
     profiles: {
@@ -18,7 +19,10 @@ function setup(initial: CustomProfile[] = []) {
     },
     getAltsWithDataForProfile: (key: string) => structuredClone(altData[key] ?? []),
     setAltsForProfile: (key: string, alts: any[]) => { altData[key] = structuredClone(alts); },
-    getProfileSettings: (key: string) => ({ altTags: structuredClone(altTags[key] ?? []) }),
+    getProfileSettings: (key: string) => ({
+      altTags: structuredClone(altTags[key] ?? []),
+      pluginData: structuredClone(pluginData[key] ?? {}),
+    }),
     updateProfileSettings: (key: string, patch: { value: any[] }) => { altTags[key] = structuredClone(patch.value); },
     getProfileAppSettingOverrides: (key: string) => structuredClone(overrides[key] ?? {}),
     replaceProfileAppSettings: (key: string, values: Record<string, unknown>) => { overrides[key] = structuredClone(values); },
@@ -40,10 +44,12 @@ function setup(initial: CustomProfile[] = []) {
     toList: () => [
       { pluginId: 'farm', name: 'Farm', scriptType: 'script' },
       { pluginId: 'joiner', name: 'Joiner', scriptType: 'action' },
+      { pluginId: 'ownUi', name: 'Own UI', scriptType: 'profileUi' },
+      { pluginId: 'libUi', name: 'Library UI', scriptType: 'profileUi' },
     ],
   };
   const service = new McpProfiles({ settings, clientEvents, macros } as any);
-  return { service, settings, altData, altTags, overrides };
+  return { service, settings, altData, altTags, pluginData, overrides };
 }
 
 const create = (service: McpProfiles) =>
@@ -156,5 +162,15 @@ describe('McpProfiles', () => {
     expect(() => service.saveAppSettings(key, { join_delay: -1 })).toThrow();
     service.saveAppSettings(key, {}, ['join_delay']);
     expect(overrides[key]).toEqual({ version: '1.20.4' });
+  });
+
+  it('reports enabledProfileUi combining own extensions and per-profile toggles', () => {
+    const { service, pluginData } = setup();
+    const key = create(service);
+    service.save({ profileKey: key, profileUi: ['ownUi'] });
+    expect(service.view(key).enabledProfileUi).toEqual([{ pluginId: 'ownUi', name: 'Own UI' }]);
+
+    pluginData[key] = { ownUi: { extension: false }, libUi: { extension: true } };
+    expect(service.view(key).enabledProfileUi).toEqual([{ pluginId: 'libUi', name: 'Library UI' }]);
   });
 });

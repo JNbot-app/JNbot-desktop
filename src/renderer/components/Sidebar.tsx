@@ -58,6 +58,7 @@ const SettingsModal = lazy(() => import('./settings/SettingsModal'));
 import PageBreadCrumbs from './PageBreadcrumbs';
 import { AnnouncementProvider } from './announcements/AnnouncementProvider';
 import { AnnouncementBanner } from './announcements/AnnouncementViews';
+import { useSurfaceExtensions } from './uiExtension/useExtensions';
 
 const { Header, Sider, Content } = Layout;
 
@@ -219,10 +220,12 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [location.pathname, location.search]);
 
-  const navName = useMemo(
-    () => location.pathname.split('/')[1] || 'dashboard',
-    [location.pathname],
-  );
+  const navName = useMemo(() => {
+    const [, first, second] = location.pathname.split('/');
+    if (first === 'ext' && second) return `ext:${second}`;
+    return first || 'dashboard';
+  }, [location.pathname]);
+  const { extensions: pageExtensions } = useSurfaceExtensions('page');
 
   const activeSection = navigationSections[navName as NavigationKey];
   const [openKeysState, setOpenKeysState] = useState<{
@@ -254,6 +257,11 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
         label: 'Dashboard',
         className: 'gkit-collector-tutorial-step-0',
       },
+      ...(pageExtensions?.map((ext) => ({
+        key: `ext:${ext.pluginId}`,
+        icon: <MdOutlineExtension style={{ fontSize: fontSizeLG }} />,
+        label: ext.title,
+      })) ?? []),
       {
         key: 'profiles-and-bots',
         icon: <LuBot style={{ fontSize: fontSizeLG }} />,
@@ -362,6 +370,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
       canUseActiveBots,
       canUsePlugins,
       canUseScripts,
+      pageExtensions,
     ],
   );
 
@@ -370,6 +379,10 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
       setMobileNavOpen(false);
       if (key === 'settings') {
         openSettings();
+        return;
+      }
+      if (key.startsWith('ext:')) {
+        navigate(`/ext/${key.slice(4)}`);
         return;
       }
       const path = navigationPaths[key as NavigationKey];

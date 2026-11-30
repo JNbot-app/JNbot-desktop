@@ -82,6 +82,19 @@ function buildScript(scriptInfo: MacroInfo, options: Record<string, any> = {}) {
     }, networkAllowed),
     llm: createLlmApi(networkAllowed),
     files: createPluginFiles(scriptInfo.pluginId),
+    ui: {
+      set: (key: string, value: unknown) => {
+        workerScript.send('UI_DATA_SET', { key: String(key), value });
+      },
+      get: <T = unknown>(key: string): Promise<T | undefined> =>
+        workerScript.sendAsync('UI_DATA_GET', { key: String(key) }),
+      delete: (key: string) => {
+        workerScript.send('UI_DATA_SET', { key: String(key), value: undefined });
+      },
+      clear: () => {
+        workerScript.send('UI_DATA_CLEAR', {});
+      },
+    },
 
     addCooldown: (d: scriptApi.AddCooldownOptions) =>
       scriptApi.addCooldown(d, scriptInfo.pluginId),

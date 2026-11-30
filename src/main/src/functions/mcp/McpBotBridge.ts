@@ -118,7 +118,11 @@ export class McpBotBridge {
 
   /** Plugins that crashed or logged errors recently; diagnose_run explains one. */
   private recentProblems(runtime: ProfileRuntime) {
-    const problems = runtime.consoleHandler.recentProblems();
+    const uiProblems = this.scriptHandler.clientEvents?.uiExtensions?.recentProblems(runtime.profileKey) ?? [];
+    const problems = [
+      ...runtime.consoleHandler.recentProblems(),
+      ...uiProblems,
+    ].sort((a, b) => b.lastAt - a.lastAt);
     if (!problems.length) return {};
     const running = new Set([...runtime.activeScripts].flatMap((run) => [run.pluginId, run.scriptId]));
     return {

@@ -1,4 +1,4 @@
-import { UI_BOT_EVENTS, UI_COMPONENTS, UI_SURFACES } from '../../../../common/uiExtension';
+import { UI_BOT_CHANNELS, UI_BOT_EVENTS, UI_COMPONENTS, UI_SURFACES } from '../../../../common/uiExtension';
 
 /**
  * The library a Profile UI extension runs against, evaluated inside the
@@ -27,6 +27,7 @@ const RUNTIME = String.raw`(() => {
   const COMPONENTS = new Set(__COMPONENTS__);
   const SURFACES = __SURFACES__;
   const BOT_EVENTS = __BOT_EVENTS__;
+  const BOT_CHANNELS = __BOT_CHANNELS__;
   const stringify = JSON.stringify;
   const parse = JSON.parse;
   const freeze = Object.freeze;
@@ -140,6 +141,7 @@ const RUNTIME = String.raw`(() => {
     flushQueued = false;
     for (const mount of mounts.values()) if (mount.dirty) renderMount(mount);
     syncBotEvents();
+    syncBotStreams();
   };
   const schedule = (mount) => {
     if (mount.dead || mount.dirty) return;
@@ -501,10 +503,16 @@ const RUNTIME = String.raw`(() => {
   const botListeners = new Set();
   let sentBotEvents = '[]';
   const syncBotEvents = () => {
-    const json = stringify([...new Set([...botListeners].map((l) => l.type))].sort());
+    const pairs = new Map();
+    for (const l of botListeners) {
+      const key = l.type + '\0' + (l.bot || '');
+      if (!pairs.has(key)) pairs.set(key, { type: l.type, bot: l.bot || null });
+    }
+    const list = [...pairs.values()].sort((a, b) => (a.type + '\0' + (a.bot || '')).localeCompare(b.type + '\0' + (b.bot || '')));
+    const json = stringify(list);
     if (json === sentBotEvents) return;
     sentBotEvents = json;
-    send('botEvents', { types: parse(json) });
+    send('botEvents', { subs: list });
   };
   const useBotEvent = (type, handler, filter) => {
     const [fiber, i] = slot('useBotEvent');
@@ -535,6 +543,139 @@ const RUNTIME = String.raw`(() => {
       for (const listener of [...botListeners])
         if (listener.type === event.type && (!listener.bot || listener.bot === bot) && typeof listener.fn === 'function')
           guard(listener.fn, value);
+    }
+  };
+
+  // Selective per-bot data streams ('info' | 'inventory' | 'chat'), subscribed only while mounted.
+  const botStreamSubs = new Map();
+  const botStreamValues = new Map();
+  let sentBotStreams = '[]';
+  const syncBotStreams = () => {
+    const list = [];
+    for (const [key, fibers] of botStreamSubs) {
+      if (!fibers.size) {
+        botStreamSubs.delete(key);
+        botStreamValues.delete(key);
+        continue;
+      }
+      const sep = key.indexOf('\0');
+      list.push({ bot: key.slice(0, sep), channel: key.slice(sep + 1) });
+    }
+    list.sort((a, b) => (a.bot + '\0' + a.channel).localeCompare(b.bot + '\0' + b.channel));
+    const json = stringify(list);
+    if (json === sentBotStreams) return;
+    sentBotStreams = json;
+    send('botStreams', { streams: list });
+  };
+  const useBotData = (username, channel) => {
+    const [fiber, i] = slot('useBotData');
+    const ch = String(channel);
+    if (!BOT_CHANNELS.includes(ch))
+      throw new TypeError('Unknown bot channel "' + ch + '". Use one of: ' + BOT_CHANNELS.join(', ') + '.');
+    const bot = username ? String(username).trim().toLowerCase() : '';
+    const key = bot ? bot + '\0' + ch : null;
+    let hook = fiber.hooks[i];
+    if (!hook || hook.key !== key) {
+      if (hook && hook.unsub) hook.unsub();
+      if (key) {
+        let fibers = botStreamSubs.get(key);
+        if (!fibers) botStreamSubs.set(key, (fibers = new Set()));
+        fibers.add(fiber);
+        hook = fiber.hooks[i] = {
+          key,
+          unsub: () => {
+            fibers.delete(fiber);
+            if (!fibers.size) {
+              botStreamSubs.delete(key);
+              botStreamValues.delete(key);
+            }
+            syncBotStreams();
+          },
+        };
+      } else {
+        hook = fiber.hooks[i] = { key: null, unsub: null };
+      }
+    }
+    return key ? (botStreamValues.has(key) ? botStreamValues.get(key) : null) : null;
+  };
+  const onBotStream = (bot, channel, value) => {
+    const key = String(bot).toLowerCase() + '\0' + String(channel);
+    const fibers = botStreamSubs.get(key);
+    if (!fibers || !fibers.size) return;
+    botStreamValues.set(key, value);
+    for (const fiber of fibers) schedule(fiber.mount);
+  };
+
+  // Live data published by bot plugins via script.ui.set(key, value).
+  const pluginDataSubs = new Map();
+  const pluginDataCache = new Map();
+  const EMPTY_OBJ = freeze({});
+  const usePluginData = (rawPluginId, rawKey, fallback) => {
+    const [fiber, i] = slot('usePluginData');
+    const pluginId = rawPluginId ? String(rawPluginId).trim() : '';
+    const watchKey = rawKey === undefined ? null : String(rawKey);
+    let hook = fiber.hooks[i];
+    if (!hook || hook.pluginId !== pluginId || hook.watchKey !== watchKey) {
+      if (hook && hook.unsub) hook.unsub();
+      if (pluginId) {
+        let subs = pluginDataSubs.get(pluginId);
+        const first = !subs || !subs.size;
+        if (!subs) pluginDataSubs.set(pluginId, (subs = new Set()));
+        const entry = { fiber, key: watchKey };
+        subs.add(entry);
+        if (first) send('pluginDataSub', { pluginId });
+        hook = fiber.hooks[i] = {
+          pluginId,
+          watchKey,
+          unsub: () => {
+            subs.delete(entry);
+            if (!subs.size) {
+              pluginDataSubs.delete(pluginId);
+              pluginDataCache.delete(pluginId);
+              send('pluginDataUnsub', { pluginId });
+            }
+          },
+        };
+      } else {
+        hook = fiber.hooks[i] = { pluginId: '', watchKey: null, unsub: null };
+      }
+    }
+    if (!pluginId) return watchKey === null ? EMPTY_OBJ : fallback;
+    const data = pluginDataCache.get(pluginId) || EMPTY_OBJ;
+    if (watchKey === null) return data;
+    return Object.prototype.hasOwnProperty.call(data, watchKey) ? data[watchKey] : fallback;
+  };
+  const onPluginData = (message) => {
+    const pluginId = String(message.pluginId || '');
+    const subs = pluginDataSubs.get(pluginId);
+    if (!subs || !subs.size) return;
+    if (message.clear) {
+      pluginDataCache.set(pluginId, EMPTY_OBJ);
+      for (const sub of subs) schedule(sub.fiber.mount);
+      return;
+    }
+    if (message.snapshot) {
+      pluginDataCache.set(pluginId, freeze(Object.assign({}, message.snapshot)));
+      for (const sub of subs) schedule(sub.fiber.mount);
+      return;
+    }
+    if (message.patch || message.deleted) {
+      const next = Object.assign({}, pluginDataCache.get(pluginId));
+      const changed = new Set();
+      if (message.patch) {
+        for (const k in message.patch) {
+          next[k] = message.patch[k];
+          changed.add(k);
+        }
+      }
+      if (Array.isArray(message.deleted)) {
+        for (const k of message.deleted) {
+          delete next[k];
+          changed.add(k);
+        }
+      }
+      pluginDataCache.set(pluginId, freeze(next));
+      for (const sub of subs) if (sub.key === null || changed.has(sub.key)) schedule(sub.fiber.mount);
     }
   };
 
@@ -584,7 +725,7 @@ const RUNTIME = String.raw`(() => {
     return fiberCtx.fiber.mount.platform;
   };
 
-  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useCooldowns, useOptions, useStorage, usePlatform, useBotEvent };
+  const hooks = { useState, useRef, useMemo, useCallback: (fn, deps) => useMemo(() => fn, deps), useEffect, useInterval, useFetch, useAsync, useBots, usePlugins, useAlts, useCooldowns, useOptions, useStorage, usePlatform, useBotEvent, useBotData, usePluginData };
   for (const name in hooks) define(name, hooks[name]);
 
   // ---- app ----------------------------------------------------------------
@@ -596,6 +737,8 @@ const RUNTIME = String.raw`(() => {
     },
     runPlugin: (pluginId, options) => action('runPlugin', { pluginId: String(pluginId), options: options && options.options }),
     stopPlugin: (pluginId) => action('stopPlugin', { pluginId: String(pluginId) }),
+    runAction: (pluginId, username, args, options) => action('runAction', { pluginId: String(pluginId), username: String(username), args: Array.isArray(args) ? args : [], options: options && options.options }),
+    disconnectBot: (username) => action('disconnectBot', { username: String(username) }),
     chat: (username, message) => action('chat', { username: String(username), message: String(message) }),
     openPlayer: (username) => action('openPlayer', { username: String(username) }),
     openOptions: () => action('openOptions', {}),
@@ -621,7 +764,7 @@ const RUNTIME = String.raw`(() => {
       const source = exported.default && typeof exported.default === 'object' ? exported.default : exported;
       for (const name of SURFACES) if (typeof source[name] === 'function') surfaces[name] = source[name];
       if (!Object.keys(surfaces).length)
-        throw new Error('Export at least one view: export default { player, dashboard, bot }.');
+        throw new Error('Export at least one view: export default { player, dashboard, bot, page }.');
       send('ready', { surfaces: Object.keys(surfaces), title: typeof source.title === 'string' ? source.title : undefined });
     } catch (err) {
       send('fatal', errorText(err));
@@ -700,10 +843,17 @@ const RUNTIME = String.raw`(() => {
       case 'botEvents':
         if (Array.isArray(message.events)) dispatchBotEvents(message.events);
         break;
+      case 'botStream':
+        onBotStream(message.bot, message.channel, message.value);
+        break;
+      case 'pluginData':
+        onPluginData(message);
+        break;
     }
   });
 })();`;
 
 export const UI_SANDBOX_RUNTIME = RUNTIME.replace('__COMPONENTS__', JSON.stringify(UI_COMPONENTS))
   .replace('__SURFACES__', JSON.stringify(UI_SURFACES))
-  .replace('__BOT_EVENTS__', JSON.stringify(UI_BOT_EVENTS));
+  .replace('__BOT_EVENTS__', JSON.stringify(UI_BOT_EVENTS))
+  .replace('__BOT_CHANNELS__', JSON.stringify(UI_BOT_CHANNELS));

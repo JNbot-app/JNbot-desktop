@@ -3,9 +3,11 @@ import {
   Button as AntButton,
   Flex,
   Input as AntInput,
+  InputNumber as AntInputNumber,
   Popconfirm,
   Segmented as AntSegmented,
   Select as AntSelect,
+  Slider as AntSlider,
   Switch as AntSwitch,
   Typography,
   theme,
@@ -13,7 +15,7 @@ import {
 import { isHttpUrl, type UiPropValue } from 'common/uiExtension';
 import { AppApiContext } from 'renderer/providers/AppApiProvider';
 import { Children, UiViewContext, useHandler, type UiComponentProps } from '../UiView';
-import { icon, str } from './style';
+import { icon, num, str } from './style';
 
 /** Runs a handler and shows its error, if any. Resolves once it finished. */
 function useAction(value: UiPropValue | undefined) {
@@ -117,6 +119,45 @@ export const Input: FC<UiComponentProps> = ({ p }) => {
         clearTimeout(timer.current);
         onSubmit?.(value);
       }}
+    />
+  );
+};
+
+export const NumberInput: FC<UiComponentProps> = ({ p }) => {
+  const onChange = useAction(p.onChange);
+  const [value, setValue] = useLocal<number | null>(num(p.value) ?? null);
+  return (
+    <AntInputNumber
+      value={value}
+      min={num(p.min)}
+      max={num(p.max)}
+      step={num(p.step)}
+      placeholder={str(p.placeholder) || undefined}
+      prefix={str(p.prefix) || undefined}
+      suffix={str(p.suffix) || undefined}
+      disabled={!!p.disabled}
+      style={{ width: p.block ? '100%' : undefined }}
+      onChange={(next) => {
+        const clean = typeof next === 'number' && Number.isFinite(next) ? next : null;
+        setValue(clean);
+        onChange?.(clean);
+      }}
+    />
+  );
+};
+
+export const Slider: FC<UiComponentProps> = ({ p }) => {
+  const onChange = useAction(p.onChange);
+  const [value, setValue] = useLocal<number>(num(p.value) ?? num(p.min) ?? 0);
+  return (
+    <AntSlider
+      value={value}
+      min={num(p.min) ?? 0}
+      max={num(p.max) ?? 100}
+      step={num(p.step) ?? 1}
+      disabled={!!p.disabled}
+      onChange={(next) => setValue(next)}
+      onChangeComplete={(next) => onChange?.(next)}
     />
   );
 };

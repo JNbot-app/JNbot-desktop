@@ -400,6 +400,37 @@ export class McpPluginService {
     return validated;
   }
 
+  /** Turn a UI extension (profileUi) on or off for one profile. Works on read-only profiles too. */
+  setExtensionEnabled(profileKey: string, pluginId: string, enabled: boolean) {
+    if (!/^[a-z0-9]+$/i.test(pluginId))
+      throw new McpInputError('Invalid plugin id.', { field: 'pluginId' });
+    const data = this.scriptHandler.settings.JNdata?.data?.[profileKey];
+    const isOwn = Boolean(data?.profileUiActions?.some((script) => script.pluginId === pluginId));
+    const info = this.scriptHandler.macros.readPluginInfo(pluginId);
+    if (!isOwn && !info)
+      throw new McpInputError(`Unknown UI extension: ${pluginId}`, {
+        field: 'pluginId',
+        correction: 'Use a profileUi pluginId from get_plugin mode "list" or get_profile.',
+      });
+    if (!isOwn && info!.scriptType !== 'profileUi')
+      throw new McpInputError('Only UI extension plugins (scriptType "profileUi") can be turned on or off.', {
+        field: 'pluginId',
+      });
+    if (enabled && data?.disallowedPlugins?.includes(pluginId))
+      throw new McpInputError('This UI extension is disallowed on this profile.', { field: 'pluginId' });
+    this.writeSettings(profileKey, (draft) => {
+      draft.pluginData = {
+        ...draft.pluginData,
+        [pluginId]: {
+          ...draft.pluginData?.[pluginId],
+          pinned: Boolean(draft.pluginData?.[pluginId]?.pinned),
+          extension: enabled,
+        },
+      };
+    });
+    return { pluginId, profileKey, enabled };
+  }
+
   /** An installed plugin, or a chain (`chain:<id>`, needs its profile) with its own options. */
   private plugin(pluginId: string, profileKey?: string): MacroInfo {
     const chainId = chainIdFromPluginId(pluginId);

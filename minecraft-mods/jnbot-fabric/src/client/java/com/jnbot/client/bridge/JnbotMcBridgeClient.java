@@ -108,8 +108,12 @@ public final class JnbotMcBridgeClient {
     request("app.getInfo", 5).thenAccept(this::parseAndStoreAppInfo);
   }
 
-  /** Sends a request to the app; completes with the raw response message. */
   public CompletableFuture<JsonObject> request(String method, int timeoutSeconds) {
+    return request(method, null, timeoutSeconds);
+  }
+
+  /** Sends a request to the app; completes with the raw response message. */
+  public CompletableFuture<JsonObject> request(String method, JsonObject params, int timeoutSeconds) {
     if (!isConnected()) return CompletableFuture.failedFuture(new IllegalStateException("JNbot app is not connected"));
 
     final String id = String.valueOf(requestCounter.getAndIncrement());
@@ -119,6 +123,7 @@ public final class JnbotMcBridgeClient {
     req.addProperty("type", JnbotBridgeProtocol.TYPE_REQUEST);
     req.addProperty("id", id);
     req.addProperty("method", method);
+    if (params != null) req.add("params", params);
 
     CompletableFuture<JsonObject> future = new CompletableFuture<>();
     pending.put(id, future);
@@ -126,6 +131,12 @@ public final class JnbotMcBridgeClient {
     sendJson(req);
 
     return future.orTimeout(timeoutSeconds, TimeUnit.SECONDS).whenComplete((res, err) -> pending.remove(id));
+  }
+
+  /** Reconnects so the app sees the current account in a fresh hello. */
+  public void reconnect() {
+    WebSocket ws = webSocket;
+    if (ws != null) ws.sendClose(WebSocket.NORMAL_CLOSURE, "Account switched");
   }
 
   private void connectWithBackoff() {

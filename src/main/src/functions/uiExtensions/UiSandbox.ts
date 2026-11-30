@@ -14,7 +14,9 @@ export type SandboxInput =
   | { type: 'event'; mountId: string; handler: string; args: unknown[]; requestId: number }
   | { type: 'settle'; id: number; error?: string; result?: unknown }
   | { type: 'topic'; topic: string; value: unknown }
-  | { type: 'botEvents'; events: unknown[] };
+  | { type: 'botEvents'; events: unknown[] }
+  | { type: 'botStream'; bot: string; channel: string; value: unknown }
+  | { type: 'pluginData'; pluginId: string; snapshot?: Record<string, unknown>; patch?: Record<string, unknown>; deleted?: string[]; clear?: boolean };
 
 /**
  * Worker body. It owns the vm context; the only function the sandbox can call

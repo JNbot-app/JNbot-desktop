@@ -1,4 +1,5 @@
 import type {
+  AltWithData,
   LaunchMinecraftOptions,
   ModInfo,
   ModList,
@@ -22,6 +23,12 @@ import { backendMessaging } from '../../messaging';
 import { MinecraftLauncherTypes } from '../../../../common/CommonEnums';
 import { offlineUuid } from './minecraftPaths';
 
+const toClientAccount = (alt: AltWithData) => ({
+  name: alt.username,
+  uuid: (alt.data.premium && alt.UID) || offlineUuid(alt.username),
+  premium: !!alt.data.premium,
+});
+
 class MinecraftManager {
   private settings: Settings_;
   private minecraftInstances: MinecraftInstances;
@@ -29,7 +36,10 @@ class MinecraftManager {
   private scheduleMcBridgeIdleStop: () => void;
   private minecraftLauncher: MinecraftLauncher;
   private minecraftAccounts: MinecraftAccountService;
-  private readonly profileByInstance = new Map<string, number>();
+  private readonly profileByInstance = new Map<
+    string,
+    { profileId: number; profileKey: string }
+  >();
   private readonly cancelledInstances = new Set<string>();
   private readonly crashesByInstance = new Map<string, unknown>();
   private lastCrash?: { instanceId: string; crash: unknown };
@@ -47,7 +57,20 @@ class MinecraftManager {
   ) {
     this.settings = settings;
     this.minecraftInstances = minecraftInstances;
-    this.ensureMcBridgeServer = ensureMcBridgeServer;
+    this.ensureMcBridgeServer = () => {
+      const server = ensureMcBridgeServer();
+      // In-game account switcher (JNbot client title screen)
+      server.handle('accounts.list', (client) => ({
+        accounts: this.altsForInstance(client?.instanceId).map(toClientAccount),
+      }));
+      server.handle('accounts.login', (client, params) =>
+        this.loginClientAccount(
+          client?.instanceId,
+          (params as { name?: unknown } | undefined)?.name,
+        ),
+      );
+      return server;
+    };
     this.scheduleMcBridgeIdleStop = scheduleMcBridgeIdleStop;
 
     this.minecraftLauncher = new MinecraftLauncher((event, data) => {
@@ -56,7 +79,7 @@ class MinecraftManager {
           ? String((data as { bridgeInstanceId: unknown }).bridgeInstanceId)
           : undefined;
       const profileId = instanceId
-        ? this.profileByInstance.get(instanceId)
+        ? this.profileByInstance.get(instanceId)?.profileId
         : undefined;
       if (profileId)
         backendMessaging.messenger.publishToProfile(profileId, event, data);
@@ -102,8 +125,7 @@ class MinecraftManager {
     }
 
     const bridgeInstanceId = launchOptions.bridgeInstanceId ?? randomUUID();
-    if (profile)
-      this.profileByInstance.set(bridgeInstanceId, profile.profileId);
+    if (profile) this.profileByInstance.set(bridgeInstanceId, profile);
     this.ensureMcBridgeServer();
     this.minecraftInstances.create({
       instanceId: bridgeInstanceId,
@@ -114,14 +136,7 @@ class MinecraftManager {
     const profileKey = profile?.profileKey ?? this.settings.bootstrapProfileKey;
     const alts = this.settings.getAltsWithDataForProfile(profileKey);
     const alt = alts.find((a) => a.username === launchOptions.username);
-    const sendEvent = profile
-      ? (event: string, data?: unknown) =>
-          backendMessaging.messenger.publishToProfile(
-            profile.profileId,
-            event,
-            data,
-          )
-      : (event: string, data?: unknown) => global.send(event, data);
+    const sendEvent = this.sendEventFor(profile?.profileId);
 
     let session: LaunchSessionResult | null = null;
     try {
@@ -146,11 +161,7 @@ class MinecraftManager {
         launchOptions.launcherFlags === MinecraftLauncherTypes.LUNAR
           ? {
               // Every profile alt shows up in Lunar's account switcher
-              accounts: alts.map((a) => ({
-                name: a.username,
-                uuid: (a.data.premium && a.UID) || offlineUuid(a.username),
-                premium: !!a.data.premium,
-              })),
+              accounts: alts.map(toClientAccount),
               getSession: async (name) =>
                 (await this.minecraftAccounts.getSession(name, sendEvent))
                   .session,
@@ -181,11 +192,51 @@ class MinecraftManager {
   }
 
   profileIdForInstance(instanceId: string): number | undefined {
-    return this.profileByInstance.get(instanceId);
+    return this.profileByInstance.get(instanceId)?.profileId;
+  }
+
+  private sendEventFor(profileId?: number) {
+    return profileId
+      ? (event: string, data?: unknown) =>
+          backendMessaging.messenger.publishToProfile(profileId, event, data)
+      : (event: string, data?: unknown) => global.send(event, data);
+  }
+
+  private altsForInstance(instanceId?: string) {
+    const profile = instanceId
+      ? this.profileByInstance.get(instanceId)
+      : undefined;
+    return this.settings.getAltsWithDataForProfile(
+      profile?.profileKey ?? this.settings.bootstrapProfileKey,
+    );
+  }
+
+  /** Session for an alt picked in the client's account switcher. */
+  private async loginClientAccount(instanceId: string | undefined, name: unknown) {
+    const alt = this.altsForInstance(instanceId).find(
+      (a) => a.username === name,
+    );
+    if (!alt) throw new Error(`Unknown account: ${String(name)}`);
+    if (!alt.data.premium) return { ...toClientAccount(alt), accessToken: '' };
+
+    const profileId = instanceId
+      ? this.profileByInstance.get(instanceId)?.profileId
+      : undefined;
+    const { session } = await this.minecraftAccounts.getSession(
+      alt.username,
+      this.sendEventFor(profileId),
+    );
+    return {
+      name: session.name,
+      uuid: session.uuid,
+      premium: true,
+      accessToken: session.accessToken,
+    };
   }
 
   async stopMinecraft(instanceId: string, profileId: number): Promise<boolean> {
-    if (this.profileByInstance.get(instanceId) !== profileId) return false;
+    if (this.profileByInstance.get(instanceId)?.profileId !== profileId)
+      return false;
     this.cancelledInstances.add(instanceId);
     const stopped = await this.minecraftLauncher.stopMinecraft(instanceId);
     this.minecraftInstances.stop(instanceId);

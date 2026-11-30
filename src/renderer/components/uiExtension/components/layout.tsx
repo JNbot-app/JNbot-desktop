@@ -1,5 +1,5 @@
 import { FC, useState } from 'react';
-import { Card as AntCard, Divider as AntDivider, Flex, Tabs as AntTabs, theme } from 'antd';
+import { Card as AntCard, Collapse as AntCollapse, Divider as AntDivider, Flex, Tabs as AntTabs, theme } from 'antd';
 import { elementProp, type UiPropValue } from 'common/uiExtension';
 import { Children, NodeView, useHandler, type UiComponentProps } from '../UiView';
 import { GAP, icon, num, records, str } from './style';
@@ -80,6 +80,32 @@ export const Tabs: FC<UiComponentProps> = ({ p }) => {
           key,
           label: str(item.label, key),
           icon: icon(item.icon),
+          children: <NodeView node={elementProp(item.children)} />,
+        }];
+      })}
+    />
+  );
+};
+
+export const Collapse: FC<UiComponentProps> = ({ p }) => {
+  const defaultKeys = Array.isArray(p.defaultActiveKey)
+    ? p.defaultActiveKey.map((k) => str(k)).filter(Boolean)
+    : str(p.defaultActiveKey)
+      ? [str(p.defaultActiveKey)]
+      : undefined;
+  return (
+    <AntCollapse
+      size="small"
+      accordion={!!p.accordion}
+      defaultActiveKey={defaultKeys}
+      items={records(p.items).flatMap((item) => {
+        const key = str(item.key);
+        if (!key) return [];
+        const extra = elementProp(item.extra);
+        return [{
+          key,
+          label: str(item.label, key),
+          extra: extra ? <NodeView node={extra} /> : undefined,
           children: <NodeView node={elementProp(item.children)} />,
         }];
       })}

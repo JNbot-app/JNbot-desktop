@@ -13,7 +13,7 @@
 import type { PluginOptionSchema } from './types/pluginOptions';
 
 /** Places in the app an extension can render into. */
-export const UI_SURFACES = ['player', 'dashboard', 'bot'] as const;
+export const UI_SURFACES = ['player', 'dashboard', 'bot', 'page'] as const;
 export type UiSurface = (typeof UI_SURFACES)[number];
 
 export type UiPlatform = 'desktop' | 'mobile';
@@ -21,13 +21,13 @@ export type UiPlatform = 'desktop' | 'mobile';
 /** Every component an extension can render. Unknown names are dropped. */
 export const UI_COMPONENTS = [
   // Layout
-  'Stack', 'Grid', 'Card', 'Tabs', 'Divider',
+  'Stack', 'Grid', 'Card', 'Tabs', 'Collapse', 'Divider',
   // Display
-  'Text', 'Title', 'McText', 'Stat', 'Tag', 'Progress', 'Details', 'Table',
-  'Chart', 'Image', 'Icon', 'PlayerHead', 'PlayerSkin', 'PlayerName',
+  'Text', 'Title', 'McText', 'Stat', 'Tag', 'Alert', 'Progress', 'Details', 'Table',
+  'Chart', 'Image', 'Icon', 'McItem', 'PlayerHead', 'PlayerSkin', 'PlayerName',
   'Empty', 'Loading', 'Tooltip',
   // Input
-  'Button', 'Link', 'Input', 'Select', 'Switch', 'Segmented',
+  'Button', 'Link', 'Input', 'NumberInput', 'Slider', 'Select', 'Switch', 'Segmented',
 ] as const;
 export type UiComponent = (typeof UI_COMPONENTS)[number];
 
@@ -187,6 +187,10 @@ export function enabledExtensions<S extends { pluginId: string }>(
 /** Bot events an extension can listen to with `useBotEvent`. */
 export const UI_BOT_EVENTS = ['chat', 'spawn', 'death', 'kicked', 'disconnect', 'window', 'gamemode'] as const;
 export type UiBotEvent = (typeof UI_BOT_EVENTS)[number];
+
+/** Selective per-bot data channels an extension can subscribe to with `useBotData`. */
+export const UI_BOT_CHANNELS = ['info', 'inventory', 'chat'] as const;
+export type UiBotChannel = (typeof UI_BOT_CHANNELS)[number];
 
 // ---- Validation -------------------------------------------------------------
 

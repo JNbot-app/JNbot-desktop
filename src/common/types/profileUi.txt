@@ -5,10 +5,11 @@
 // want; every one is optional:
 //
 //   export default defineExtension({
-//     title: 'Votes',                                              // section and tab name
+//     title: 'Votes',                                              // section, tab and page name
 //     player: ({ username }) => <Card title={username}>…</Card>,  // player drawer
 //     dashboard: () => <Grid>…</Grid>,                             // dashboard section
 //     bot: ({ username, botId }) => <Stack>…</Stack>,              // bot panel tab
+//     page: () => <Stack>…</Stack>,                                // full sidebar page
 //   })
 //
 // Views are function components with hooks, like React. Write JSX with the
@@ -86,6 +87,13 @@ declare const Tabs: Component<{
   onChange?: Handler<[key: string]>;
 }>;
 
+/** Expandable sections. */
+declare const Collapse: Component<{
+  items: { key: string; label: string; extra?: UiElement; children?: UiElement }[];
+  defaultActiveKey?: string | string[];
+  accordion?: boolean;
+}>;
+
 /** A horizontal line, with optional text. */
 declare const Divider: Component;
 
@@ -125,6 +133,14 @@ declare const Stat: Component<{
 }>;
 
 declare const Tag: Component<{ tone?: Tone; color?: string; icon?: IconName }>;
+
+/** Status banner for important notices, warnings or errors. */
+declare const Alert: Component<{
+  message: string;
+  description?: string;
+  tone?: 'success' | 'info' | 'warning' | 'error';
+  showIcon?: boolean;
+}>;
 
 declare const Progress: Component<{
   /** 0-100. */
@@ -172,6 +188,9 @@ declare const Image: Component<{ src: string; alt?: string; width?: number; heig
 
 declare const Icon: Component<{ name: IconName; tone?: Tone | string }>;
 
+/** A Minecraft item icon by item id (e.g. `diamond_sword`), with optional count and label. */
+declare const McItem: Component<{ name: string; count?: number; size?: number; label?: string }>;
+
 /** A player's face. */
 declare const PlayerHead: Component<{ name: string; size?: number }>;
 /** A player's full skin. */
@@ -217,6 +236,28 @@ declare const Input: Component<{
   allowClear?: boolean;
   icon?: IconName;
   disabled?: boolean;
+}>;
+
+declare const NumberInput: Component<{
+  value?: number | null;
+  min?: number;
+  max?: number;
+  step?: number;
+  placeholder?: string;
+  prefix?: string;
+  suffix?: string;
+  block?: boolean;
+  disabled?: boolean;
+  onChange?: Handler<[value: number | null]>;
+}>;
+
+declare const Slider: Component<{
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
+  onChange?: Handler<[value: number]>;
 }>;
 
 declare const Select: Component<{
@@ -385,6 +426,55 @@ interface BotEvent {
  */
 declare function useBotEvent(type: BotEventType, handler: (event: BotEvent) => void, filter?: { bot?: string }): void;
 
+interface BotInfoData {
+  username?: string;
+  position?: { x: number; y: number; z: number };
+  gamemode?: string;
+  health?: number;
+  hunger?: number;
+  level?: number;
+  xp?: number;
+  xpProgress?: number;
+  ping?: number;
+}
+interface BotInventoryItem {
+  slot: number;
+  name: string;
+  displayName: string;
+  count: number;
+  label?: string;
+  lore?: string;
+}
+interface BotInventoryData {
+  isInventory: boolean;
+  title: string;
+  inventoryStart: number;
+  selected: number;
+  type: string;
+  items: BotInventoryItem[];
+}
+interface BotChannelMap {
+  info: BotInfoData;
+  inventory: BotInventoryData;
+  chat: string[];
+}
+/**
+ * Subscribe to one specific live data channel of one online bot (`'info'`,
+ * `'inventory'`, or `'chat'`). Unsubscribes automatically when the component
+ * unmounts or `username` becomes null/empty, so nothing is sent when unused.
+ */
+declare function useBotData<C extends keyof BotChannelMap>(
+  username: string | null | undefined,
+  channel: C,
+): BotChannelMap[C] | null;
+
+/**
+ * Read live data published by a bot plugin on this profile via `script.ui.set(key, value)`.
+ * Pass `key` to re-render only when that key changes, or omit it to read all keys.
+ */
+declare function usePluginData<T = Record<string, unknown>>(pluginId: string): T;
+declare function usePluginData<T = unknown>(pluginId: string, key: string, fallback?: T): T;
+
 // ─── App ─────────────────────────────────────────────────────────────────
 
 interface RequestOptions {
@@ -431,6 +521,10 @@ declare const app: {
   runPlugin(pluginId: string, options?: { options?: Record<string, unknown> }): Promise<boolean>;
   /** Click. Stop every run of a plugin. Resolves with how many were stopped. */
   stopPlugin(pluginId: string): Promise<number>;
+  /** Click. Run an action plugin on one online bot. */
+  runAction(pluginId: string, username: string, args?: unknown[], options?: { options?: Record<string, unknown> }): Promise<boolean>;
+  /** Click. Disconnect an online bot. */
+  disconnectBot(username: string): Promise<boolean>;
   /** Click. Send a chat message or command from an online bot. */
   chat(username: string, message: string): Promise<boolean>;
   /** Click. Open a player's profile. */
@@ -462,6 +556,8 @@ interface Extension {
   dashboard?: (props: {}) => UiElement | null;
   /** A tab in the bot panel. */
   bot?: (props: BotViewProps) => UiElement | null;
+  /** A dedicated full-width page in the sidebar. */
+  page?: (props: {}) => UiElement | null;
 }
 /** Gives autocomplete for your views. */
 declare function defineExtension(extension: Extension): Extension;

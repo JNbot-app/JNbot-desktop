@@ -16,7 +16,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import com.jnbot.client.accounts.AccountSwitcher;
+import com.jnbot.client.accounts.AccountSwitcherScreen;
 import com.jnbot.client.bridge.JnbotMcBridgeClient;
+import com.jnbot.client.compat.ClientCompat;
 import com.jnbot.client.bridge.api.services.McPathfinderService;
 import com.jnbot.client.bridge.api.services.McBlockWatchService;
 import com.jnbot.client.bridge.api.services.McEntityAutomationService;
@@ -88,6 +91,7 @@ public final class JnbotClient implements ClientModInitializer {
     ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
       if (screen instanceof TitleScreen) {
         installTitleScreenButton(screen, client, scaledWidth, scaledHeight);
+        installAccountButton(screen, client, scaledWidth);
       }
 
       if (screen instanceof PauseScreen) {
@@ -185,6 +189,24 @@ public final class JnbotClient implements ClientModInitializer {
       UiPainter.statusDot(ctx, bx + padX, by + (boxH - 6) / 2, statusColor);
       ctx.drawString(client.font, status, bx + padX + 10, by + padY + 1, UiTheme.TEXT_PRIMARY, false);
     });
+  }
+
+  /** Top-right chip with the current account; opens the account switcher. */
+  private static void installAccountButton(net.minecraft.client.gui.screens.Screen screen, Minecraft client, int scaledWidth) {
+    final int face = 12;
+    String name = client.getUser().getName();
+    int w = client.font.width(name) + face + 26;
+    int x = scaledWidth - w - 6;
+    int y = 6;
+    Screens.getButtons(screen).add(
+        Button.builder(Component.literal(name), btn ->
+            Minecraft.getInstance().setScreen(new AccountSwitcherScreen(screen))
+        ).bounds(x, y, w, 20).tooltip(
+            net.minecraft.client.gui.components.Tooltip.create(Component.literal("Switch account"))
+        ).build());
+
+    ScreenEvents.afterRender(screen).register((scr, ctx, mouseX, mouseY, tickDelta) ->
+        ClientCompat.drawFace(ctx, AccountSwitcher.skin(client.getUser().getProfileId(), true), x + 5, y + 4, face));
   }
 
   /**

@@ -55,6 +55,7 @@ const AIControl = lazyPage(() => import('../pages/AIControl'));
 const Triggers = lazyPage(() => import('../pages/Triggers'));
 const Marketplace = lazyPage(() => import('../pages/Marketplace'));
 const Builder = lazyPage(() => import('../pages/Builder'), { preload: false });
+const ExtensionPage = lazyPage(() => import('../pages/ExtensionPage'), { preload: false });
 const MacroSidebarWrapper = lazyPage(() => import('../components/macroEditor/MacroSideBarWrapper'), { preload: false });
 
 const RouteLoading = () => {
@@ -278,6 +279,7 @@ const AppRoutes = () => {
               <Route path="/mc-server" element={<McServer />} />
               <Route path="/builder" element={<Builder />} />
               <Route path="/mc-server/:serverId" element={<McServerDetail />} />
+              <Route path="/ext/:pluginId" element={<ExtensionPage />} />
             </Route>
           </Routes>
         </Suspense>

@@ -40,7 +40,11 @@ export async function diagnoseRun(
   input: { runId?: number; pluginId?: string; account?: string },
 ) {
   // Without a target, look at the plugin that went wrong most recently, else the newest run, else every bot.
-  const problems = runtime.consoleHandler.recentProblems();
+  const uiExtensions = scriptHandler.clientEvents?.uiExtensions;
+  const problems = [
+    ...runtime.consoleHandler.recentProblems(),
+    ...(uiExtensions?.recentProblems(runtime.profileKey) ?? []),
+  ].sort((a, b) => b.lastAt - a.lastAt);
   const untargeted = !input.runId && !input.pluginId && !input.account;
   if (untargeted) input = { pluginId: problems[0]?.pluginId ?? [...runtime.activeScripts].at(-1)?.pluginId };
   const run = input.runId
@@ -81,6 +85,8 @@ export async function diagnoseRun(
   const logs = runtime.consoleHandler.getAllLogs().filter(([, , , scriptId]) => pluginId && scriptId === pluginId);
   const lastLogAt = logs.at(-1)?.[4];
   const plugin = describePlugin(scriptHandler, runtime.profileId, pluginId);
+  const uiDiag = pluginId ? uiExtensions?.getDiagnostics(runtime.profileKey, pluginId) ?? null : null;
+  const isUiExtension = Boolean(uiDiag) || scriptHandler.macros.readPluginInfo(pluginId)?.scriptType === 'profileUi';
   const source = plugin.editable ? sourceLines(scriptHandler, pluginId) : undefined;
   const errors = pluginId
     ? runtime.consoleHandler.getErrors(pluginId).slice(-3).map((error) => ({
@@ -96,6 +102,49 @@ export async function diagnoseRun(
     settings = pluginId ? plugins.getOptions(runtime.profileId, pluginId, run?.presetId).values : undefined;
   } catch {
     settings = undefined;
+  }
+
+  if (isUiExtension && !run) {
+    const info = scriptHandler.macros.readPluginInfo(pluginId);
+    const uiErrors = (uiDiag?.errors ?? []).map((error) => ({
+      at: new Date(error.at).toISOString(),
+      phase: error.phase,
+      ...(error.surface ? { surface: error.surface } : {}),
+      message: redactMcpValue(error.message),
+    }));
+    const uiLogs = (uiDiag?.logs ?? []).map((entry) => ({
+      at: new Date(entry.at).toISOString(),
+      level: entry.level,
+      text: redactMcpValue(entry.text),
+    }));
+    const uiHints: string[] = [];
+    if (uiErrors.length) {
+      uiHints.push(
+        plugin.editable
+          ? 'This UI extension reported runtime errors. Read its source with get_plugin mode "source" and fix the cause with save_plugin edits.'
+          : 'This UI extension reported runtime errors, and its code is not editable here.',
+      );
+      if (uiErrors.some((e) => /allowed|host|network/i.test(String(e.message))))
+        uiHints.push('A fetch was blocked: add the host to save_plugin network.');
+    } else {
+      uiHints.push('No runtime errors recorded for this UI extension on this profile yet.');
+    }
+    const otherProblems = problems
+      .filter((problem) => problem.pluginId !== pluginId)
+      .slice(0, 5)
+      .map((problem) => redactMcpValue({ pluginId: problem.pluginId, name: problem.name, lastMessage: problem.lastMessage }));
+    return {
+      run: null,
+      plugin,
+      settings,
+      uiExtension: {
+        network: info?.network ?? [],
+        errors: uiErrors,
+        logs: uiLogs,
+      },
+      ...(otherProblems.length ? { otherProblems } : {}),
+      hints: uiHints,
+    };
   }
 
   const repeating = findRepeating(logs);
