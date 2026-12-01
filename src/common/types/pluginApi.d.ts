@@ -250,6 +250,19 @@ export type ActionArgs = {
   /** Applied on top of the preset's options. */
   optionOverrides?: Record<string, unknown>;
   args: any[];
+  /**
+   * Change the tasks of the machines the action starts, right before each
+   * starts, like `chain.patch`. Throwing (e.g. a task name that does not
+   * exist) fails the action. See {@link MachinePatch}.
+   * @example
+   * await script.startAction({
+   *   actionId: 'kit-collector',
+   *   bot,
+   *   args: [],
+   *   patch: (machine) => machine.removeTask('Depositing items'),
+   * });
+   */
+  patch?: MachinePatch;
 };
 
 interface AppVersion {
@@ -791,8 +804,22 @@ export type JoinHandler = (gamemode: string, bot: Bot) => Awaitable<boolean | vo
 /** Reads the bot's current gamemode (scoreboard, tab list, world, ...); null when unknown. */
 export type GamemodeDetector = (bot: Bot) => string | null | undefined;
 
+/**
+ * Changes the tasks of the machines a plugin run starts, right before each
+ * first starts. A function changes every machine the plugin creates itself;
+ * an object changes only the machines named by its keys, including JNbot's
+ * own (e.g. `'transfer:trade'` for `bot.transfer('trade', …)`).
+ * @example
+ * { 'transfer:trade': (machine) => machine.wrapTask('Accepting trade', async (ctx, run) => { … }) }
+ */
+export type MachinePatch =
+  | ((machine: BotMachine<any>) => void)
+  | Record<string, (machine: BotMachine<any>) => void>;
+
 export interface BotMachine<S extends object = Record<string, unknown>>
   extends BotMachineControls {
+  /** Set with the `name` option. */
+  readonly name?: string;
   bot: Bot | null;
   state: S;
   delay: number;
@@ -800,7 +827,8 @@ export interface BotMachine<S extends object = Record<string, unknown>>
   addTasks(tasks: Task<S>[]): BotMachine<S>;
   once(when: Guard<S>, run: Action<S>, name?: string): BotMachine<S>;
   /**
-   * Change another plugin's tasks by name (e.g. from `chain.patch`). Each
+   * Change another plugin's tasks by name (from `chain.patch` or the
+   * `patch` option of `script.startAction`). Each
    * throws when there is no task with that name.
    */
   insertBefore(name: string, task: Task<S>): BotMachine<S>;
@@ -887,10 +915,11 @@ export interface ChainAPI {
    */
   setOptions(step: string, options: Record<string, unknown>): void;
   /**
-   * Change the tasks of each `BotMachine` the step starts, right before it
+   * Change the tasks of the machines the step starts, right before each
    * starts. Throwing (e.g. a task name that does not exist) fails the step.
+   * See {@link MachinePatch}.
    */
-  patch(step: string, patch: (machine: BotMachine<any>) => void): void;
+  patch(step: string, patch: MachinePatch): void;
   /** Skip a step when the chain gets to it. */
   disableStep(step: string): void;
   enableStep(step: string): void;
@@ -976,6 +1005,8 @@ export interface BotMachineControls {
 }
 
 export interface BotMachineOptions<S extends object = Record<string, unknown>> {
+  /** Lets patches target this machine (see {@link MachinePatch}); shown in the bot's Activity view. */
+  name?: string;
   /** Existing bot to drive. Omit (or pass null) to let `join.joinOptions` create one. */
   bot?: Bot | null;
   /** Initial shared state. */

@@ -17,6 +17,7 @@ import {
   StartPluginOptions,
 } from 'common/types/pluginApi';
 import scriptActionRunner from './scriptActions';
+import type { MachinePatch } from '../bot/statemachines/BotMachine';
 import { findPresetId, withPreset } from '../../../../common/pluginPresets';
 import { isOnlineMode } from 'common/serverAuthentication';
 
@@ -471,12 +472,15 @@ export async function startAction({
   preset,
   optionOverrides,
   args,
+  patch,
 }: {
   actionId: string;
   bot?: Bot;
   preset?: string;
   optionOverrides?: Record<string, unknown>;
   args: any[];
+  /** Applied to each BotMachine the action starts, like `chain.patch`. */
+  patch?: MachinePatch;
 }): Promise<any> {
   if (!actionId) throw new Error('startAction: action ID is required');
   return scriptActionRunner({
@@ -484,6 +488,7 @@ export async function startAction({
     bot,
     args,
     optionOverrides: presetOverrides(actionId, preset, optionOverrides),
+    context: patch ? { patches: [patch] } : undefined,
   });
 }
 

@@ -7,6 +7,7 @@ import { buildScriptRuntime, type RunContext } from './scriptRuntime';
 import join from '../bot/join';
 import BotStatemachine from '../bot/statemachines/BotStatemachine';
 import Statemachine from '../bot/statemachines/Statemachine';
+import { withMachinePatches } from '../bot/statemachines/BotMachine';
 
 /* ---------- types ---------- */
 
@@ -146,19 +147,22 @@ export function runJS(options: RunJSOptions): Promise<any> {
     // TS output may open with a "use strict" directive, and mobile does not run TS.
     if (global.isMobileRuntime && !isTs) wrappedCode = MOBILE_POLYFILLS + wrappedCode;
 
+    // Everything the run starts, now or later, sees its patches (none by default).
     try {
-      if (useWorkerRealm) {
-        const module = { exports: {} };
-        const scope = { ...sandbox, module, exports: module.exports };
-        // Profile bot actions historically ran in the worker realm. VM
-        // contexts have separate built-in prototypes, so helpers installed
-        // by bot plugins (for example String#toAlpha) disappear there.
-        // eslint-disable-next-line no-new-func
-        const evaluate = new Function(...Object.keys(scope), wrappedCode);
-        evaluate(...Object.values(scope));
-      } else {
-        _eval(wrappedCode, workerData.script, sandbox, false);
-      }
+      withMachinePatches(context?.patches ?? [], () => {
+        if (useWorkerRealm) {
+          const module = { exports: {} };
+          const scope = { ...sandbox, module, exports: module.exports };
+          // Profile bot actions historically ran in the worker realm. VM
+          // contexts have separate built-in prototypes, so helpers installed
+          // by bot plugins (for example String#toAlpha) disappear there.
+          // eslint-disable-next-line no-new-func
+          const evaluate = new Function(...Object.keys(scope), wrappedCode);
+          evaluate(...Object.values(scope));
+        } else {
+          _eval(wrappedCode, workerData.script, sandbox, false);
+        }
+      });
     } catch (error) {
       reject(error);
     }

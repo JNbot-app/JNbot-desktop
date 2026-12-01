@@ -41,6 +41,7 @@ const Activity: FC<{ botId: number }> = ({ botId }) => {
     <Flex vertical gap={12}>
       <Flex vertical gap={4}>
         <Flex align="center" gap={8} wrap>
+          {activity.name && <Typography.Text strong>{activity.name}</Typography.Text>}
           <Tag color={tag.color} style={{ marginInlineEnd: 0 }}>
             {tag.label}
           </Tag>

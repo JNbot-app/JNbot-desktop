@@ -39,6 +39,8 @@ function parseJson(text) {
 function toNbt(value) {
   if (typeof value === 'string') return nbt.string(value);
   if (typeof value === 'boolean') return nbt.byte(value ? 1 : 0);
+  if (typeof value === 'bigint' || typeof value?.valueOf?.() === 'bigint')
+    return nbt.long(value.valueOf());
   if (typeof value === 'number')
     return Number.isInteger(value) ? nbt.int(value) : nbt.double(value);
   if (Array.isArray(value)) {
@@ -320,13 +322,14 @@ function attachScreenPrompts(bot, publish) {
   }
 
   function payloadValue(input, value) {
+    const v = value === undefined ? input?.initial : value;
     switch (stripNs(input?.type)) {
       case 'boolean':
-        return nbt.byte(value ? 1 : 0);
+        return nbt.byte(v ? 1 : 0);
       case 'number_range':
-        return nbt.float(Number(value));
+        return nbt.float(Number(v ?? (input.start + input.end) / 2));
       default:
-        return nbt.string(String(value ?? ''));
+        return nbt.string(String(v ?? ''));
     }
   }
 

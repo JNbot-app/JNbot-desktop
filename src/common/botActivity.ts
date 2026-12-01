@@ -26,6 +26,8 @@ export interface BotActivityStep {
 }
 
 export interface BotActivitySnapshot {
+  /** The machine's `name` option, if set. */
+  name?: string;
   /** Host clock when sent, so clients can compute ages without a synced clock. */
   now: number;
   state: 'running' | 'paused' | 'finished';

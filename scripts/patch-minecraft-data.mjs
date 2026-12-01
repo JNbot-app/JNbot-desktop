@@ -18,7 +18,10 @@ const packageDir = path.join(root, 'node_modules', 'minecraft-data');
 const dataDir = path.join(packageDir, 'minecraft-data', 'data');
 const dataJsPath = path.join(packageDir, 'data.js');
 
-const DATA_LOADER = `const fs = require("fs")
+const PATCH_MARKER = '// jnbot-mcdata-patch: 2';
+
+const DATA_LOADER = `${PATCH_MARKER}
+const fs = require("fs")
 const path = require("path")
 const zlib = require("zlib")
 
@@ -80,7 +83,7 @@ function compressData() {
   }
 }
 
-/** Every protocol.json.gz of the pc versions speaking `protocolVersion`. */
+/** Every protocol.json.gz of the pc versions (or only those speaking `protocolVersion`). */
 function protocolFiles(protocolVersion) {
   const { pc } = JSON.parse(
     fs.readFileSync(path.join(dataDir, 'dataPaths.json'), 'utf8'),
@@ -88,10 +91,11 @@ function protocolFiles(protocolVersion) {
   const files = new Set();
   for (const { version, protocol } of Object.values(pc)) {
     if (!version || !protocol) continue;
-    const versionFile = path.join(dataDir, version, 'version.json.gz');
-    if (readGzJson(versionFile).version === protocolVersion) {
-      files.add(path.join(dataDir, protocol, 'protocol.json.gz'));
+    if (protocolVersion != null) {
+      const versionFile = path.join(dataDir, version, 'version.json.gz');
+      if (readGzJson(versionFile).version !== protocolVersion) continue;
     }
+    files.add(path.join(dataDir, protocol, 'protocol.json.gz'));
   }
   return files;
 }
@@ -108,6 +112,31 @@ function fixPotionContents766() {
     const potionContents = fields.potion_contents?.[1];
     if (potionContents?.at(-1)?.name !== 'customName') continue;
     potionContents.pop();
+    fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(protocol), { level: 9 }));
+  }
+}
+
+/**
+ * 1.21.6+ (protocol 771+) ServerboundCustomClickActionPacket encodes its payload with
+ * ByteBufCodecs.optionalTagCodec(...).apply(ByteBufCodecs.lengthPrefixed(65536)) —
+ * a VarInt byte length followed by anonymous optional NBT (0x00 TAG_End when absent,
+ * no boolean prefix). minecraft-data models it as ["option", "anonymousNbt"] without
+ * the length prefix, causing servers to kick with DecoderException on custom_click_action.
+ */
+function fixCustomClickAction() {
+  for (const file of protocolFiles()) {
+    const protocol = readGzJson(file);
+    const fields = protocol.types?.packet_common_custom_click_action?.[1];
+    const nbtField = fields?.find((f) => f.name === 'nbt');
+    if (
+      !Array.isArray(nbtField?.type) ||
+      nbtField.type[0] !== 'option' ||
+      nbtField.type[1] !== 'anonymousNbt'
+    ) {
+      continue;
+    }
+    protocol.types.lengthPrefixedOptionalNbt = 'native';
+    nbtField.type = 'lengthPrefixedOptionalNbt';
     fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(protocol), { level: 9 }));
   }
 }
@@ -134,11 +163,18 @@ function verify() {
   }
 }
 
-if (!fs.readFileSync(dataJsPath, 'utf8').includes('getDataFile')) {
+const dataJs = fs.readFileSync(dataJsPath, 'utf8');
+if (!dataJs.includes('getDataFile')) {
   removeBedrock();
   compressData();
   fixPotionContents766();
+  fixCustomClickAction();
   rewriteDataLoader();
   verify();
   console.log('Patched minecraft-data');
+} else if (!dataJs.includes(PATCH_MARKER)) {
+  fixCustomClickAction();
+  editFile(dataJsPath, (code) => `${PATCH_MARKER}\n${code}`);
+  verify();
+  console.log('Updated minecraft-data patches');
 }

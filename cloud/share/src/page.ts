@@ -7,7 +7,8 @@ import {
   type ShareRecord,
 } from '../../../src/common/share';
 
-const DOWNLOAD_URL = 'https://jnbot.netlify.app/';
+const SITE = 'https://jnbot.netlify.app';
+const DOWNLOAD_URL = `${SITE}/`;
 
 const PAGE_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
@@ -58,13 +59,14 @@ function itemList(items: ShareItemSummary[]): string {
   return `<h2>Contents (${items.length})</h2><ul class="items">${rows}</ul>`;
 }
 
-function layout(title: string, body: string): string {
+/** `canonical`: the website's marketplace page, which search engines index instead; without it the page is noindex. */
+function layout(title: string, body: string, canonical?: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+${canonical ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" content="noindex">'}
 <title>${escapeHtml(title)} · JNbot</title>
 <style>
 :root{--bg:#f5f5f5;--card:#fff;--text:#1f1f1f;--muted:#6b6b6b;--border:#e5e5e5;--accent:#1677ff;--tag:#f0f0f0}
@@ -118,7 +120,9 @@ ${itemList(listing.items)}
 </div>
 <p class="muted note">JNbot shows everything inside this share before installing. Only install plugins from people you trust: plugins can run code on your computer.</p>
 </div>`;
-  return new Response(layout(listing.title, body), { headers: PAGE_HEADERS });
+  return new Response(layout(listing.title, body, listed ? `${SITE}/marketplace/${record.id}` : undefined), {
+    headers: PAGE_HEADERS,
+  });
 }
 
 export function notFoundPage(): Response {

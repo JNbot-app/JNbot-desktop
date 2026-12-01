@@ -2,7 +2,7 @@ import type { MacroInfo } from '../../types';
 import type { AltUpdateRequest, ChainAPI, ScriptAPI } from 'common/types/pluginApi';
 import * as scriptApi from './scriptApi';
 import workerScript from '../lib/workerScript';
-import { patchedBotMachine, type MachinePatch } from '../bot/statemachines/BotMachine';
+import BotMachine, { type MachinePatch } from '../bot/statemachines/BotMachine';
 import Bot from '../bot/Bot';
 import Brain from '../brain/Brain';
 import * as proxyV3 from '../bot/proxyV3';
@@ -16,7 +16,7 @@ import { pluginNetworkAllowed } from '../../ai/pluginNetwork';
 /** What a run gets beyond its plugin: the chain it runs in and patches for its machines. */
 export type RunContext = {
   chain?: ChainAPI;
-  /** Applied to every BotMachine the run starts; may still grow until then. */
+  /** Applied to the machines the run starts; may still grow until then. */
   patches?: readonly MachinePatch[];
 };
 
@@ -140,7 +140,7 @@ function buildJNbotPackage(
 ) {
   return {
     Bot,
-    BotMachine: patchedBotMachine(context.patches ?? []),
+    BotMachine,
     Brain,
     ProxyServer: proxyV3.ProxyServer,
     ProxyPlugin: proxyV3.Plugin,

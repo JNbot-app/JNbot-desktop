@@ -49,7 +49,7 @@ export default class MachineActivity {
 
   constructor(
     private readonly tasks: readonly Task<any>[],
-    private readonly machine: { readonly paused: boolean },
+    private readonly machine: { readonly paused: boolean; readonly name?: string },
   ) {}
 
   start(): void {
@@ -176,6 +176,7 @@ export default class MachineActivity {
     }
 
     return {
+      name: this.machine.name,
       now: Date.now(),
       state: this.finished ? 'finished' : this.machine.paused ? 'paused' : 'running',
       startedAt: this.startedAt,
