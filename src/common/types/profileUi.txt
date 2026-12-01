@@ -200,7 +200,7 @@ declare const Chart: Component<{
   height?: number;
 }>;
 
-/** An image from an http(s) or data URL. */
+/** An image from a data URL or an http(s) URL on one of the allowed sites. */
 declare const Image: Component<{ src: string; alt?: string; width?: number; height?: number; radius?: number }>;
 
 declare const Icon: Component<{ name: IconName; tone?: Tone | string }>;
@@ -239,7 +239,7 @@ declare const Button: Component<{
   confirm?: string;
 }>;
 
-/** `href` opens in the browser; `onClick` runs your handler. */
+/** `href` opens in the browser (allowed sites only); `onClick` runs your handler. */
 declare const Link: Component<{ href?: string; onClick?: Handler }>;
 
 declare const Input: Component<{
@@ -548,7 +548,7 @@ declare const app: {
   openPlayer(username: string): Promise<boolean>;
   /** Click. Open this extension's options, e.g. to enter an API key. */
   openOptions(): Promise<boolean>;
-  /** Click. Open a web page in the browser. */
+  /** Click. Open a web page on one of the allowed sites in the browser. */
   openUrl(url: string): Promise<boolean>;
   /** Click. Copy text to the clipboard. */
   copy(text: string): Promise<boolean>;

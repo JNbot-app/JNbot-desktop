@@ -50,7 +50,7 @@ import { McpAppServices, type AppPage } from './McpAppServices';
 import { McpMinecraftClient, type ClientControlAction } from './McpMinecraftClient';
 import { McpMinecraftLauncher } from './McpMinecraftLauncher';
 import { McpMinecraftServer } from './McpMinecraftServer';
-import { buildStructure, type BuildToolArgs } from './McpBuilder';
+import { builderGuide, buildStructure, listBuilds, saveBuild, type BuildToolArgs } from './McpBuilder';
 import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
@@ -59,9 +59,7 @@ import {
   JNBOT_MCP_CONTEXT,
   JNBOT_REFERENCE_SECTION_IDS,
   JNBOT_REFERENCE_SECTION_MARKERS,
-  type JnbotReferenceSection,
 } from '../../../../common/pluginMcpReferenceSource';
-import { builderGuide } from './McpBuilder';
 import {
   BOT_ACTIONS,
   createMcpTools,
@@ -100,6 +98,8 @@ Changes wait for their result. When one returns awaiting_approval, tell the user
 
 Work autonomously and verify: when something fails or is stuck, call diagnose_run, inspect with get_bot_state (waitFor reacts to events instead of polling) and inspect_world, fix the cause and check again. Never ask the user to paste code, logs or errors.
 
+Make every change yourself with the tools (plugins, builds, profiles, settings): never tell the user to copy, paste or edit code, specs or settings. To change something that exists, read it first, then save or patch it. If no tool can do it, say so.
+
 Solve requests with what exists first (plugins, actions, chains, triggers, schedules, cooldowns, presets, then marketplace) before writing a new plugin. Save useful server facts with notes (menu titles, commands, item formats). Every change can be undone with changes.`;
 
 /** The full working guide, returned by get_jnbot_reference section "guide". */
@@ -130,7 +130,7 @@ Say "the change" for an operation, "the plugin that's running" for a run, "setti
 - get_profile lists profiles and shows settings; save_profile creates, copies or edits one (read it first, change only what was asked). Marketplace profiles are read-only: offer an editable copy (copyFrom).
 - New server: save_profile with host and detect (joins a bot to detect gamemodes, join methods, version, onlineMode). A premium server returns needsAccount: ask which premium alt to use and retry with detect.account.
 - save_alts adds, edits or removes alts and tags (all or nothing). Passwords cannot be read or set here. Bulk import: write a plugin calling script.requestAltUpdate.
-- Profile settings (version, delays, proxy, kick rules): get_profile shows appSettings; save_app_settings changes them.
+- Profile settings (version, delays, proxy, kick rules): get_profile shows appSettings; save_app_settings changes them. App-wide settings (theme, pathfinder, notifications, logging) are read-only in get_profile without profileKey.
 
 ## Marketplace
 Check get_marketplace before writing something new and read similar items as examples. Tell the user what you found and ask before installing with install_marketplace_item.
@@ -231,6 +231,7 @@ export class McpManager {
 
   private pendingBuild?: BuildSpec;
   private currentBuild?: BuildSpec;
+  private saveBuildTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly scriptHandler: ScriptHandler,
@@ -693,9 +694,9 @@ export class McpManager {
         async (raw) => {
           try {
             const result = await tool.handler(raw as Record<string, unknown>, client);
-            return {
-              content: [{ type: 'text', text: JSON.stringify(asStructuredContent(result)) }],
-            };
+            // Text results (docs) go out as-is; JSON-escaping them costs tokens and some clients misread them.
+            const text = typeof result === 'string' ? result : JSON.stringify(asStructuredContent(result));
+            return { content: [{ type: 'text', text }] };
           } catch (error) {
             console.error(`[MCP] Tool ${tool.name} failed:`, error);
             const payload = error instanceof McpInputError && error.details
@@ -723,7 +724,7 @@ export class McpManager {
         `reference-${section}`,
         `jnbot://reference/${section}`,
         { title: `JNbot reference: ${section}`, mimeType: 'text/plain' },
-        async (uri) => ({ contents: [{ uri: uri.href, text: String(this.getReference(section).content) }] }),
+        async (uri) => ({ contents: [{ uri: uri.href, text: this.getReference(section) }] }),
       );
     }
     if (client.permissions.mcp.observe === 'allow') this.registerLiveResources(server, client);
@@ -1305,7 +1306,11 @@ export class McpManager {
 
   getProfile(client: McpClientContext, args: Record<string, unknown>) {
     const profileKey = args.profileKey as string | undefined;
-    if (!profileKey) return { profiles: this.profiles.list(this.allowedProfiles(client)) };
+    if (!profileKey) {
+      const profiles = this.profiles.list(this.allowedProfiles(client));
+      // App-wide settings only for clients with access to every profile.
+      return client.permissions.profiles === '*' ? { profiles, appSettings: this.profiles.globalAppSettings() } : { profiles };
+    }
     this.assertProfile(client, profileKey);
     return this.profiles.view(profileKey);
   }
@@ -1459,13 +1464,22 @@ export class McpManager {
 
   /** Show a build in the Builder page; kept until the page picks it up (it may not be open yet). */
   openBuild(spec: BuildSpec) {
-    this.currentBuild = spec;
+    this.setCurrentBuild(spec);
     this.pendingBuild = spec;
     this.scriptHandler.windowHandler.sendToAll('BUILDER_SPEC', spec);
   }
 
+  /** Also saves it (debounced: the Builder page syncs on every edit). */
   setCurrentBuild(spec: BuildSpec) {
     this.currentBuild = spec;
+    clearTimeout(this.saveBuildTimer);
+    this.saveBuildTimer = setTimeout(() => {
+      try {
+        saveBuild(spec);
+      } catch (error) {
+        console.error('[MCP] Could not save build:', error);
+      }
+    }, 1_000);
   }
 
   takePendingBuild() {
@@ -1476,8 +1490,9 @@ export class McpManager {
 
   async buildTool(client: McpClientContext, args: Record<string, unknown>) {
     return buildStructure(args as BuildToolArgs, {
-      getCurrent: () => this.currentBuild,
-      setCurrent: (spec) => { this.currentBuild = spec; },
+      // After a restart nothing is open until the Builder page syncs: use the last saved build.
+      getCurrent: () => this.currentBuild ?? listBuilds()[0]?.spec,
+      setCurrent: (spec) => this.setCurrentBuild(spec),
       open: (spec) => this.openBuild(spec),
       readInventory: async ({ profileKey, account, clientId }) => {
         if (clientId) return this.mcClient.readInventoryCounts(clientId);
@@ -1781,30 +1796,26 @@ export class McpManager {
     );
   }
 
-  getReference(section: string) {
-    if (section === 'guide') return { section, content: MCP_GUIDE };
-    if (section === 'recordings') return { section, content: MCP_RECORDINGS_GUIDE };
-    if (section === 'authoring') return { section, content: JNBOT_MCP_CONTEXT };
-    if (section === 'aiApi') return { section, content: PLUGIN_AI_GUIDE };
-    if (section === 'builder') return { section, content: builderGuide() };
-    if (section === 'profileUi') return { section, content: `${MCP_PROFILE_UI_GUIDE}${PROFILE_UI_TYPES}` };
-    if (section === 'examples') return { section, content: PLUGIN_FULL_EXAMPLES };
+  /** Plain text, sent to clients as-is (not JSON-wrapped). */
+  getReference(section: string): string {
+    if (section === 'guide') return MCP_GUIDE;
+    if (section === 'recordings') return MCP_RECORDINGS_GUIDE;
+    if (section === 'authoring') return JNBOT_MCP_CONTEXT;
+    if (section === 'aiApi') return PLUGIN_AI_GUIDE;
+    if (section === 'builder') return builderGuide();
+    if (section === 'profileUi') return `${MCP_PROFILE_UI_GUIDE}${PROFILE_UI_TYPES}`;
+    if (section === 'examples') return PLUGIN_FULL_EXAMPLES;
 
     if (!Object.prototype.hasOwnProperty.call(JNBOT_REFERENCE_SECTION_MARKERS, section)) {
       throw new Error(`Unknown JNbot reference section: ${section}`);
     }
 
-    const referenceSection = section as JnbotReferenceSection;
-    const marker = JNBOT_REFERENCE_SECTION_MARKERS[referenceSection as keyof typeof JNBOT_REFERENCE_SECTION_MARKERS];
+    const marker = JNBOT_REFERENCE_SECTION_MARKERS[section as keyof typeof JNBOT_REFERENCE_SECTION_MARKERS];
     const start = PLUGIN_API_TYPES.indexOf(marker);
     if (start < 0) throw new Error(`Reference section is unavailable: ${section}`);
 
-    const nextMarker = '\n// ─── ';
-    const end = PLUGIN_API_TYPES.indexOf(nextMarker, start + marker.length);
-    return {
-      section: referenceSection,
-      content: PLUGIN_API_TYPES.slice(start, end < 0 ? undefined : end).trim(),
-    };
+    const end = PLUGIN_API_TYPES.indexOf('\n// ─── ', start + marker.length);
+    return PLUGIN_API_TYPES.slice(start, end < 0 ? undefined : end).trim();
   }
 
   // ===========================================================================

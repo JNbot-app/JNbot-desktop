@@ -14,7 +14,6 @@ import {
   UI_LIMITS,
   UI_SURFACES,
   enabledExtensions,
-  isHttpUrl,
   sanitizeUiTree,
   type UiBotChannel,
   type UiEventRequest,
@@ -38,7 +37,7 @@ import { toExtensionJs } from '../transpile';
 import { UiSandbox, type SandboxInput } from './UiSandbox';
 import { UiExtensionStorage } from './UiExtensionStorage';
 import { pluginUiDataStore, type PluginUiDataEvent } from './PluginUiDataStore';
-import { isAllowedHost, secureFetch, type FetchRequest, type FetchResult } from './secureFetch';
+import { allowedUrl, isAllowedHost, secureFetch, type FetchRequest, type FetchResult } from './secureFetch';
 
 type Topic = 'bots' | 'plugins' | 'alts' | 'options' | 'cooldowns';
 const TOPICS = new Set<string>(['bots', 'plugins', 'alts', 'options', 'cooldowns']);
@@ -599,7 +598,7 @@ export class UiExtensionHost {
     let tree;
     try {
       if (size > UI_LIMITS.maxTreeBytes) throw new Error('The UI is too large to show.');
-      tree = sanitizeUiTree(data.tree);
+      tree = sanitizeUiTree(data.tree, (url) => allowedUrl(url, runtime.info.network ?? []));
     } catch (error) {
       const message = (error as Error).message;
       if (!runtime.preview)
@@ -1094,8 +1093,10 @@ export class UiExtensionHost {
       }
       case 'openUrl': {
         const gesture = this.gesture(runtime);
-        if (!isHttpUrl(input.url)) throw new Error('Only http and https links can be opened.');
-        this.sendHost(gesture.client, { mountId: gesture.mountId, action: 'openUrl', url: String(input.url).slice(0, 2000) });
+        const url = allowedUrl(String(input.url).slice(0, 2000), runtime.info.network ?? []);
+        if (!url)
+          throw new Error('Only links to the extension\'s allowed sites can be opened. Add the site under "Allowed sites" in the plugin settings.');
+        this.sendHost(gesture.client, { mountId: gesture.mountId, action: 'openUrl', url });
         return true;
       }
       case 'copy': {

@@ -171,7 +171,8 @@ export async function runLlmAgent(
       call.onEvent?.({ type: 'status', text: describeTool?.(toolCall) ?? `Using ${toolCall.name}` });
       let content: string;
       try {
-        content = JSON.stringify((await runTool(toolCall)) ?? null);
+        const result = await runTool(toolCall);
+        content = typeof result === 'string' ? result : JSON.stringify(result ?? null);
       } catch (error) {
         content = JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
       }

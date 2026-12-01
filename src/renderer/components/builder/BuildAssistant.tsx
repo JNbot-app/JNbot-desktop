@@ -21,14 +21,10 @@ const AssistantHint = () => {
 
   return (
     <Flex vertical gap={token.marginXS}>
-      <Text type="secondary">
-        {ready
-          ? `Ask ${client.name} for any build. It shows up here, ready to export.`
-          : 'Describe any build to Claude, ChatGPT or another AI assistant. It shows up here, ready to export.'}
-      </Text>
-      {ready ? (
-        <PromptExamples prompts={PROMPTS} />
-      ) : (
+      {!ready && <Text type="secondary">
+        Describe any build to Claude, ChatGPT or another AI assistant. It shows up here, ready to export.
+      </Text>}
+      {!ready&& (
         <Button type="primary" onClick={() => navigate('/mcp')} style={{ alignSelf: 'flex-start' }}>
           {client ? 'Turn on AI access' : 'Connect Claude for free'}
         </Button>

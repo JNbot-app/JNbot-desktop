@@ -13,16 +13,50 @@ import { exportSchematic, type SchematicFormat } from '../../../../common/builde
 import { validateSpec, type BuildSpec } from '../../../../common/builder/spec';
 import { keyLegend, renderLayer, renderView, viewKey, type ViewName } from '../../../../common/builder/views';
 
-/** The format reference, minus the reply instructions meant for the in-app model. */
-export function builderGuide() {
-  return {
-    guide: BUILDER_SYSTEM.slice(0, BUILDER_SYSTEM.indexOf('\nReply:')).trim(),
-    examples: EXAMPLE_SPECS,
-  };
+/**
+ * The format reference as plain text like every other reference section, minus
+ * the reply instructions meant for the in-app model. Examples are one spec per line.
+ */
+export function builderGuide(): string {
+  const guide = BUILDER_SYSTEM.slice(0, BUILDER_SYSTEM.indexOf('\nReply:')).trim();
+  const examples = Object.entries(EXAMPLE_SPECS).map(([name, spec]) => `${name}: ${JSON.stringify(spec)}`);
+  return `${guide}\n\nExample BuildSpecs:\n${examples.join('\n')}`;
+}
+
+// Saved builds: one <name>.json spec per build in userData/builds, beside exported schematics.
+const buildsDir = () => path.join(app.getPath('userData'), 'builds');
+const fileName = (name?: string) => (name ?? 'build').replace(/[^\w-]+/g, '_').toLowerCase();
+
+export function saveBuild(spec: BuildSpec) {
+  fs.mkdirSync(buildsDir(), { recursive: true });
+  fs.writeFileSync(path.join(buildsDir(), `${fileName(spec.name)}.json`), JSON.stringify(spec));
+}
+
+/** Saved builds, most recently changed first. */
+export function listBuilds() {
+  let files: string[];
+  try {
+    files = fs.readdirSync(buildsDir()).filter((file) => file.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  return files
+    .map((file) => {
+      const full = path.join(buildsDir(), file);
+      try {
+        const spec = JSON.parse(fs.readFileSync(full, 'utf8')) as BuildSpec;
+        return { name: spec.name ?? file.slice(0, -5), updatedAt: fs.statSync(full).mtimeMs, spec };
+      } catch {
+        return undefined;
+      }
+    })
+    .filter((build) => build !== undefined)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export type BuildToolArgs = {
-  mode?: 'create' | 'get' | 'patch' | 'materials';
+  mode?: 'create' | 'get' | 'patch' | 'materials' | 'list' | 'open';
+  name?: string;
   spec?: BuildSpec;
   ops?: PatchOp[];
   open?: boolean;
@@ -54,10 +88,8 @@ async function renderResult(spec: BuildSpec, args: BuildToolArgs, host: BuildHos
   for (const y of args.layers ?? []) views[`layer ${y}`] = renderLayer(blueprint, y, chars);
   let file: string | undefined;
   if (args.export) {
-    const dir = path.join(app.getPath('userData'), 'builds');
-    fs.mkdirSync(dir, { recursive: true });
-    const name = (spec.name ?? 'build').replace(/[^\w-]+/g, '_').toLowerCase();
-    file = path.join(dir, `${name}.${args.export}`);
+    fs.mkdirSync(buildsDir(), { recursive: true });
+    file = path.join(buildsDir(), `${fileName(spec.name)}.${args.export}`);
     fs.writeFileSync(file, await exportSchematic(blueprint, args.export));
   }
   return {
@@ -75,7 +107,18 @@ async function renderResult(spec: BuildSpec, args: BuildToolArgs, host: BuildHos
 }
 
 export async function buildStructure(args: BuildToolArgs, host: BuildHost) {
-  const mode = args.mode ?? (args.ops ? 'patch' : args.spec ? 'create' : 'get');
+  const mode = args.mode ?? (args.ops ? 'patch' : args.spec ? 'create' : args.name ? 'open' : 'get');
+
+  if (mode === 'list') {
+    return { builds: listBuilds().map(({ name, updatedAt }) => ({ name, updated: new Date(updatedAt).toISOString() })) };
+  }
+
+  if (mode === 'open') {
+    const wanted = fileName(args.name);
+    const build = listBuilds().find(({ name }) => fileName(name) === wanted);
+    if (!build) return { valid: false, errors: [`No saved build named "${args.name ?? ''}". Use mode "list".`] };
+    return renderResult(build.spec, args, host);
+  }
 
   if (mode === 'get') {
     const current = host.getCurrent();

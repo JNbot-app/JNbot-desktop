@@ -78,6 +78,19 @@ export function isAllowedHost(hostname: string, allowed: readonly string[]) {
 }
 
 /**
+ * `raw` normalized, when it is an http(s) URL on one of `allowed`'s hosts.
+ * Pass the result on, never `raw`, so other URL parsers cannot read another host.
+ */
+export function allowedUrl(raw: string, allowed: readonly string[]) {
+  try {
+    const url = new URL(raw);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && isAllowedHost(url.hostname, allowed) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The only network access an extension has. Redirects are not followed, so a
  * response can never bounce the request to a site outside `allowedHosts`.
  */

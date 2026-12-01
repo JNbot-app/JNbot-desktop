@@ -312,7 +312,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
       const request: LlmRequest = {
         system: profileUi
           ? profileUiSystemPrompt()
-          : pluginSystemPrompt(input.description, (section) => String(this.mcp.getReference(section).content), this.config?.provider === 'ollama'),
+          : pluginSystemPrompt(input.description, (section) => this.mcp.getReference(section), this.config?.provider === 'ollama'),
         messages: [{
           role: 'user',
           content: input.source

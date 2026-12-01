@@ -627,7 +627,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     read(
       'get_profile',
       'Get profile',
-      'Without profileKey: all permitted profiles and editability. With profileKey: server, gamemodes, ranks/gkits, join methods, dashboard/blocked plugins, defaults and appSettings. Marketplace profiles are read-only.',
+      'Without profileKey: all permitted profiles, editability and read-only app-wide settings. With profileKey: server, gamemodes, ranks/gkits, join methods, dashboard/blocked plugins, defaults and appSettings. Marketplace profiles are read-only.',
       z.object({ profileKey: profileKeyInput.optional() }).strict(),
       (args, requestClient) => manager.getProfile(requestClient, args),
     ),
@@ -701,11 +701,12 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'build_structure',
       title: 'Build structure',
-      description: 'Create, inspect (get), patch (JSON Patch ops) or check materials (optionally diffed against bot/client inventory) for a BuildSpec (get_jnbot_reference "builder"). Opens in Builder unless open is false; export saves .litematic/.schem.',
+      description: 'Create, inspect (get), patch (JSON Patch ops) or check materials (optionally diffed against bot/client inventory) for a BuildSpec (get_jnbot_reference "builder"). Builds are saved by name: list them, open one to load it, then get/patch it (or create it again with the changes). Opens in Builder unless open is false; export saves .litematic/.schem.',
       pack: 'observe',
       destructive: false,
       schema: z.object({
-        mode: z.enum(['create', 'get', 'patch', 'materials']).optional(),
+        mode: z.enum(['create', 'get', 'patch', 'materials', 'list', 'open']).optional(),
+        name: z.string().min(1).max(120).optional().describe('open: saved build name from mode "list".'),
         spec: z.record(z.string(), z.unknown()).optional(),
         ops: z.array(z.object({
           op: z.enum(['add', 'replace', 'remove', 'move', 'copy', 'test']),

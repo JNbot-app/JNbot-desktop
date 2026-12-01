@@ -16,6 +16,15 @@ import type { AltTag, AltWithData, AppSettings, GamemodeJoinBehaviour, JNdataDat
 import type ScriptHandler from '../ScriptHandler';
 import type { Snapshotter } from './McpChanges';
 
+/** App-wide settings assistants may read. Secrets (webhooks, AI keys, publisher identity) stay out. */
+const READABLE_GLOBAL_SETTINGS = new Set([
+  'theme', 'locale', 'allowPrereleaseUpdates', 'preventSleep', 'reduceMotion', 'pluginEditorCommand',
+  'desktopBackgroundMode', 'autoUpdateShares', 'captcha_prompt', 'render_distance', 'reduced_events',
+  'auto_ping_servers', 'optimistic_join_gamemode', 'script_console_logging', 'logging_dir',
+  'discord_on_startup', 'worker_optimize_for_size', 'notification_on', 'script_finished_sound', 'gkit_ready',
+]);
+const isReadableGlobalSetting = (key: string) => READABLE_GLOBAL_SETTINGS.has(key) || key.startsWith('pathfinder_');
+
 type JoinInput = Exclude<GamemodeJoinBehaviour, { kind: 'action' }> | { kind: 'action'; pluginId: string };
 
 export type ProfileInput = {
@@ -421,6 +430,11 @@ export class McpProfiles {
       changed: Object.keys(pickProfileSpecific(changed)),
       profileDefaults: pickProfileSpecific(this.settings.JNdata.data[profileKey]?.appSettingsDefaults),
     };
+  }
+
+  /** Read-only app-wide settings (not per profile), without secrets. */
+  globalAppSettings() {
+    return Object.fromEntries(Object.entries(this.settings.sharedAppSettings).filter(([key]) => isReadableGlobalSetting(key)));
   }
 
   /** Change the user's own values (not the profile's defaults); `reset` goes back to the profile default. */

@@ -195,14 +195,17 @@ export type UiBotChannel = (typeof UI_BOT_CHANNELS)[number];
 // ---- Validation -------------------------------------------------------------
 
 const COMPONENTS = new Set<string>(UI_COMPONENTS);
+/** Props that load or open a web address. */
+const URL_PROPS: Partial<Record<UiComponent, string>> = { Image: 'src', Link: 'href' };
 
 /**
  * Validate a tree coming out of the sandbox before it reaches any client.
  * Throws when the tree is too big; drops anything that is not plain data.
  * Clients still pick each component's props explicitly, so this only has to
- * guarantee shape and size.
+ * guarantee shape and size. `allowUrl` returns the URL to keep for a web link
+ * or image, or null to drop it (it could otherwise leak data to any site).
  */
-export function sanitizeUiTree(raw: unknown): UiNode | null {
+export function sanitizeUiTree(raw: unknown, allowUrl?: (url: string) => string | null): UiNode | null {
   let nodes = 0;
   const node = (value: unknown, depth: number): UiNode | null => {
     if (typeof value === 'string') return clamp(value);
@@ -218,6 +221,13 @@ export function sanitizeUiTree(raw: unknown): UiNode | null {
       for (const [key, prop] of Object.entries(value.p)) {
         const clean = propValue(prop, depth + 1);
         if (clean !== undefined) props[key] = clean;
+      }
+      const urlProp = URL_PROPS[element.t];
+      const url = urlProp && props[urlProp];
+      if (allowUrl && isHttpUrl(url)) {
+        const safe = allowUrl(url);
+        if (safe) props[urlProp!] = safe;
+        else delete props[urlProp!];
       }
       element.p = props;
     }
