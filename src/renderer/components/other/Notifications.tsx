@@ -136,7 +136,6 @@ type DisplayNotification =
 function Notifications(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const { announcement, isDismissed } = useAnnouncement();
-  const { token } = theme.useToken();
   const notifications: { notifications: NotificationT[]; unread: number } =
     useSettingsStore(selectNotifications);
   const displayNotifications: DisplayNotification[] = [

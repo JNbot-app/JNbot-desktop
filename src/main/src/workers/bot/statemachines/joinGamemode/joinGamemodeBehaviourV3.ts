@@ -16,7 +16,7 @@ import {
 } from '../../gamemode';
 import type { JoinHandler, Task } from 'common/types/pluginApi';
 import BotMachine from '../BotMachine';
-import { BotEvents } from 'common/types/botApi';
+import type { BotEvents } from 'mineflayer';
 
 /**
  * Generic gamemode-join behaviour. Reads the per-gamemode rule from the active

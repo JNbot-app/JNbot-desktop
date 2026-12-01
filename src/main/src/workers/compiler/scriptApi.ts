@@ -20,7 +20,7 @@ import scriptActionRunner from './scriptActions';
 import { findPresetId, withPreset } from '../../../../common/pluginPresets';
 import { isOnlineMode } from 'common/serverAuthentication';
 
-const BUTTON_TYPES = new Set(['default', 'primary', 'dashed', 'link', 'text']);
+const BUTTON_TYPES = new Set<string | undefined>(['default', 'primary', 'dashed', 'link', 'text']);
 
 const activeScripts = new Set<string>();
 const passwordAccessAccounts = new Set<string>();

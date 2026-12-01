@@ -15,8 +15,10 @@ export type TransferResult = { direction: 'toDropbox' | 'toDevice'; written: num
 export type StorageStatus = { mode: StorageMode; connected: boolean; account?: DropboxAccount; accounts: DropboxAccount[]; writes?: WriteStatus; startupState: 'idle' | 'loading' | 'ready' | 'error'; startupError?: string };
 
 export function parseDropboxAccounts(value: unknown): DropboxAccounts {
-  const entries = Array.isArray((value as DropboxAccounts)?.accounts) ? (value as DropboxAccounts).accounts : [value];
-  if (!entries.every((entry) => entry && typeof entry.refreshToken === 'string' && typeof entry.accountId === 'string'))
+  const entries: unknown[] = Array.isArray((value as DropboxAccounts)?.accounts) ? (value as DropboxAccounts).accounts : [value];
+  const valid = (entry: unknown): entry is DropboxCredentials =>
+    typeof (entry as DropboxCredentials)?.refreshToken === 'string' && typeof (entry as DropboxCredentials)?.accountId === 'string';
+  if (!entries.every(valid))
     throw new Error('Dropbox credentials are invalid.');
   return { accounts: entries };
 }

@@ -17,6 +17,7 @@ import {
   checksum,
   launch,
   LaunchOption,
+  LaunchPrecheck,
   MinecraftFolder,
   ResolvedVersion,
   Version,
@@ -130,14 +131,27 @@ class MinecraftVersion {
     );
   }
 
-  private static async getLatestFabricVersion(
+  private static readonly fabricLoaderCache = new Map<
+    string,
+    Promise<FabricLoaderArtifact>
+  >();
+
+  /** Cached per session: saves a Fabric meta request on every launch. */
+  private static getLatestFabricVersion(
     mcVersion: string,
   ): Promise<FabricLoaderArtifact> {
-    const fabricVersions = await getLoaderArtifactListFor(mcVersion);
-    if (!fabricVersions || fabricVersions.length === 0) {
-      throw new Error(`No Fabric loader found for Minecraft ${mcVersion}`);
+    const cache = MinecraftVersion.fabricLoaderCache;
+    let job = cache.get(mcVersion);
+    if (!job) {
+      job = getLoaderArtifactListFor(mcVersion).then((fabricVersions) => {
+        if (!fabricVersions?.length)
+          throw new Error(`No Fabric loader found for Minecraft ${mcVersion}`);
+        return fabricVersions[0];
+      });
+      job.catch(() => cache.delete(mcVersion));
+      cache.set(mcVersion, job);
     }
-    return fabricVersions[0];
+    return job;
   }
 
   private static async getLastestQuiltVersion(
@@ -379,7 +393,7 @@ class MinecraftVersion {
           this.version.version,
           this.options.minecraftRoot,
         );
-        this.mods = new Set<string>([...this.mods, ...jnbotModsPaths]);
+        jnbotModsPaths.forEach((mod) => this.mods.add(mod));
         return versionId;
       case MinecraftLauncherTypes.FABRIC:
         const fabricVersionId = await MinecraftInstaller.installFabricVersion(
@@ -387,11 +401,12 @@ class MinecraftVersion {
           this.options.minecraftRoot,
           this.options.taskRunner,
         );
-        const fabricModPaths = await MinecraftInstaller.installFabricMod(
-          this.version.version,
-          this.options.minecraftRoot,
+        this.mods.add(
+          await MinecraftInstaller.installFabricMod(
+            this.version.version,
+            this.options.minecraftRoot,
+          ),
         );
-        this.mods = new Set<string>([...this.mods, ...fabricModPaths]);
         return fabricVersionId;
       case MinecraftLauncherTypes.OPTIFINE:
         return MinecraftInstaller.installOptifine(
@@ -501,9 +516,12 @@ class MinecraftVersion {
     >,
   ): Promise<ChildProcess> {
     console.info('Preparing to launch Minecraft version:', this.version.id);
-    const { javaPath, useRosetta } = await this.getJavaPath();
+    // Java runtime and game files are independent downloads/checks.
+    const [{ javaPath, useRosetta }, versionId] = await Promise.all([
+      this.getJavaPath(),
+      this.install(),
+    ]);
     console.info('Using Java runtime at:', javaPath);
-    const versionId = await this.install();
     console.info('Using Minecraft version ID:', versionId);
 
     options.extraJVMArgs = await this.updateJVMArgs(options.extraJVMArgs ?? []);
@@ -526,6 +544,12 @@ class MinecraftVersion {
       versionName: this.version.id + '(JNbot)',
       launcherBrand: 'jnbot',
       prependCommand: useRosetta ? ['arch', '-x86_64'] : undefined,
+      // install() already verified libraries; skip xmcl re-hashing every jar.
+      prechecks: [
+        LaunchPrecheck.checkVersion,
+        LaunchPrecheck.checkNatives,
+        LaunchPrecheck.linkAssets,
+      ],
     });
   }
 

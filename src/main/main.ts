@@ -56,7 +56,7 @@ if (process.env.NODE_ENV !== 'development') {
   );
 }
 
-let mainWindow: BrowserWindow | null | any = null;
+let mainWindow: BrowserWindow | null = null;
 let serverActive = false;
 let isFocused = true;
 let updateInterval: NodeJS.Timeout | null = null;

@@ -339,7 +339,7 @@ const AltUpdateRequests: React.FC = () => {
         } else if (row.field.kind === 'rank') {
           (built.ranks ??= {})[row.field.gamemode] =
             update.ranks?.[row.field.gamemode] ?? null;
-        } else {
+        } else if (row.field.kind === 'gkits') {
           (built.gkits ??= {})[row.field.gamemode] =
             update.gkits?.[row.field.gamemode] ?? [];
         }

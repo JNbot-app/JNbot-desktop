@@ -4,12 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import type { BuildSpec } from 'common/builder/spec';
 import useLlm from '../../hooks/useLlm';
 import useMcp from '../../hooks/useMcp';
-import PromptExamples from '../mcp/PromptExamples';
 import BuildPrompt from './BuildPrompt';
 
 const { Text } = Typography;
-
-const PROMPTS = ['Build a dragon statue on a mossy rock in JNbot', 'Build a floating island with a cottage in JNbot'];
 
 /** Designing through a connected AI assistant (MCP): its builds land on this page. */
 const AssistantHint = () => {

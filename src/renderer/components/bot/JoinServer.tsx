@@ -20,7 +20,6 @@ const JoinServer: React.FC = () => {
   const JNdata = useSettingsStore(selectJNdata);
   const [form] = Form.useForm<{ username: string; version: string }>();
 
-  let currentBot = undefined;
   const options: SelectProps['options'] = JNdata.versions.map((version) => ({
     label: version,
     value: version,
@@ -35,12 +34,8 @@ const JoinServer: React.FC = () => {
    
       const values = form.getFieldsValue();
 
-      if (values.username !== currentBot?.username) {
-        saveSetting('username', values.username);
-      }
-      if (values.version !== currentBot?.version) {
-        saveSetting('version', values.version);
-      }
+      saveSetting('username', values.username);
+      saveSetting('version', values.version);
 
       setIsLoading(true);
       await scripts.startScript({
@@ -58,21 +53,20 @@ const JoinServer: React.FC = () => {
         layout="vertical"
         requiredMark={false}
         initialValues={{
-          username: currentBot?.username || scriptSettings.username || '',
-          version: currentBot?.version || scriptSettings.version || '1.8.9',
+          username: scriptSettings.username || '',
+          version: scriptSettings.version || '1.8.9',
         }}
       >
         <Form.Item label="Username" name="username" style={{ marginBottom: 12 }}>
           <AutoComplete
             placeholder="Pick from alts or type a username"
-            disabled={!!currentBot}
             options={(alts ?? []).map((a: Alt) => ({ value: a.username }))}
             showSearch
           />
         </Form.Item>
 
         <Form.Item label="Minecraft version" name="version" style={{ marginBottom: 12 }}>
-          <Select disabled={!!currentBot} options={options} />
+          <Select options={options} />
         </Form.Item>
       </Form>
       <Button

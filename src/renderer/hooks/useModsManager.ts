@@ -29,7 +29,7 @@ export const useModsManager = ({
       setModsLoading(false);
     })
 
-    window.ipcRenderer.action("LAUNCHER_MODS", selectedVersionId)
+    if (selectedVersionId) window.ipcRenderer.action("LAUNCHER_MODS", selectedVersionId)
     return removeListener
   }, [selectedVersionId]);
 

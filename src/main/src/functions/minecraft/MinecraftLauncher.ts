@@ -241,31 +241,24 @@ export default class MinecraftLauncher {
         'info',
       );
 
-      const resolvedUuid =
-        session?.uuid ?? (await uuid(username)) ?? offlineUuid(username);
-      const resolvedName = session?.name ?? username;
-
-      // Lunar runs from its own install, everything else from a resolved version
-      const version =
+      // Independent lookups: run them together instead of one after another.
+      const [resolvedUuid, version, activeMods] = await Promise.all([
+        session?.uuid ??
+          uuid(username).then((id) => id ?? offlineUuid(username)),
+        // Lunar runs from its own install, everything else from a resolved version
         launcherFlags === MinecraftLauncherTypes.LUNAR
           ? null
-          : await MinecraftVersion.fromVersionId(requestedVersionId, {
+          : MinecraftVersion.fromVersionId(requestedVersionId, {
               launcher: launcherFlags,
               minecraftRoot,
               taskRunner,
-            });
-
-      if (version) {
-        const activeMods =
-          await this.modHandler.loadAllActiveMods(requestedVersionId);
-        console.log(
-          'Loading mods for version',
-          requestedVersionId,
-          'found',
-          activeMods,
-        );
-        version.addMods(activeMods);
-      }
+            }),
+        launcherFlags === MinecraftLauncherTypes.LUNAR
+          ? []
+          : this.modHandler.loadAllActiveMods(requestedVersionId),
+      ]);
+      const resolvedName = session?.name ?? username;
+      version?.addMods(activeMods);
       const launchVersionId = version?.version.id ?? requestedVersionId;
 
       this.addLog(
@@ -284,12 +277,11 @@ export default class MinecraftLauncher {
         instancePath: minecraftRoot,
       });
 
-      const extraJVMArgs: string[] = options.extraJvmArgs?.length
-        ? [options.extraJvmArgs]
-        : [];
-      if (bridgeInstanceId) {
-        extraJVMArgs.push(`-Djnbot.bridge.instanceId=${bridgeInstanceId}`);
-      }
+      // Each JVM flag must be its own argv entry, or Java refuses to start.
+      const extraJVMArgs = [
+        ...(options.extraJvmArgs?.split(/\s+/).filter(Boolean) ?? []),
+        `-Djnbot.bridge.instanceId=${bridgeInstanceId}`,
+      ];
 
       this.addLog(
         bridgeInstanceId,
@@ -301,7 +293,7 @@ export default class MinecraftLauncher {
         ? await version.launch({
             minMemory: options.minMemoryMB,
             maxMemory: options.maxMemoryMB,
-            extraJVMArgs: extraJVMArgs,
+            extraJVMArgs,
             gameProfile: {
               name: resolvedName,
               id: resolvedUuid.replace(/-/g, ''),
@@ -326,8 +318,7 @@ export default class MinecraftLauncher {
             maxMemoryMB: options.maxMemoryMB,
             server,
             jvmArgs: [
-              ...(options.extraJvmArgs?.split(' ').filter(Boolean) ?? []),
-              `-Djnbot.bridge.instanceId=${bridgeInstanceId}`,
+              ...extraJVMArgs,
               // Lunar's Fabric loader honours addMods; its profile already ships Fabric API
               ...(isJnbotModAvailable(requestedVersionId)
                 ? [`-Dfabric.addMods=${(await installJnbotMod(requestedVersionId)).jarPath}`]

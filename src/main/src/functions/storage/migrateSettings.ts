@@ -113,6 +113,7 @@ export function migrateLegacySettings(opts: MigrateOpts): boolean {
         reminders: id === currentServer ? legacyReminders : [],
         triggers: id === currentServer ? legacyTriggers : [],
         altData: altData[id],
+        pluginData: {},
         version: SETTINGS_VERSION,
       };
 

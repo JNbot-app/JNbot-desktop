@@ -64,6 +64,7 @@ import { pluginOptionChoices } from './pluginOptionChoices';
 import type ProfileRuntime from './ProfileRuntime';
 import { pluginSecurity } from './signing';
 import { PROFILE_ACTIONS } from '../../../common/profileActions';
+import type ConsoleHandler from './ConsoleHandler';
 import type {
   CreateMinecraftServerInput,
   ShareMinecraftClientWorldInput,
@@ -1069,7 +1070,7 @@ class ClientEvents_ {
     return this.profileIdRequired();
   }
 
-  SCRIPT_CONTROL() {
+  SCRIPT_CONTROL(_data: { instanceId: number; control: number }) {
     return this.profileIdRequired();
   }
 
@@ -1164,7 +1165,7 @@ class ClientEvents_ {
     this.settings.stats.addAccount(alt.username, true);
   }
 
-  async GET_LOGS() {
+  async GET_LOGS(): Promise<ReturnType<ConsoleHandler['getLogs']>> {
     return this.profileIdRequired();
   }
 

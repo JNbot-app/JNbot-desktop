@@ -1,5 +1,5 @@
 /** Massing: place volumes, build their footprints and roof height fields. */
-import type { BuildSpec, Corner, RoofSpec, Side, VolumeSpec } from '../spec';
+import type { BuildingSpec, Corner, RoofSpec, Side, VolumeSpec } from '../spec';
 import { mergePalette, type StylePack } from '../styles';
 import { Materials, SIDE_DIR, opposite, DIR_SIDE } from './core';
 
@@ -216,7 +216,7 @@ function roofField(v: Omit<Vol, 'field' | 'priority'>): RoofField {
   return { ...f, inD, exact };
 }
 
-export function layoutVolumes(spec: BuildSpec, style: StylePack, seed: number, weathering: number): Vol[] {
+export function layoutVolumes(spec: BuildingSpec, style: StylePack, seed: number, weathering: number): Vol[] {
   const placed = new Map<string, Vol>();
   const vols: Vol[] = [];
   spec.volumes.forEach((vs, index) => {

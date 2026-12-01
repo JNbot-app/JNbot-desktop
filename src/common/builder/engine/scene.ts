@@ -159,7 +159,7 @@ export function renderScene(spec: BuildSpec, seed: number): Layer {
         };
         const random = rng(salt);
         const kind = Array.isArray(part.kind) ? part.kind[Math.floor(random() * part.kind.length)] : part.kind;
-        const blocks = (block?: Block) => block && ((bx: number, by: number, bz: number) => pick(block, bx, by, bz, salt, part.pattern));
+        const blocks = (block?: Block) => (block ? (bx: number, by: number, bz: number) => pick(block, bx, by, bz, salt, part.pattern) : undefined);
         growTree(put, x, y, z, { ...part, kind, log: blocks(part.log), leaves: blocks(part.leaves), hanging: blocks(part.hanging) }, random);
         return { grid, entities };
       }

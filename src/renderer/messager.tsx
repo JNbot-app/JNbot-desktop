@@ -452,7 +452,7 @@ function SocketHandler(): null {
               snackbar.destroy(key);
               if (!approved) {
                 message.info('AI request denied');
-              } else if (result.execution?.status === 'running') {
+              } else if (result.status === 'queued' || result.status === 'running') {
                 message.success('AI request approved; execution started');
               } else {
                 message.success('AI request approved');

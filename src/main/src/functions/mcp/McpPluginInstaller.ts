@@ -316,7 +316,9 @@ export class McpPluginInstaller {
       true,
       language === 'ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS,
     );
-    for (const diagnostic of sourceFile.parseDiagnostics) {
+    // parseDiagnostics is internal but holds exactly the syntax errors of this parse.
+    const { parseDiagnostics } = sourceFile as ts.SourceFile & { parseDiagnostics: ts.DiagnosticWithLocation[] };
+    for (const diagnostic of parseDiagnostics) {
       const { line, character } = sourceFile.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
       errors.push(`Syntax error at line ${line + 1}, column ${character + 1}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`);
     }

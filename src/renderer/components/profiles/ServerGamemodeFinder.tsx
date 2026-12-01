@@ -15,7 +15,8 @@ interface Props {
 }
 
 type State =
-  | { step: 'idle' | 'running' }
+  | { step: 'idle' }
+  | { step: 'running' }
   | { step: 'error'; error: string }
   | { step: 'done'; detection: ServerDetection; chosen: string[] };
 

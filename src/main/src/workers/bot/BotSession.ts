@@ -236,7 +236,8 @@ export default class BotSession {
       }
       const maxFailedJoins =
         global.appSettings?.retryOnLoginFail === false ? 1 : 3;
-      if (this.state !== 'paused' && ++failedJoins >= maxFailedJoins) {
+      // kickDecision() is awaited above, so the session may have been paused meanwhile.
+      if ((this.state as BotSessionState) !== 'paused' && ++failedJoins >= maxFailedJoins) {
         global.log(
           `[${this.profile.username}] skipped after ${failedJoins} failed joins`,
           'warning',

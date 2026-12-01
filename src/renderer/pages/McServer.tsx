@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Flex, Result, theme } from 'antd';
 import { useNavigate } from 'react-router-dom';
+import type { SelectDirectoryResult } from '../../main/src/platform/PlatformAdapter';
 import { MinecraftLauncherTypes } from '../../common/CommonEnums';
 import type {
   MinecraftBridgeClientSummary,
@@ -124,12 +125,12 @@ const McServer: React.FC = () => {
   };
 
   const addWorldFolder = async () => {
-    const selected = await window.ipcRenderer.get('SELECT_DIRECTORY');
-    if (selected.canceled || !selected.filePaths.length) return;
+    const selected = await window.ipcRenderer.get<SelectDirectoryResult>('SELECT_DIRECTORY');
+    if (selected.canceled || !selected.path) return;
     try {
       const found = (await window.ipcRenderer.get(
         'MC_SERVER_WORLDS',
-        selected.filePaths[0],
+        selected.path,
       )) as MinecraftWorldInfo[];
       setWorlds((current) => [
         ...current,

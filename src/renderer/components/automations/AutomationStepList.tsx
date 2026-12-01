@@ -43,6 +43,7 @@ const AutomationStepList: React.FC<AutomationStepListProps> = ({
       });
       return () => cancelAnimationFrame(rafId);
     }
+    return undefined;
   }, [selectedId, steps, rowVirtualizer]);
 
   if (steps.length === 0) {

@@ -1,4 +1,4 @@
-import React, { FC } from 'react';
+import { FC } from 'react';
 import { Slider as AntSlider, Form, SliderSingleProps } from 'antd';
 import { ScriptSettingProps, ScriptSettingsProps_Slider } from '../ScriptSettingsProps.d';
 

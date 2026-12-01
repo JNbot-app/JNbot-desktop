@@ -1,6 +1,6 @@
 /** Rule-based finishing touches: chimney, lanterns, paths and bushes. */
 import { family } from '../materials';
-import type { BuildSpec } from '../spec';
+import type { BuildingSpec } from '../spec';
 import type { StylePack } from '../styles';
 import { DIRS, hash3, noise3, rng, state } from './core';
 import type { Ctx } from './context';
@@ -10,7 +10,7 @@ import { footprintCells } from './walls';
 
 export type Details = { on: Set<string>; args: Map<string, string>; weathering: number };
 
-export function parseDetails(spec: BuildSpec, style: StylePack): Details {
+export function parseDetails(spec: BuildingSpec, style: StylePack): Details {
   const on = new Set<string>();
   const args = new Map<string, string>();
   let weathering = 1;

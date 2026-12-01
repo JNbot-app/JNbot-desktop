@@ -122,34 +122,38 @@ function parseJSON(str: string): Record<string, any> | null {
   }
 }
 
+/** 1.20.5+ items carry data components; prismarine-item does not type them. */
+type ComponentItem = Item & { componentMap?: Map<string, { data: any }> };
+
+/** The legacy (pre-components) display compound, if any. */
+function displayTag(tag: Item['nbt']) {
+  return tag?.type === 'compound' ? tag.value.display : undefined;
+}
+
 function getItemText(item: Item): { name: string; lore: string } {
-  let result = { name: '', lore: '' };
-  if (item?.componentMap) {
-    result.name = item.componentMap.get('custom_name')?.data || '';
-    result.lore = item.componentMap.get('lore')?.data || [];
-
-    if (typeof result.name === 'object') {
-      result.name = parseItemText2(nbt.simplify(result.name)) || '';
-    }
-
-    if (Array.isArray(result.lore)) {
-      result.lore = parseItemText2(result.lore.map(nbt.simplify));
-    }
+  const result = { name: '', lore: '' };
+  const components = (item as ComponentItem)?.componentMap;
+  if (components) {
+    const name = components.get('custom_name')?.data || '';
+    const lore = components.get('lore')?.data || [];
+    result.name = typeof name === 'object' ? parseItemText2(nbt.simplify(name)) || '' : name;
+    result.lore = Array.isArray(lore) ? parseItemText2(lore.map(nbt.simplify)) : lore;
     return result;
   }
-  item = item.nbt;
-  if (!item?.value?.display) return result;
+  const display = displayTag(item?.nbt);
+  if (!display) return result;
 
-  const simplified = nbt.simplify(item.value.display);
+  const simplified = nbt.simplify(display);
   if (simplified.Name) result.name = parseItemText(simplified.Name);
   if (simplified.Lore) result.lore = parseItemText(simplified.Lore);
   return result;
 }
 
 function getItemName(item: Item['nbt']): string {
-  if (!item?.value?.display) return '';
+  const display = displayTag(item);
+  if (!display) return '';
 
-  const simplified = nbt.simplify(item.value.display);
+  const simplified = nbt.simplify(display);
   return simplified.Name ? parseItemText(simplified.Name) : '';
 }
 

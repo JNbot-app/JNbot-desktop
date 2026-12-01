@@ -1,6 +1,7 @@
 import { tickReminders } from '../../../common/cooldowns';
 import { chainIdFromPluginId, chainInfo, storedPluginSettings } from '../../../common/chains';
 import Script from './Script';
+import type Bot_ from './Bot';
 import { toRunnableJs } from './transpile';
 import type {
   MacroInfo,
@@ -302,7 +303,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     return this.runtimesByKey.get(profileKey);
   }
 
-  findBot(botId: number): Bot | null {
+  findBot(botId: number): Bot_ | null {
     for (const runtime of this.runtimesById.values()) {
       const bot = runtime.activeBots.getBot(botId);
       if (bot) return bot;

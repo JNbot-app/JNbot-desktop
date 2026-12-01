@@ -1,5 +1,5 @@
 import type { BlueprintEntity } from '../blueprint';
-import type { BuildSpec, FacadeSpec, Side } from '../spec';
+import type { BuildingSpec, FacadeSpec, Side } from '../spec';
 import type { StylePack } from '../styles';
 import { Grid, type Dir } from './core';
 import { inEnvelope, type Vol } from './layout';
@@ -16,7 +16,7 @@ export class Ctx {
   readonly entities: BlueprintEntity[] = [];
   private readonly hasDoorSpec: boolean;
 
-  constructor(readonly spec: BuildSpec, readonly style: StylePack, readonly vols: Vol[], readonly seed: number) {
+  constructor(readonly spec: BuildingSpec, readonly style: StylePack, readonly vols: Vol[], readonly seed: number) {
     this.hasDoorSpec = Object.values(spec.facades ?? {}).some((f) => f?.door && f.door !== 'none');
   }
 

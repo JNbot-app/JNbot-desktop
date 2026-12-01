@@ -18,7 +18,7 @@ const BuilderToolbar = ({ blueprint, onImport }: Props) => {
     if (!blueprint) return;
     const data = await exportSchematic(blueprint, format);
     const name = (blueprint.meta.name ?? 'build').replace(/[^\w-]+/g, '_').toLowerCase();
-    downloadBlob(new Blob([data]), `${name}.${format}`);
+    downloadBlob(new Blob([new Uint8Array(data)]), `${name}.${format}`);
   };
 
   const importFile = async (file: File) => {

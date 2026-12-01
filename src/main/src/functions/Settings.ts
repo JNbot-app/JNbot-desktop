@@ -45,6 +45,7 @@ import { removeMinecraftAuth } from './minecraft/MinecraftAccountService';
 import { devicePath, portablePath, portableRoot } from './storage/portablePaths';
 import { migrateLauncherOptions } from './storage/migrateLauncherOptions';
 import { migrateLegacyTriggers } from '../../../common/triggers';
+import { sharedAltLookup, type AltRename } from '../../../common/sharedAlts';
 
 const gunzip = promisify(zlib.gunzip);
 const algorithm = 'aes-128-cbc';
@@ -627,21 +628,16 @@ class Settings_ extends EventEmitter {
   public setAltsForProfile(
     profileKey: string,
     alts: AltWithData[],
-    rename?: { from: string; to: string },
+    rename?: AltRename,
   ): void {
     if (!Array.isArray(alts)) throw new TypeError('Alts must be an array');
     if (profileKey === this.bootstrapProfileKey) this.activateProfile(profileKey);
     const sharedAlts: Alt[] = [];
-    const existingSharedAlts = this.shared.alts ?? [];
+    const findShared = sharedAltLookup(this.shared.alts ?? [], rename);
     const seen = new Set<string>();
     for (const alt of alts) {
-      const existing = existingSharedAlts.find(
-        (candidate) =>
-          candidate.username.toLowerCase() === alt.username.toLowerCase() ||
-          candidate.username.toLowerCase() === rename?.from.toLowerCase(),
-      );
       const identity = stripAltToIdentity(alt);
-      identity.UID ??= existing?.UID;
+      identity.UID ??= findShared(alt.username)?.UID;
       sharedAlts.push(identity);
       seen.add(alt.username.toLowerCase());
     }
@@ -678,7 +674,7 @@ class Settings_ extends EventEmitter {
 
   private renameAltAcrossProfiles(
     activeProfileKey: string,
-    rename: { from: string; to: string },
+    rename: AltRename,
   ): void {
     const profileKeys = new Set(this.profileStorages.keys());
     if (fs.existsSync(Settings_.serverDir)) {

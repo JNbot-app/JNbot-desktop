@@ -1,5 +1,4 @@
 import '@testing-library/jest-dom';
-import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import VersionBrowser, { VersionItem } from './VersionBrowser';
 import { MinecraftLauncherTypes } from '../../../common/CommonEnums';

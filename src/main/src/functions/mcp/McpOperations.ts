@@ -136,15 +136,17 @@ export class McpOperations {
       .then(async () => {
         const current = this.operations.get(operationId);
         if (!current || current.status === 'cancelled') return;
+        // Cancellation can land while execute() is awaited.
+        const cancelled = () => current.status === 'cancelled';
         this.transition(current, 'running');
         try {
           const result = await execute();
-          if (current.status !== 'cancelled') {
+          if (!cancelled()) {
             current.result = result;
             this.transition(current, 'succeeded');
           }
         } catch (error) {
-          if (current.status !== 'cancelled') {
+          if (!cancelled()) {
             current.error = { code: 'operation_failed', message: sanitizeError(error) };
             this.transition(current, 'failed');
           }

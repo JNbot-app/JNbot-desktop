@@ -1,6 +1,7 @@
 import React from 'react';
 import { Card, Space, Typography, Input, Button, theme as antTheme } from 'antd';
 import { LaunchMinecraftOptions } from '../../../../main/src/types';
+import type { SelectDirectoryResult } from '../../../../main/src/platform/PlatformAdapter';
 
 interface SettingsTabProps {
   launcherOptions: LaunchMinecraftOptions;
@@ -20,8 +21,8 @@ const SettingsTab: React.FC<SettingsTabProps> = ({
 
 
     const handleSelectDirectory = async () => {
-      const result = await window.ipcRenderer.get('SELECT_DIRECTORY');
-      const picked = result?.filePaths?.[0];
+      const result = await window.ipcRenderer.get<SelectDirectoryResult>('SELECT_DIRECTORY');
+      const picked = result?.path;
       if (!picked) return;
       onLauncherOptionsChange?.({ minecraftDirectory: picked });
     };

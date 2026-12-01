@@ -254,6 +254,9 @@ const objectValue = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0;
+
 const stepKinds = new Set<AutomationStep['kind']>([
   'movePath',
   'chat',
@@ -420,7 +423,7 @@ export function assertAutomationDocument(
       throw new TypeError(`Chat step ${step.id} has an invalid message`);
     if (
       step.kind === 'hotbar' &&
-      (!Number.isInteger(step.slot) || step.slot < 0 || step.slot > 8)
+      (typeof step.slot !== 'number' || !Number.isInteger(step.slot) || step.slot < 0 || step.slot > 8)
     )
       throw new TypeError(`Hotbar step ${step.id} has an invalid slot`);
     if (
@@ -449,9 +452,7 @@ export function assertAutomationDocument(
       throw new TypeError(`Block step ${step.id} has an invalid hand`);
     if (
       (step.kind === 'attackEntity' || step.kind === 'useEntity') &&
-      (!objectValue(step.entity) ||
-        typeof step.entity.type !== 'string' ||
-        !step.entity.type)
+      !isNonEmptyString(objectValue(step.entity)?.type)
     )
       throw new TypeError(`Entity step ${step.id} has an invalid target`);
     if (

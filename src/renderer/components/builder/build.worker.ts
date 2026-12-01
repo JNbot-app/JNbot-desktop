@@ -3,7 +3,7 @@ import { buildFromSpec } from 'common/builder/engine';
 import type { BuildSpec } from 'common/builder/spec';
 import type { BuildMessage } from './useBuild';
 
-const post = (message: BuildMessage, transfer: Transferable[] = []) => self.postMessage(message, transfer);
+const post = (message: BuildMessage, transfer: Transferable[] = []) => self.postMessage(message, { transfer });
 
 self.onmessage = ({ data: text }: MessageEvent<string>) => {
   let spec: BuildSpec;

@@ -11,8 +11,9 @@ async function botActionHandler(
   if (!botId || !address) return;
   const payload = { action: type, data: [data] };
   if (shouldReturnValue)
-    return window.messenger.request('BOT_ACTION', address as any, payload);
-  window.messenger.send('BOT_ACTION', address as any, payload);
+    return window.messenger.request('BOT_ACTION', address, payload);
+  window.messenger.send('BOT_ACTION', address, payload);
+  return undefined;
 }
 
 export default botActionHandler;

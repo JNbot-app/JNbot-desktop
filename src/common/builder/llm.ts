@@ -74,7 +74,8 @@ export function pickExamples(prompt: string, count = 2): BuildSpec[] {
   const asked = words(prompt);
   return Object.entries(EXAMPLE_SPECS)
     .map(([id, spec]) => {
-      const tags = words(`${id} ${spec.name ?? ''} ${spec.style ?? ''} ${EXAMPLE_TAGS[id] ?? ''}`);
+      const styles = spec.parts.map((p) => (p.type === 'building' ? p.style ?? '' : '')).join(' ');
+      const tags = words(`${id} ${spec.name ?? ''} ${styles} ${EXAMPLE_TAGS[id] ?? ''}`);
       return { spec, score: [...asked].filter((w) => tags.has(w)).length };
     })
     .sort((a, b) => b.score - a.score)
