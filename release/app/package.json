@@ -1,7 +1,7 @@
 {
   "name": "jnbot",
   "version": "3.5.0",
-  "description": "Minecraft bot program built for JartexNetwork & PikaNetwork",
+  "description": "Minecraft bot and automation app",
   "main": "./dist/main/main.js",
   "author": {
     "name": "usserwout",

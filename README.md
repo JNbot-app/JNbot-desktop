@@ -118,7 +118,10 @@ started, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
 ## Disclaimer
 
-JNbot is not affiliated with Mojang, Microsoft, JartexNetwork or PikaNetwork.
+Not an official Minecraft product. Not approved by or associated with Mojang
+or Microsoft. JNbot is not affiliated with JartexNetwork or PikaNetwork.
+Block and item textures are from [Faithful 32x](https://faithfulpack.net) by the
+Faithful team, used under the [Faithful License](https://faithfulpack.net/license).
 Using bots or automation may break the rules of the server you play on. You are
 responsible for how you use this software.
 

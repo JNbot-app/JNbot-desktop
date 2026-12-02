@@ -270,6 +270,11 @@ html {
   border-inline-end: 0;
 }
 
+.settings-disclaimer {
+  margin-top: auto;
+  font-size: var(--ant-font-size-sm);
+}
+
 .settings-content {
   flex: 1 1 auto;
   min-width: 0;

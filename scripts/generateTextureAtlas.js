@@ -4,15 +4,18 @@
  * consumed by src/renderer/components/bot/tabs/map.
  *
  * Block ids come from `minecraft-data` (matches what the bot sends via
- * chunk.getBlockType). Textures come from the downloaded PrismarineJS
- * minecraft-assets repo. For a top-down map we prefer the "up" face of each
- * block (<name>_top.png) and fall back to the asset's representative texture.
+ * chunk.getBlockType). Texture names come from the PrismarineJS
+ * minecraft-assets metadata; the pixels come from the Faithful 32x pack
+ * (https://faithfulpack.net, Faithful License), downscaled to 16x16. No
+ * Mojang textures are shipped. For a top-down map we prefer the "up" face of
+ * each block (<name>_top.png) and fall back to the representative texture.
  *
- * Requirements: ImageMagick (`magick` on PATH).
+ * Requirements: ImageMagick (`magick`) and `cwebp` on PATH, and a checkout of
+ * the Faithful branch for the version:
+ *   git clone --depth 1 --branch 1.21.11 https://github.com/Faithful-Pack/Default-Java.git
  *
  * Usage:
- *   node scripts/generateTextureAtlas.js [mcDataVersion] [assetsVersion] [outName]
- *   node scripts/generateTextureAtlas.js                 # 1.21.11 -> blocks-1.21.*
+ *   FAITHFUL_DIR=<checkout> node scripts/generateTextureAtlas.js [mcDataVersion] [assetsVersion] [outName]
  */
 const fs = require('fs');
 const os = require('os');
@@ -54,12 +57,45 @@ const TINTS = {
   spruce_leaves: '#619961',
   birch_leaves: '#80A755',
   water_still: WATER,
+  // 1.8-1.12 texture names
+  grass_top: GRASS,
+  tallgrass: GRASS,
+  double_plant_grass_top: GRASS,
+  leaves_oak: FOLIAGE,
+  leaves_jungle: FOLIAGE,
+  leaves_acacia: FOLIAGE,
+  leaves_big_oak: FOLIAGE,
+  waterlily: FOLIAGE,
+  leaves_spruce: '#619961',
+  leaves_birch: '#80A755',
 };
+
+// Blocks without their own flat texture borrow a related one for the map.
+const ALIASES = {
+  water: 'water_still',
+  flowing_water: 'water_still',
+  lava: 'lava_still',
+  flowing_lava: 'lava_still',
+  fence: 'planks_oak',
+  nether_brick_fence: 'nether_bricks',
+  chest: ['oak_planks', 'planks_oak'],
+  trapped_chest: ['oak_planks', 'planks_oak'],
+  monster_egg: 'stone',
+};
+const relatedNames = (name) => [
+  ...[ALIASES[name] ?? []].flat(),
+  name.replace(/_fence$/, '_planks'),
+  name.replace(/_wall$/, ''),
+  name.replace(/_wall$/, 's'),
+];
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(APP_ROOT, '..');
 const ASSETS_DIR = path.join(REPO_ROOT, 'item_mapping/minecraft-assets/data', ASSETS_VERSION);
-const BLOCKS_DIR = path.join(ASSETS_DIR, 'blocks');
+const FAITHFUL_DIR = process.env.FAITHFUL_DIR;
+const BLOCKS_DIR = ['block', 'blocks']
+  .map((dir) => path.join(FAITHFUL_DIR ?? '', 'assets/minecraft/textures', dir))
+  .find((dir) => fs.existsSync(dir));
 const BLOCK_TEXTURES_JSON = path.join(ASSETS_DIR, 'blocks_textures.json');
 const MCDATA_BLOCKS = path.join(
   APP_ROOT,
@@ -68,7 +104,7 @@ const MCDATA_BLOCKS = path.join(
   'blocks.json.gz',
 );
 const OUT_DIR = path.join(APP_ROOT, 'src/renderer/assets/blockTextures');
-const OUT_PNG = path.join(OUT_DIR, `blocks-${OUT_NAME}.png`);
+const OUT_IMAGE = path.join(OUT_DIR, `blocks-${OUT_NAME}.webp`);
 const OUT_JSON = path.join(OUT_DIR, `texture-map-${OUT_NAME}.json`);
 
 function fail(msg) {
@@ -102,9 +138,16 @@ function texExists(name) {
   return !!name && fs.existsSync(path.join(BLOCKS_DIR, `${name}.png`));
 }
 
+function isGrayscale(src) {
+  const saturation = execFileSync('magick', [
+    src, '-colorspace', 'HSL', '-channel', 'G', '-separate', '-format', '%[fx:mean]', 'info:',
+  ]).toString();
+  return parseFloat(saturation) < 0.1;
+}
+
 function main() {
   checkMagick();
-  if (!fs.existsSync(BLOCKS_DIR)) fail(`assets blocks dir missing: ${BLOCKS_DIR}`);
+  if (!FAITHFUL_DIR || !BLOCKS_DIR) fail('Set FAITHFUL_DIR to a Faithful 32x checkout.');
   if (!fs.existsSync(BLOCK_TEXTURES_JSON)) fail(`missing: ${BLOCK_TEXTURES_JSON}`);
 
   const blocks = loadBlocks();
@@ -119,7 +162,7 @@ function main() {
     const field = textureFieldToName(nameToField[name]);
     if (texExists(field)) return field;
     if (texExists(name)) return name;
-    return null;
+    return relatedNames(name).find((n) => n !== name && texExists(n)) ?? null;
   };
 
   // Tile 0 is reserved as fully transparent (used for air and unknown blocks).
@@ -159,7 +202,8 @@ function main() {
     }
     const src = path.join(BLOCKS_DIR, `${tiles[i]}.png`);
     const w = parseInt(execFileSync('magick', ['identify', '-format', '%w', src]).toString(), 10);
-    const tint = TINTS[tiles[i]];
+    // Older versions ship some of these pre-colored; only tint grayscale ones.
+    const tint = TINTS[tiles[i]] && isGrayscale(src) ? TINTS[tiles[i]] : undefined;
     // Crop the top wxw square (frame 0 of animated strips), optionally bake in a
     // biome tint (multiply by a solid color, preserving alpha), then scale to 16x16.
     const args = [src, '-background', 'none', '-alpha', 'on', '-crop', `${w}x${w}+0+0`, '+repage'];
@@ -169,11 +213,13 @@ function main() {
       args.push('-colorspace', 'sRGB', '-type', 'TrueColorAlpha');
       args.push('(', '+clone', '-fill', tint, '-colorize', '100', ')', '-compose', 'multiply', '-composite');
     }
-    args.push('-filter', 'point', '-resize', `${TILE}x${TILE}!`, out);
+    // Box filtering averages the 32x pixels so the 16x tile keeps its detail.
+    args.push('-filter', w > TILE ? 'box' : 'point', '-resize', `${TILE}x${TILE}!`, out);
     execFileSync('magick', args);
   }
 
   // Assemble the atlas: COLS tiles per row, no spacing, transparent background.
+  const outPng = path.join(tmp, 'atlas.png');
   execFileSync('magick', [
     'montage',
     ...tileFiles,
@@ -181,15 +227,15 @@ function main() {
     '-geometry', `${TILE}x${TILE}+0+0`,
     '-background', 'none',
     '-mode', 'concatenate',
-    OUT_PNG,
+    outPng,
   ]);
+  execFileSync('cwebp', ['-quiet', '-lossless', '-z', '9', '-exact', outPng, '-o', OUT_IMAGE]);
 
   fs.writeFileSync(OUT_JSON, JSON.stringify({ version: MC_VERSION, textures: blockMap }));
-  fs.rmSync(tmp, { recursive: true, force: true });
-
-  const atlasW = parseInt(execFileSync('magick', ['identify', '-format', '%w', OUT_PNG]).toString(), 10);
+  const atlasW = parseInt(execFileSync('magick', ['identify', '-format', '%w', OUT_IMAGE]).toString(), 10);
   console.log(`Blocks: ${blocks.length}  mapped: ${Object.keys(blockMap).length}  unresolved: ${unresolved.length}`);
-  console.log(`Unique tiles: ${tiles.length}  atlas: ${OUT_PNG} (${atlasW}px wide, ${atlasW / TILE} per row)`);
+  console.log(`Unique tiles: ${tiles.length}  atlas: ${OUT_IMAGE} (${fs.statSync(OUT_IMAGE).size} bytes, ${atlasW}px wide, ${atlasW / TILE} per row)`);
+  fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`JSON: ${OUT_JSON}`);
   if (unresolved.length) {
     console.log(`No texture for ${unresolved.length} blocks (render as transparent), e.g.: ${unresolved.slice(0, 15).join(', ')}`);

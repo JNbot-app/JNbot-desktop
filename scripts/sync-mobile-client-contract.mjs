@@ -38,16 +38,12 @@ const files = [
   'messaging/Messenger.ts',
 ];
 const check = process.argv.includes('--check');
-const generatedAssets = [
-  {
-    name: 'inventory-textures.json',
-    source: path.join(
-      appRoot,
-      'src/renderer/components/other/botSideBar/panelTabs/inventory/textures.json',
-    ),
-    destination: path.join(mobileRoot, 'src/generated/inventory-textures.json'),
-  },
-];
+const itemAssets = path.join(appRoot, 'src/renderer/assets/items');
+const generatedAssets = ['items.json', 'items.webp'].map((name) => ({
+  name,
+  source: path.join(itemAssets, name),
+  destination: path.join(mobileRoot, 'src/generated/items', name),
+}));
 
 const source = files.map((file) => {
   const text = fs.readFileSync(path.join(sourceRoot, file), 'utf8');
@@ -63,7 +59,7 @@ const manifest = {
   ),
   assets: Object.fromEntries(
     generatedAssets.map((asset) => {
-      const text = fs.readFileSync(asset.source, 'utf8');
+      const text = fs.readFileSync(asset.source);
       return [
         asset.name,
         crypto.createHash('sha256').update(text).digest('hex'),
@@ -84,10 +80,10 @@ for (const [file, text] of source) {
   }
 }
 for (const asset of generatedAssets) {
-  const text = fs.readFileSync(asset.source, 'utf8');
+  const text = fs.readFileSync(asset.source);
   if (
     !fs.existsSync(asset.destination) ||
-    fs.readFileSync(asset.destination, 'utf8') !== text
+    !fs.readFileSync(asset.destination).equals(text)
   ) {
     stale = true;
     if (!check) {
@@ -113,5 +109,5 @@ if (check && stale)
     'Mobile client contract is stale. Run npm run sync:mobile-client-contract in app.',
   );
 console.log(
-  `${check ? 'Checked' : 'Synced'} mobile client contract (${files.length} files, ${generatedAssets.length} asset).`,
+  `${check ? 'Checked' : 'Synced'} mobile client contract (${files.length} files, ${generatedAssets.length} assets).`,
 );

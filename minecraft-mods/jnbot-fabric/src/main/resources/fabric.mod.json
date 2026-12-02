@@ -3,7 +3,7 @@
   "id": "jnbot",
   "version": "${version}",
   "name": "JNbot",
-  "description": "JNbot client and managed-server integration.",
+  "description": "JNbot client and managed-server integration. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   "authors": ["JNbot"],
   "contact": {
     "homepage": "https://jnbot.netlify.app/",

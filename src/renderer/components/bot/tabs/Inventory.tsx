@@ -69,7 +69,7 @@ const Inventory: React.FC<InventoryProps> = ({ selectedBot }) => {
         className="unselectable"
         style={{ display: 'flex', justifyContent: 'center' }}
       >
-        <InventoryWindow botId={selectedBot.botId} />
+        <InventoryWindow botId={selectedBot.botId} username={selectedBot.username} />
       </div>
 
       <ChatBar small />

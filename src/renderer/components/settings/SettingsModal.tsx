@@ -248,6 +248,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               options={pages.map((p) => ({ value: p.key, label: p.name }))}
             />
           )}
+          <Typography.Text type="secondary" className="settings-disclaimer">
+            Not an official Minecraft product. Not approved by or associated
+            with Mojang or Microsoft. Textures from{' '}
+            <Typography.Link href="https://faithfulpack.net" target="_blank">
+              Faithful 32x
+            </Typography.Link>
+            .
+          </Typography.Text>
         </nav>
         <main className="settings-content">
           {(needle || page?.key !== 'profiles') && (

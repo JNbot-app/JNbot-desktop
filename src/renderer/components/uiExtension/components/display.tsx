@@ -14,7 +14,7 @@ import {
   Typography,
   theme,
 } from 'antd';
-import textures from '../../other/botSideBar/panelTabs/inventory/textures.json';
+import ItemIcon, { itemIconIndex } from '../../other/botSideBar/panelTabs/inventory/ItemIcon';
 import {
   elementProp,
   isSafeImageUrl,
@@ -351,8 +351,6 @@ export const Alert: FC<UiComponentProps> = ({ p }) => {
   );
 };
 
-const ITEM_TEXTURES = textures as Record<string, string>;
-
 export const McItem: FC<UiComponentProps> = ({ p }) => {
   const { token } = theme.useToken();
   const rawName = str(p.name).trim().toLowerCase().replace(/^minecraft:/, '');
@@ -360,7 +358,7 @@ export const McItem: FC<UiComponentProps> = ({ p }) => {
   const size = Math.min(64, Math.max(16, num(p.size) ?? 28));
   const count = num(p.count);
   const label = str(p.label);
-  const src = ITEM_TEXTURES[rawName];
+  const hasIcon = itemIconIndex(rawName) !== undefined;
   const glyph = (
     <span
       style={{
@@ -375,12 +373,8 @@ export const McItem: FC<UiComponentProps> = ({ p }) => {
         flexShrink: 0,
       }}
     >
-      {src ? (
-        <img
-          src={src}
-          alt={label || rawName}
-          style={{ width: size - 4, height: size - 4, imageRendering: 'pixelated', objectFit: 'contain' }}
-        />
+      {hasIcon ? (
+        <ItemIcon name={rawName} size={size - 4} alt={label || rawName} />
       ) : (
         <Typography.Text type="secondary" style={{ fontSize: Math.max(10, Math.round(size * 0.4)) }}>
           ?
