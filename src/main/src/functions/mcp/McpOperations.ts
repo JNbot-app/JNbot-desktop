@@ -26,6 +26,8 @@ export class McpOperations {
   private readonly operations = new Map<string, McpOperation>();
   private readonly fingerprints = new Map<string, string>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** Callers waiting for an operation to end. */
+  private readonly waiters = new Map<string, Set<() => void>>();
 
   constructor(private readonly onChange: () => void = () => {}) {}
 
@@ -61,6 +63,29 @@ export class McpOperations {
     this.prune();
     const operation = this.operations.get(operationId);
     return operation?.clientId === clientId ? { ...operation } : undefined;
+  }
+
+  /**
+   * Waits up to `ms` for the operation to end (also through an approval), so
+   * a client gets the result without polling.
+   */
+  async wait(clientId: string, operationId: string, ms: number): Promise<McpOperation | undefined> {
+    const operation = this.operations.get(operationId);
+    if (operation?.clientId === clientId && !this.terminal(operation.status)) {
+      await new Promise<void>((resolve) => {
+        const waiters = this.waiters.get(operationId) ?? new Set();
+        const done = () => {
+          clearTimeout(timer);
+          waiters.delete(done);
+          if (!waiters.size) this.waiters.delete(operationId);
+          resolve();
+        };
+        const timer = setTimeout(done, ms);
+        waiters.add(done);
+        this.waiters.set(operationId, waiters);
+      });
+    }
+    return this.get(clientId, operationId);
   }
 
   list(): McpOperation[] {
@@ -111,15 +136,17 @@ export class McpOperations {
       .then(async () => {
         const current = this.operations.get(operationId);
         if (!current || current.status === 'cancelled') return;
+        // Cancellation can land while execute() is awaited.
+        const cancelled = () => current.status === 'cancelled';
         this.transition(current, 'running');
         try {
           const result = await execute();
-          if (current.status !== 'cancelled') {
+          if (!cancelled()) {
             current.result = result;
             this.transition(current, 'succeeded');
           }
         } catch (error) {
-          if (current.status !== 'cancelled') {
+          if (!cancelled()) {
             current.error = { code: 'operation_failed', message: sanitizeError(error) };
             this.transition(current, 'failed');
           }
@@ -143,8 +170,10 @@ export class McpOperations {
     }));
   }
 
+  /** A retry after a failure, denial or cancellation runs again instead of returning the old outcome. */
   private reusable(operation: McpOperation): boolean {
-    return !this.terminal(operation.status) || Date.now() - operation.updatedAt < DEDUPLICATION_MS;
+    if (!this.terminal(operation.status)) return true;
+    return operation.status === 'succeeded' && Date.now() - operation.updatedAt < DEDUPLICATION_MS;
   }
 
   private terminal(status: McpOperationStatus): boolean {
@@ -155,6 +184,7 @@ export class McpOperations {
     operation.status = status;
     operation.updatedAt = Date.now();
     this.onChange();
+    if (this.terminal(status)) this.waiters.get(operation.operationId)?.forEach((done) => done());
   }
 
   private prune(): void {

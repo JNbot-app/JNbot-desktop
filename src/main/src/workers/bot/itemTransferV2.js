@@ -82,13 +82,20 @@ const inject = (bot) => {
   };
 
   /** Runs the mode's tasks; resolves true when done, false on timeout. */
-  function run(mode, state, timeout) {
+  function run(name, state, timeout) {
+    const mode = modes[name];
     state.items ??= bot.items({ where: state.itemFilter }).inventory();
     return new Promise((resolve) => {
       let timeoutId = null;
       // Fresh task objects per run: BotMachine keeps `once` progress on them.
       const tasks = typeof mode.tasks === 'function' ? mode.tasks(state) : mode.tasks.map((t) => ({ ...t }));
-      const machine = new BotMachine(tasks, { state, bot, disableAutoReconnect: true })
+      const machine = new BotMachine(tasks, {
+        name: `transfer:${name}`,
+        builtIn: true,
+        state,
+        bot,
+        disableAutoReconnect: true,
+      })
         .onFinish(() => {
           clearTimeout(timeoutId);
           resolve(true);
@@ -147,7 +154,7 @@ const inject = (bot) => {
     };
     state.items = bot.items({ where: state.itemFilter }).inventory();
     const before = countItems(state.items);
-    const completed = await run(mode, state, timeout);
+    const completed = await run(modeName, state, timeout);
     return { completed, ...diffCounts(before, countItems(state.items)) };
   }
 
@@ -186,7 +193,7 @@ const inject = (bot) => {
     sendKeys &&= keys.length > 0;
 
     return run(
-      MODES[name],
+      name,
       {
         username,
         command,

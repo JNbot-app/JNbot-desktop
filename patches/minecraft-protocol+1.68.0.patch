@@ -63,3 +63,80 @@ index ec40ed9..240b40c 100644
      if (client.supportFeature('segmentedRegistryCodecData')) {
        for (const key in options.registryCodec) {
          const entry = options.registryCodec[key]
+diff --git a/node_modules/minecraft-protocol/src/datatypes/compiler-minecraft.js b/node_modules/minecraft-protocol/src/datatypes/compiler-minecraft.js
+index 1111111..2222222 100644
+--- a/node_modules/minecraft-protocol/src/datatypes/compiler-minecraft.js
++++ b/node_modules/minecraft-protocol/src/datatypes/compiler-minecraft.js
+@@ -18,6 +18,7 @@ module.exports = {
+       }
+     }],
+     compressedNbt: ['native', minecraft.compressedNbt[0]],
++    lengthPrefixedOptionalNbt: ['native', minecraft.lengthPrefixedOptionalNbt[0]],
+     entityMetadataLoop: ['parametrizable', (compiler, { type, endVal }) => {
+       let code = 'let cursor = offset\n'
+       code += 'const data = []\n'
+@@ -85,6 +86,7 @@ module.exports = {
+       return offset + value.length
+     }],
+     compressedNbt: ['native', minecraft.compressedNbt[1]],
++    lengthPrefixedOptionalNbt: ['native', minecraft.lengthPrefixedOptionalNbt[1]],
+     entityMetadataLoop: ['parametrizable', (compiler, { type, endVal }) => {
+       let code = 'for (const i in value) {\n'
+       code += '  offset = ' + compiler.callType('value[i]', type) + '\n'
+@@ -146,6 +148,7 @@ module.exports = {
+       return value.length
+     }],
+     compressedNbt: ['native', minecraft.compressedNbt[2]],
++    lengthPrefixedOptionalNbt: ['native', minecraft.lengthPrefixedOptionalNbt[2]],
+     entityMetadataLoop: ['parametrizable', (compiler, { type }) => {
+       let code = 'let size = 1\n'
+       code += 'for (const i in value) {\n'
+diff --git a/node_modules/minecraft-protocol/src/datatypes/minecraft.js b/node_modules/minecraft-protocol/src/datatypes/minecraft.js
+index 3333333..4444444 100644
+--- a/node_modules/minecraft-protocol/src/datatypes/minecraft.js
++++ b/node_modules/minecraft-protocol/src/datatypes/minecraft.js
+@@ -10,6 +10,7 @@ module.exports = {
+   varlong: [readVarLong, writeVarLong, sizeOfVarLong],
+   UUID: [readUUID, writeUUID, 16],
+   compressedNbt: [readCompressedNbt, writeCompressedNbt, sizeOfCompressedNbt],
++  lengthPrefixedOptionalNbt: [readLengthPrefixedOptionalNbt, writeLengthPrefixedOptionalNbt, sizeOfLengthPrefixedOptionalNbt],
+   restBuffer: [readRestBuffer, writeRestBuffer, sizeOfRestBuffer],
+   entityMetadataLoop: [readEntityMetadata, writeEntityMetadata, sizeOfEntityMetadata],
+   topBitSetTerminatedArray: [readTopBitSetTerminatedArray, writeTopBitSetTerminatedArray, sizeOfTopBitSetTerminatedArray],
+@@ -97,6 +98,36 @@ function sizeOfCompressedNbt (value) {
+   return 2 + compressedNbt.length
+ }
+ 
++const MAX_LENGTH_PREFIXED_NBT = 65536
++
++// ByteBufCodecs.optionalTagCodec(...).apply(ByteBufCodecs.lengthPrefixed(65536))
++// Used by ServerboundCustomClickActionPacket (1.21.6+).
++function readLengthPrefixedOptionalNbt (buffer, offset) {
++  const { value: length, size: lenSize } = readVarInt(buffer, offset)
++  if (length <= 0 || length > MAX_LENGTH_PREFIXED_NBT) {
++    throw new Error(`Invalid length-prefixed NBT size: ${length}`)
++  }
++  if (offset + lenSize + length > buffer.length) { throw new PartialReadError() }
++  const slice = buffer.subarray(offset + lenSize, offset + lenSize + length)
++  const result = nbt.protos.big.read(slice, 0, 'anonOptionalNbt')
++  return {
++    value: result.value,
++    size: lenSize + length
++  }
++}
++
++function writeLengthPrefixedOptionalNbt (value, buffer, offset) {
++  const tag = value ?? undefined
++  const tagSize = nbt.protos.big.sizeOf(tag, 'anonOptionalNbt')
++  offset = writeVarInt(tagSize, buffer, offset)
++  return nbt.protos.big.write(tag, buffer, offset, 'anonOptionalNbt')
++}
++
++function sizeOfLengthPrefixedOptionalNbt (value) {
++  const tagSize = nbt.protos.big.sizeOf(value ?? undefined, 'anonOptionalNbt')
++  return sizeOfVarInt(tagSize) + tagSize
++}
++
+ function readRestBuffer (buffer, offset) {
+   return {
+     value: buffer.slice(offset),

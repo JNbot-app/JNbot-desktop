@@ -18,7 +18,10 @@ import {
 import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import { getPlatform } from '../platform';
 import uuid from './actions/uuid';
-import { app } from 'electron';
+import { app, shell } from 'electron';
+import fs from 'fs';
+import { devicePath } from './storage/portablePaths';
+import { pluginDataFolder } from '../../../common/pluginData';
 import { Socket } from './peer2peer/Socket';
 import { invokeHandler } from './ipcHandle';
 import jnFetch from './actions/jartexRequest';
@@ -38,6 +41,7 @@ import { backendMessaging } from '../messaging';
 import AccessControl from './AccessControl';
 import type { Address } from '../../../common/messaging';
 import type { LlmAskShareInput, LlmCancelInput, LlmConfig, LlmExplainErrorInput, LlmGenerateInput, LlmModelsInput, LlmWritePluginInput } from '../../../common/llm';
+import type { LlmBuildInput } from '../../../common/builder/llm';
 import type LlmService from './llm/LlmService';
 import {
   MANAGE_PROFILES,
@@ -55,10 +59,12 @@ import {
 } from '../../../common/serverAuthentication';
 import { isSensitivePluginOption, type PluginOption } from '../../../common/pluginOptions';
 import { presetValues } from '../../../common/pluginPresets';
+import { storedPluginSettings } from '../../../common/chains';
 import { pluginOptionChoices } from './pluginOptionChoices';
 import type ProfileRuntime from './ProfileRuntime';
 import { pluginSecurity } from './signing';
 import { PROFILE_ACTIONS } from '../../../common/profileActions';
+import type ConsoleHandler from './ConsoleHandler';
 import type {
   CreateMinecraftServerInput,
   ShareMinecraftClientWorldInput,
@@ -84,6 +90,10 @@ import ProfileTransfer, {
   type PortableProfilePackage,
 } from './ProfileTransfer';
 import { createCustomProfile } from '../../../common/createCustomProfile';
+import type { DetectServerInput } from '../../../common/serverDetection';
+import { detectServer } from './ServerDetector';
+import { UiExtensionHost } from './uiExtensions/UiExtensionHost';
+import type { UiEventRequest, UiMountRequest } from '../../../common/uiExtension';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import type {
   InstanceTransferChunk,
@@ -124,6 +134,7 @@ class ClientEvents_ {
   private readonly officialProfilesAdopted: Promise<void>;
   readonly instanceTransfer: InstanceTransferService;
   readonly mobileInstanceTransfer = new MobileInstanceTransferReceiver();
+  readonly uiExtensions: UiExtensionHost;
 
   constructor(
     settings: Settings_,
@@ -155,6 +166,7 @@ class ClientEvents_ {
     checkShares();
     setInterval(checkShares, 60 * 60 * 1000).unref?.();
     this.instanceTransfer = new InstanceTransferService(settings);
+    this.uiExtensions = new UiExtensionHost(scriptHandler, settings, macros, this.accessControl);
     this.events();
     const serv: string | undefined = process.env.JNBOT_SERVER;
     if (typeof serv === 'string') {
@@ -258,6 +270,10 @@ class ClientEvents_ {
     return this.requireMcpManager().rotateClientToken(data.clientId);
   }
 
+  MCP_RESET_LINK() {
+    return this.requireMcpManager().resetRemoteLink();
+  }
+
   MCP_TEST_CLIENT(data: { clientId: string }) {
     return this.requireMcpManager().testClient(data.clientId);
   }
@@ -315,8 +331,41 @@ class ClientEvents_ {
     return this.requireLlm().askAboutShare(input, origin);
   }
 
+  LLM_BUILD(input: LlmBuildInput, _event?: unknown, origin?: Address) {
+    return this.requireLlm().build(input, origin);
+  }
+
+  /** A build an MCP client opened while the Builder page was closed. */
+  BUILDER_TAKE_SPEC() {
+    return this.mcpManager?.takePendingBuild();
+  }
+
+  BUILDER_SYNC_SPEC(spec: unknown) {
+    if (spec && typeof spec === 'object') {
+      this.mcpManager?.setCurrentBuild(spec as Parameters<NonNullable<typeof this.mcpManager>['setCurrentBuild']>[0]);
+    }
+  }
+
   LLM_CANCEL(input: LlmCancelInput) {
     this.llm?.cancel(input.streamId);
+  }
+
+  /** Which views the profile's UI extension provides. */
+  UI_EXT_SURFACES(input: { profileKey: string }, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.surfaces(String(input?.profileKey ?? ''), origin);
+  }
+
+  UI_EXT_MOUNT(input: UiMountRequest, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.mount(input, origin);
+  }
+
+  UI_EXT_UNMOUNT(input: { mountId: string }, _event?: unknown, origin?: Address) {
+    this.uiExtensions.unmount(input, origin);
+    return true;
+  }
+
+  UI_EXT_EVENT(input: UiEventRequest, _event?: unknown, origin?: Address) {
+    return this.uiExtensions.event(input, origin);
   }
 
   private requireLlm(): LlmService {
@@ -412,6 +461,11 @@ class ClientEvents_ {
     if (!host || !Number.isInteger(port) || port < 1 || port > 65535)
       throw new Error('Invalid server address');
     return getServerStatus(host, port);
+  }
+
+  /** A bot joins the server and reports its gamemodes and how to join them. */
+  DETECT_SERVER(input: DetectServerInput) {
+    return detectServer(input, this.settings.JNdata.versions);
   }
 
   CREATE_CUSTOM_PROFILE(
@@ -541,9 +595,9 @@ class ClientEvents_ {
         );
         return true;
       case 'ALT_UPSERT':
-        return this.upsertAlt(runtime, data);
+        return this.upsertAlt(runtime.profileKey, data);
       case 'ALT_DELETE':
-        return this.deleteAlt(runtime, data);
+        return this.deleteAlt(runtime.profileKey, data);
       case 'UPDATE_PLUGIN_DATA': {
         this.settings.updateProfileSettings(runtime.profileKey, {
           path: ['pluginData'],
@@ -663,7 +717,7 @@ class ClientEvents_ {
             ...(option.type === 'keybind' ? { unsupportedReason: 'Configure keybinds on desktop.' } : {}),
           };
         };
-        const values = presetValues(settings.scripts?.[plugin.pluginId]) as Record<string, unknown>;
+        const values = presetValues(storedPluginSettings(settings.scripts, plugin.pluginId)) as Record<string, unknown>;
         for (const section of plugin.config ?? []) {
           for (const option of section.options ?? []) {
             if (isSensitivePluginOption(option)) delete values[option.id];
@@ -700,8 +754,8 @@ class ClientEvents_ {
     backendMessaging.messenger.publishToProfile(runtime.profileId, event, data);
   }
 
-  private upsertAlt(
-    runtime: ProfileRuntime,
+  upsertAlt(
+    profileKey: string,
     input: { alt?: AltWithData; originalUsername?: string },
   ): AltWithData[] {
     const source = input?.alt;
@@ -711,7 +765,7 @@ class ClientEvents_ {
     if (!username || !/^[A-Za-z0-9_]{3,16}$/.test(username))
       throw new TypeError('Use a Minecraft username with 3–16 letters, numbers, or underscores.');
 
-    const current = this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    const current = this.settings.getAltsWithDataForProfile(profileKey);
     const originalUsername = input.originalUsername?.trim();
     const original = originalUsername
       ? current.find((alt) => alt.username.toLowerCase() === originalUsername.toLowerCase())
@@ -728,11 +782,11 @@ class ClientEvents_ {
     const password = source.data?.password?.trim();
     const authenticationError = accountAuthenticationError(
       { premium, password },
-      isOnlineMode(this.settings.JNdata.data?.[runtime.profileKey]),
+      isOnlineMode(this.settings.JNdata.data?.[profileKey]),
     );
     if (authenticationError) throw new TypeError(authenticationError);
 
-    const server = this.settings.JNdata.servers?.[runtime.profileKey] ?? {};
+    const server = this.settings.JNdata.servers?.[profileKey] ?? {};
     const availableGamemodes = new Map(
       Object.entries(server).map(([key, value]) => [key.toLowerCase(), value]),
     );
@@ -766,32 +820,32 @@ class ClientEvents_ {
     const rename = original && original.username !== username
       ? { from: original.username, to: username }
       : undefined;
-    this.settings.setAltsForProfile(runtime.profileKey, next, rename);
-    return this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    this.settings.setAltsForProfile(profileKey, next, rename);
+    return this.settings.getAltsWithDataForProfile(profileKey);
   }
 
-  private deleteAlt(
-    runtime: ProfileRuntime,
+  deleteAlt(
+    profileKey: string,
     input: { username?: string },
   ): AltWithData[] {
     const username = input?.username?.trim();
     if (!username) throw new TypeError('An alt username is required.');
-    const current = this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    const current = this.settings.getAltsWithDataForProfile(profileKey);
     const target = current.find((alt) => alt.username.toLowerCase() === username.toLowerCase());
     if (!target) throw new Error('This alt is no longer available.');
     this.settings.setAltsForProfile(
-      runtime.profileKey,
+      profileKey,
       current.filter((alt) => alt !== target),
     );
-    const settings = this.settings.getProfileSettings(runtime.profileKey);
-    this.settings.updateProfileSettings(runtime.profileKey, {
+    const settings = this.settings.getProfileSettings(profileKey);
+    this.settings.updateProfileSettings(profileKey, {
       path: ['altTags'],
       value: (settings.altTags ?? []).map((tag) => ({
         ...tag,
         alts: tag.alts.filter((entry) => entry.toLowerCase() !== target.username.toLowerCase()),
       })),
     });
-    return this.settings.getAltsWithDataForProfile(runtime.profileKey);
+    return this.settings.getAltsWithDataForProfile(profileKey);
   }
 
   private importAltsFromProfile(
@@ -1016,7 +1070,7 @@ class ClientEvents_ {
     return this.profileIdRequired();
   }
 
-  SCRIPT_CONTROL() {
+  SCRIPT_CONTROL(_data: { instanceId: number; control: number }) {
     return this.profileIdRequired();
   }
 
@@ -1111,7 +1165,7 @@ class ClientEvents_ {
     this.settings.stats.addAccount(alt.username, true);
   }
 
-  async GET_LOGS() {
+  async GET_LOGS(): Promise<ReturnType<ConsoleHandler['getLogs']>> {
     return this.profileIdRequired();
   }
 
@@ -1294,7 +1348,8 @@ class ClientEvents_ {
         if (kind === 'profile' && !this.accessControl.hasPermission(originAddress, MANAGE_PROFILES)) {
           throw new Error('This device is not allowed to install profiles.');
         }
-        if ((kind === 'chain' || kind === 'trigger') && input.profileKey) {
+        // Chains and triggers install into it; UI extensions get turned on for it.
+        if (kind !== 'profile' && input.profileKey) {
           this.accessControl.assertProfile(originAddress, input.profileKey);
         }
       }),
@@ -1316,6 +1371,14 @@ class ClientEvents_ {
       pluginId,
       this.settings.sharedAppSettings.pluginEditorCommand,
     );
+  }
+
+  /** Opens the plugin's `script.files` folder, creating it if needed. */
+  async OPEN_PLUGIN_DATA(pluginId: string) {
+    const dir = devicePath('plugin-data', pluginDataFolder(String(pluginId)));
+    await fs.promises.mkdir(dir, { recursive: true });
+    const error = await shell.openPath(dir);
+    return error ? { ok: false, error } : { ok: true };
   }
 
   async START_PEER_TO_PEER() {

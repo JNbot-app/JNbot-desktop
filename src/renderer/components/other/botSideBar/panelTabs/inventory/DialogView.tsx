@@ -12,7 +12,7 @@ import botEvents from '../../../../../utils/botEvents';
 import DialogInputField from './DialogInputField';
 import { McAnsiText } from './Mc';
 import usePromptClick from './usePromptClick';
-import textures from './textures.json';
+import ItemIcon from './ItemIcon';
 
 type Dialog = Extract<ScreenPrompt, { kind: 'dialog' }>;
 
@@ -49,12 +49,7 @@ const DialogView: React.FC<DialogViewProps> = ({ dialog, botId }) => {
         <Flex key={i} align="center" gap={8} className="mc-dialog-body">
           {body.item && (
             <span className="mc-dialog-item">
-              <img
-                width={32}
-                height={32}
-                alt={body.item.name}
-                src={(textures as Record<string, string>)[body.item.name]}
-              />
+              <ItemIcon name={body.item.name} size={32} />
               {body.item.count > 1 && <span>{body.item.count}</span>}
             </span>
           )}

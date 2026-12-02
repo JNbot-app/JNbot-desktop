@@ -11,7 +11,8 @@ export interface ProxyConfig {
 
 interface ProxySettingsProps {
   changeSetting: (setting: { key: string; value: ProxyConfig }) => void;
-  value: ProxyConfig | ({ enabled?: boolean; url?: string } & Partial<ProxyConfig>) | undefined;
+  /** `url` is the legacy single-proxy setting. */
+  value: (Partial<ProxyConfig> & { url?: string }) | undefined;
   setting: { key: string };
 }
 

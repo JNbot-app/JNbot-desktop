@@ -15,8 +15,10 @@ export type TransferResult = { direction: 'toDropbox' | 'toDevice'; written: num
 export type StorageStatus = { mode: StorageMode; connected: boolean; account?: DropboxAccount; accounts: DropboxAccount[]; writes?: WriteStatus; startupState: 'idle' | 'loading' | 'ready' | 'error'; startupError?: string };
 
 export function parseDropboxAccounts(value: unknown): DropboxAccounts {
-  const entries = Array.isArray((value as DropboxAccounts)?.accounts) ? (value as DropboxAccounts).accounts : [value];
-  if (!entries.every((entry) => entry && typeof entry.refreshToken === 'string' && typeof entry.accountId === 'string'))
+  const entries: unknown[] = Array.isArray((value as DropboxAccounts)?.accounts) ? (value as DropboxAccounts).accounts : [value];
+  const valid = (entry: unknown): entry is DropboxCredentials =>
+    typeof (entry as DropboxCredentials)?.refreshToken === 'string' && typeof (entry as DropboxCredentials)?.accountId === 'string';
+  if (!entries.every(valid))
     throw new Error('Dropbox credentials are invalid.');
   return { accounts: entries };
 }
@@ -211,7 +213,7 @@ export class StorageModeService {
         const credentials = (await this.credentialStore.read()).accounts.find((account) => account.accountId === sessionAccountId);
         if (!credentials) throw new Error('Dropbox is disconnected.');
         return this.api.accessToken(credentials.refreshToken);
-      }, 5000, this.onWriteStatus));
+      }, 5000, this.onWriteStatus, files.keys()));
       this.startupState = 'ready';
       return this.memoryRoot;
     } catch (error) {
@@ -255,7 +257,7 @@ export class StorageModeService {
         const name = entry.entryName;
         const relative = name.toLowerCase().startsWith('jnbot/') ? name.slice('JNbot/'.length) : name;
         // Older builds uploaded recordings. Leave those remote copies untouched.
-        if (/^recordings\/[^/]+\.(json|log)$/.test(relative)) continue;
+        if (/^recordings\/[^/]+\.(json|log|log\.gz)$/.test(relative)) continue;
         if (!isPortableFile(relative)) throw new Error('Dropbox contains an unsupported JNbot file. Update JNbot before opening it.');
         const bytes = entry.getData();
         this.validateFile(relative, bytes);

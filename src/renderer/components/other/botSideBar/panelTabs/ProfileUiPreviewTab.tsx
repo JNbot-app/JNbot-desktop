@@ -1,21 +1,14 @@
 import { FC, useEffect, useMemo, useState } from 'react';
-import { Alert, Empty, Select, Space, Typography, theme } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
-import {
-  useSettingsStore,
-  selectAlts,
-  selectAppSettings,
-} from 'renderer/redux/settings';
-import AccountProfileView from '../accountProfile/AccountProfileView';
+import { AutoComplete, Flex, Segmented, Select, theme } from 'antd';
 import type { MacroInfo } from 'main/src/types';
-import type { ProfileUiJson } from 'common/profileUiSchema';
-
-const { Text } = Typography;
-
-interface PreviewLog {
-  level: 'log' | 'warn' | 'error' | 'info';
-  text: string;
-}
+import type { UiLogMessage, UiPreviewSource, UiSurface } from 'common/uiExtension';
+import {
+  selectActiveBots,
+  selectActiveServerId,
+  selectAlts,
+  useSettingsStore,
+} from 'renderer/redux/settings';
+import ExtensionSurface from 'renderer/components/uiExtension/ExtensionSurface';
 
 export interface PreviewProps {
   /** Live editor source — read fresh on every run. */
@@ -25,148 +18,115 @@ export interface PreviewProps {
   nonce: number;
 }
 
-const logColor: Record<PreviewLog['level'], string | undefined> = {
-  log: undefined,
-  info: undefined,
-  warn: '#d89614',
-  error: '#ff4d4f',
-};
+const SURFACES: { label: string; value: UiSurface }[] = [
+  { label: 'Player', value: 'player' },
+  { label: 'Dashboard', value: 'dashboard' },
+  { label: 'Bot', value: 'bot' },
+];
 
 /**
- * Side-panel tab that renders a live preview of a profile-UI plugin by
- * running the unsaved editor source in the main-process sandbox and drawing
- * the returned JSON with the same account profile view used by the side panel.
+ * Live preview of the Profile UI extension being edited: runs the unsaved
+ * editor code in a sandbox and shows any of its views with its console output.
  */
 const ProfileUiPreviewTab: FC<{ preview: PreviewProps }> = ({ preview }) => {
   const { codeRef, macroInfo, nonce } = preview;
   const { token } = theme.useToken();
+  const profileKey = useSettingsStore(selectActiveServerId) ?? '';
   const alts = useSettingsStore(selectAlts);
-  const server = useSettingsStore(selectAppSettings).server;
+  const bots = useSettingsStore(selectActiveBots);
+  const [surface, setSurface] = useState<UiSurface>('player');
+  const [username, setUsername] = useState(alts[0]?.username ?? 'Notch');
+  const [draft, setDraft] = useState(username);
+  const [botId, setBotId] = useState<number>();
+  const [logs, setLogs] = useState<UiLogMessage[]>([]);
+  const bot = bots.find((candidate) => candidate.botId === botId) ?? bots[0];
 
-  const [username, setUsername] = useState<string>(
-    alts[0]?.username ?? 'notch',
+  const source = useMemo<UiPreviewSource>(
+    () => ({
+      code: codeRef.current ?? '',
+      language: macroInfo.language === 'ts' ? 'ts' : 'js',
+      pluginId: macroInfo.pluginId,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nonce, macroInfo.language, macroInfo.pluginId],
   );
-  const [state, setState] = useState<{
-    json: ProfileUiJson | null;
-    error?: string;
-    logs: PreviewLog[];
-    loading: boolean;
-  }>({ json: null, logs: [], loading: false });
+  useEffect(() => setLogs([]), [source, surface]);
 
-  const runPreview = async () => {
-    setState((prev) => ({ ...prev, loading: true }));
-    try {
-      const res: any = await window.ipcRenderer.invoke(
-        'profile-ui-preview-code',
-        {
-          code: codeRef.current ?? '',
-          language: macroInfo.language,
-          server,
-          username,
-        },
-      );
-      setState({
-        json: res?.ok ? res.json : null,
-        error: res?.ok ? undefined : res?.error ?? 'Preview failed',
-        logs: res?.logs ?? [],
-        loading: false,
-      });
-    } catch (err: any) {
-      setState({
-        json: null,
-        error: err?.message ?? 'Preview failed',
-        logs: [],
-        loading: false,
-      });
-    }
+  const props = useMemo(() => {
+    if (surface === 'player') return { username };
+    if (surface === 'bot') return bot ? { username: bot.username, botId: bot.botId } : undefined;
+    return {};
+  }, [surface, username, bot]);
+
+  const logColor: Record<UiLogMessage['level'], string> = {
+    log: token.colorText,
+    info: token.colorText,
+    warn: token.colorWarning,
+    error: token.colorError,
   };
 
-  // Re-run whenever the editor requests it (nonce) or the player changes.
-  useEffect(() => {
-    runPreview();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nonce, username]);
-
-  const altOptions = useMemo(
-    () => alts.map((a) => ({ value: a.username, label: a.username })),
-    [alts],
-  );
-
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-        height: '100%',
-      }}
-    >
-      <Space>
-        <Text type="secondary">Preview as</Text>
-        <Select
-          size="small"
-          value={username}
-          onChange={setUsername}
-          options={
-            altOptions.length
-              ? altOptions
-              : [{ value: username, label: username }]
-          }
-          style={{ minWidth: 140 }}
-        />
-        <Typography.Link onClick={runPreview}>
-          <ReloadOutlined /> Refresh
-        </Typography.Link>
-      </Space>
-
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        {state.error ? (
-          <Alert
-            type="error"
-            showIcon
-            title="Preview failed"
-            description={state.error}
-          />
-        ) : !state.json && !state.loading ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Run the plugin to see a preview"
-          />
-        ) : (
-          <AccountProfileView
-            json={state.json}
-            loading={state.loading}
-            error={state.error}
+    <Flex vertical gap={token.marginSM} style={{ height: '100%' }}>
+      <Flex gap={token.marginXS} wrap align="center">
+        <Segmented size="small" value={surface} onChange={setSurface} options={SURFACES} />
+        {surface === 'player' && (
+          <AutoComplete
+            size="small"
+            value={draft}
+            options={alts.map((alt) => ({ value: alt.username }))}
+            onChange={setDraft}
+            onSelect={setUsername}
+            onBlur={() => draft && setUsername(draft)}
+            onKeyDown={(event) => event.key === 'Enter' && draft && setUsername(draft)}
+            style={{ minWidth: 160 }}
           />
         )}
+        {surface === 'bot' && bots.length > 0 && (
+          <Select
+            size="small"
+            value={bot?.botId}
+            onChange={setBotId}
+            options={bots.map((candidate) => ({ value: candidate.botId, label: candidate.username }))}
+            style={{ minWidth: 160 }}
+          />
+        )}
+      </Flex>
+
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        {props ? (
+          <ExtensionSurface
+            profileKey={profileKey}
+            surface={surface}
+            props={props}
+            preview={source}
+            onLog={(entry) => setLogs((previous) => [...previous.slice(-199), entry])}
+          />
+        ) : null}
       </div>
 
-      {state.logs.length > 0 && (
+      {logs.length > 0 && (
         <div
           style={{
             flexShrink: 0,
             maxHeight: 160,
             overflow: 'auto',
-            borderRadius: 8,
-            border: '1px solid rgba(128,128,128,0.18)',
-            background: 'rgba(0,0,0,0.15)',
-            padding: 8,
-            fontFamily: 'Menlo, monospace',
-            fontSize: 12,
+            borderRadius: token.borderRadius,
+            border: `1px solid ${token.colorBorderSecondary}`,
+            background: token.colorFillQuaternary,
+            padding: token.paddingXS,
+            fontFamily: token.fontFamilyCode,
+            fontSize: token.fontSizeSM,
             whiteSpace: 'pre-wrap',
           }}
         >
-          {state.logs.map((l, i) => (
-            <div
-              key={i}
-              style={{ color: logColor[l.level] ?? token.colorText }}
-            >
-              {l.text}
+          {logs.map((entry, index) => (
+            <div key={index} style={{ color: logColor[entry.level] }}>
+              {entry.text}
             </div>
           ))}
         </div>
       )}
-    </div>
+    </Flex>
   );
 };
 

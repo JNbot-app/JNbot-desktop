@@ -5,7 +5,8 @@ import ErrorPage from './pages/ErrorPage';
 import FileDropOverlay from './components/other/FileDropOverlay';
 import * as Sentry from '@sentry/react';
 import useAppApi from './hooks/useAppApi';
-import { Button, Spin, Typography } from 'antd';
+import { Button, Flex, Spin, Typography } from 'antd';
+import { switchToLocal } from '../common/desktopRemote';
 import { LoadingOutlined } from '@ant-design/icons';
 
 const App = () => {
@@ -15,8 +16,13 @@ const App = () => {
   const [storageBusy, setStorageBusy] = useState(false);
   const lastWriteError = useRef('');
 
+  const [connectState, setConnectState] = useState(
+    window.web ? 'Connecting...' : 'connected',
+  );
+
   useEffect(() => {
-    if (window.web) return;
+    // Remote clients use the host's storage; the web version's backend is in this tab.
+    if (window.web && (!window.localBackend || connectState !== 'connected')) return;
     const stopStartup = window.ipcRenderer.on('storage:startup-error', setStorageStartupError);
     const stopWrites = window.ipcRenderer.on('storage:write-status', (status: { lastError?: string }) => {
       if (status.lastError && status.lastError !== lastWriteError.current) {
@@ -34,11 +40,7 @@ const App = () => {
       })
       .catch((error) => setStorageStartupError(String(error)));
     return () => { stopStartup?.(); stopWrites?.(); };
-  }, [snackbar]);
-
-  const [connectState, setConnectState] = useState(
-    window.web ? 'Connecting...' : 'connected',
-  );
+  }, [snackbar, connectState]);
 
   useEffect(() => {
     if (window.web) {
@@ -161,18 +163,6 @@ const App = () => {
         stack: err?.stack ?? info?.componentStack,
       });
     } catch {}
-    const eventId = Sentry.captureMessage(`UI error report`);
-    Sentry.showReportDialog({
-      eventId,
-      title: 'Woops! Something went wrong...',
-      subtitle: 'Help me fix the issue! Tell me what happened.',
-      subtitle2: `If not, just click 'close' below.`,
-      labelComments: 'Explain what you did to trigger this issue',
-      labelSubmit: 'Submit report',
-      onClose: () => {
-        window.history.back();
-      },
-    });
   };
 
   if (storageStartupError) {
@@ -196,7 +186,7 @@ const App = () => {
 
   if (connectState !== 'connected') {
     return (
-      <Sentry.ErrorBoundary fallback={ErrorPage} showDialog onError={onError}>
+      <Sentry.ErrorBoundary fallback={ErrorPage} onError={onError}>
         <div
           style={{
             width: '100%',
@@ -215,17 +205,12 @@ const App = () => {
             <Typography.Text strong style={{ fontSize: '1.3em' }}>
               {connectState}
             </Typography.Text>
-            {connectState === 'Disconnected' && (
-              <>
-                <br />
-                <Button
-                  onClick={() => window.location.reload()}
-                  style={{ marginTop: '1rem' }}
-                >
-                  Reconnect
-                </Button>
-              </>
-            )}
+            <Flex justify="center" gap="small" style={{ marginTop: '1rem' }}>
+              {connectState === 'Disconnected' && (
+                <Button onClick={() => window.location.reload()}>Reconnect</Button>
+              )}
+              {window.desktopRemote && <Button onClick={switchToLocal}>Back to local</Button>}
+            </Flex>
           </div>
         </div>
       </Sentry.ErrorBoundary>

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import type { Bot } from 'main/src/workers/workerTypes';
 import type {
   Action,
@@ -7,6 +8,7 @@ import type {
   BotMachineOptions,
   Guard,
   JoinConfig,
+  MachinePatch,
   Task,
   TaskContext,
 } from 'common/types/pluginApi';
@@ -19,6 +21,7 @@ import joinGamemode, {
   type JoinTargets,
 } from './joinGamemode/joinGamemodeBehaviourV3';
 import { gamemodeMatches } from '../gamemode';
+import MachineActivity from './MachineActivity';
 
 export type {
   Action,
@@ -27,6 +30,7 @@ export type {
   BotMachineOptions,
   Guard,
   JoinConfig,
+  MachinePatch,
   Task,
   TaskContext,
 };
@@ -39,11 +43,29 @@ const sleep = (ms: number) =>
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** The patches of the plugin run that is executing, see {@link withMachinePatches}. */
+const runPatches = new AsyncLocalStorage<readonly MachinePatch[]>();
 
+/**
+ * Run `fn` (a plugin run) so that every machine it creates, directly or
+ * through JNbot helpers such as `bot.transfer`, gets `patches` right before
+ * it first starts. `patches` is read at that moment, so it may still grow.
+ */
+export function withMachinePatches<T>(patches: readonly MachinePatch[], fn: () => T): T {
+  return runPatches.run(patches, fn);
+}
+
+/** Options JNbot's own helpers pass; plugins don't see these. */
+type InternalOptions<S extends object> = BotMachineOptions<S> & {
+  /** Created by JNbot itself: only patches naming this machine change it. */
+  builtIn?: boolean;
+};
 
 export default class BotMachine<S extends object = Record<string, unknown>>
   implements BotMachineControls
 {
+  /** Lets patches target this machine; shown in the bot's Activity view. */
+  readonly name?: string;
   bot: Bot | null;
   state: S;
   delay: number;
@@ -51,6 +73,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
   paused = false;
 
   private readonly tasks: Task<S>[] = [];
+  private readonly activity = new MachineActivity(this.tasks, this);
   private readonly finishListeners: Array<
     (data: { bot: Bot | null; state: S }) => void
   > = [];
@@ -75,8 +98,13 @@ export default class BotMachine<S extends object = Record<string, unknown>>
   private clockRunning = false;
   private lastBot: Bot | null;
   private hasConnectedBot: boolean;
+  /** Patches of the run that created this machine; cleared once applied. */
+  private patches = runPatches.getStore();
+  private readonly builtIn: boolean;
 
-  constructor(tasks: Task<S>[] = [], options: BotMachineOptions<S> = {}) {
+  constructor(tasks: Task<S>[] = [], options: InternalOptions<S> = {}) {
+    this.name = options.name;
+    this.builtIn = options.builtIn ?? false;
     this.bot = options.bot ?? null;
     this.lastBot = this.bot;
     this.hasConnectedBot = Boolean(this.bot);
@@ -158,6 +186,12 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     return this;
   }
 
+  /** Shows what the current task is doing, e.g. `Selling 12/64`. */
+  setStatus(text?: string): this {
+    this.activity.setStatus(text);
+    return this;
+  }
+
   resetOnce(): this {
     this.tasks.forEach((task) => {
       task._done = false;
@@ -167,9 +201,12 @@ export default class BotMachine<S extends object = Record<string, unknown>>
 
   start(): this {
     if (this.active) return this;
+    this.applyPatches();
     this.active = true;
     this.manuallyPaused = false;
     this.syncPaused();
+    this.activity.start();
+    this.activity.attach(this.bot?.messenger);
 
     if (this.sessionClosed) {
       this.finish();
@@ -216,6 +253,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     this.paused = false;
     this.unsubscribeSession?.();
     this.unsubscribeSession = undefined;
+    this.activity.finish();
     const data = { bot: this.bot ?? this.lastBot, state: this.state };
     this.finishListeners.forEach((listener) => listener(data));
     return this;
@@ -236,6 +274,20 @@ export default class BotMachine<S extends object = Record<string, unknown>>
   ): this {
     if (typeof listener === 'function') this.errorListeners.push(listener);
     return this;
+  }
+
+  /**
+   * Applies the run's patches once, so a rejoin keeps the patched tasks. A
+   * function changes every machine except JNbot's own; an object only those
+   * it names. Throws when a patch does not fit, so the machine never starts.
+   */
+  private applyPatches(): void {
+    const patches = this.patches ?? runPatches.getStore();
+    this.patches = [];
+    patches?.forEach((patch) => {
+      const fn = typeof patch === 'function' ? (!this.builtIn && patch) : this.name && patch[this.name];
+      if (fn) fn(this);
+    });
   }
 
   /** Throws rather than guessing, so a patch never silently misses its task. */
@@ -357,6 +409,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     this.lastBot = bot;
     this.hasConnectedBot = true;
     this.botId = bot.botId;
+    this.activity.attach(bot.messenger);
     if (this.resetOnceOnRejoin) this.resetOnce();
     if (this.joinConfig?.gamemode) this.resetGamemodeState();
   }
@@ -373,6 +426,7 @@ export default class BotMachine<S extends object = Record<string, unknown>>
     const paused = this.manuallyPaused || this.sessionPaused;
     if (paused === this.paused) return;
     this.paused = paused;
+    this.activity.touch();
     if (botId) {
       global.send('BOT_STATUS_UPDATE', {
         botId,
@@ -414,17 +468,21 @@ export default class BotMachine<S extends object = Record<string, unknown>>
       try {
         matched = task.when(context);
       } catch (error) {
+        this.activity.fail(task, error);
         this.handleError(error, task, context);
         continue;
       }
       if (!matched) continue;
 
-      if (this.debug && task.name) this.log(task.name);
+      if (this.debug && task.name && !task.hidden) this.log(task.name);
       if (task.once) task._done = true;
 
+      const startedAt = this.activity.begin(task);
       try {
         await task.run(context);
+        this.activity.succeed(task, startedAt);
       } catch (error) {
+        this.activity.fail(task, error);
         this.handleError(error, task, context);
       }
       return true;
@@ -463,27 +521,4 @@ export default class BotMachine<S extends object = Record<string, unknown>>
   ): void {
     global.log(`[${this.label}] ${message}`, level);
   }
-}
-
-/** Changes a machine's tasks, e.g. with `insertAfter` or `wrapTask`. */
-export type MachinePatch = (machine: BotMachine<any>) => void;
-
-const patchedMachines = new WeakSet<BotMachine<any>>();
-
-/**
- * The `BotMachine` class handed to one plugin run: it applies `patches` to each
- * machine right before it first starts, so the plugin's tasks are all there.
- * `patches` is read at that moment, so patches added after the run began apply
- * too. A machine keeps its tasks when its bot rejoins, so this happens once.
- */
-export function patchedBotMachine(patches: readonly MachinePatch[]): typeof BotMachine {
-  return class extends BotMachine<any> {
-    start(): this {
-      if (!patchedMachines.has(this)) {
-        patchedMachines.add(this);
-        patches.forEach((patch) => patch(this));
-      }
-      return super.start();
-    }
-  };
 }

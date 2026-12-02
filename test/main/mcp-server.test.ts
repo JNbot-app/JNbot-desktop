@@ -1,11 +1,14 @@
 import McpManager, {
   asStructuredContent,
+  MCP_GUIDE,
+  MCP_INSTRUCTIONS,
+  MCP_RECORDINGS_GUIDE,
 } from '../../src/main/src/functions/mcp/McpManager';
+import { normalizePermissions } from '../../src/common/clientPermissions';
 import * as z from 'zod/v4';
 import {
   getPluginSchema,
   inspectWorldSchema,
-  jnbotContextSchema,
   savePluginSchema,
 } from '../../src/main/src/functions/mcp/McpTools';
 import { McpBotBridge } from '../../src/main/src/functions/mcp/McpBotBridge';
@@ -20,26 +23,30 @@ describe('MCP tool catalog', () => {
   test('exposes a small explicit catalog and filters denied packs', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'ask', code: 'deny', plugins: 'deny' } },
+      permissions: { mcp: { observe: 'allow', control: 'ask', client: 'ask', code: 'deny', plugins: 'deny', profiles: 'deny' } },
     };
     const names = manager.tools(client).map((tool: any) => tool.name);
     expect(names).toEqual([
-      'get_jnbot_context', 'get_bot_state', 'wait_for_event', 'inspect_world', 'get_operation',
-      'join_bot', 'leave_bot', 'send_bot_chat', 'move_bot', 'interact_with_world', 'manage_inventory',
-      'get_run', 'get_jnbot_reference',
+      'get_jnbot_context', 'get_bot_state', 'inspect_world', 'diagnose_run', 'notes', 'get_operation',
+      'control_bot', 'get_marketplace', 'get_profile', 'get_alts',
+      'get_jnbot_reference', 'build_structure', 'navigate', 'app_services', 'minecraft_client',
+      'minecraft_launcher', 'minecraft_server',
     ]);
-    expect(names).toHaveLength(13);
+    expect(names).not.toContain('install_marketplace_item');
+    expect(names).not.toContain('changes');
+    expect(names).not.toContain('save_profile');
+    expect(names).not.toContain('save_alts');
     expect(names).not.toContain('wait_for_approval');
     expect(names).not.toContain('describe_jnbot_operations');
     expect(names).not.toContain('run_bot_script');
   });
 
-  test('keeps the fully enabled catalog at twenty tools or fewer', () => {
+  test('keeps the fully enabled catalog small', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
-      permissions: { mcp: { observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow' } },
+      permissions: { mcp: { observe: 'allow', control: 'allow', client: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
     };
-    expect(manager.tools(client)).toHaveLength(20);
+    expect(manager.tools(client)).toHaveLength(28);
   });
 
   test('advertises complete flat mode schemas for inspectors', () => {
@@ -59,12 +66,43 @@ describe('MCP tool catalog', () => {
     expect(save.properties.optionSchema.description).toContain('native array');
   });
 
-  test('advertises profile-scoped stored-account search without adding a tool', () => {
-    const json = z.toJSONSchema(jnbotContextSchema) as any;
-    expect(json.properties.accountQuery.description).toContain('stored account names');
-    expect(jnbotContextSchema.safeParse({ accountQuery: 'Zola' }).success).toBe(false);
-    expect(jnbotContextSchema.parse({ profileKey: 'jartex', accountQuery: ' Zola ' }))
-      .toEqual({ profileKey: 'jartex', accountQuery: 'Zola' });
+  test('keeps the instructions short enough for clients that cut them off', () => {
+    expect(MCP_INSTRUCTIONS.length).toBeLessThan(2_000);
+    const manager = Object.create(McpManager.prototype) as any;
+    expect(manager.getReference('guide')).toBe(MCP_GUIDE);
+    expect(manager.getReference('recordings')).toBe(MCP_RECORDINGS_GUIDE);
+    expect(manager.getReference('aiApi')).toContain('script.ai');
+    expect(manager.getReference('profileUi')).toContain('# Profile UI plugins');
+  });
+
+  test('preserves deny permissions during normalization', () => {
+    const normalized = normalizePermissions({
+      mcp: { enabled: true, observe: 'deny', control: 'deny', client: 'deny', code: 'deny', plugins: 'deny', profiles: 'deny' },
+    });
+    expect(normalized.mcp).toEqual({
+      enabled: true,
+      observe: 'deny',
+      control: 'deny',
+      client: 'deny',
+      code: 'deny',
+      plugins: 'deny',
+      profiles: 'deny',
+    });
+  });
+
+  test('a write returns its result, or how to keep waiting for approval', async () => {
+    const manager = Object.create(McpManager.prototype) as any;
+    const client = { id: 'client' };
+    manager.operations = { wait: jest.fn().mockResolvedValue({ status: 'succeeded', summary: 'chat', result: { sent: true } }) };
+    await expect(manager.awaitOperation(client, 'op', 10)).resolves.toEqual({ status: 'succeeded', result: { sent: true } });
+
+    manager.operations.wait.mockResolvedValue({ status: 'awaiting_approval', summary: 'chat' });
+    await expect(manager.awaitOperation(client, 'op', 10)).resolves.toMatchObject({
+      status: 'awaiting_approval', operationId: 'op', next: expect.stringContaining('get_operation'),
+    });
+
+    manager.operations.wait.mockResolvedValue({ status: 'denied', summary: 'chat' });
+    await expect(manager.awaitOperation(client, 'op', 10)).resolves.toMatchObject({ status: 'denied', error: { message: 'The user denied this change.' } });
   });
 
   test('only fetches optional state payloads when requested', async () => {
@@ -77,13 +115,17 @@ describe('MCP tool catalog', () => {
       chat: jest.fn().mockResolvedValue({ entries: [] }),
       inventory: jest.fn().mockResolvedValue({ items: [] }),
       players: jest.fn().mockResolvedValue({ entries: [{ username: 'Alex', ping: 1, gamemode: 0 }], total: 1, truncated: false }),
+      scoreboard: jest.fn().mockResolvedValue({ name: 'sb', title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] }),
     };
 
     await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne' })).resolves.toEqual({ state: { health: 20 } });
+    expect(manager.botBridge.chat).not.toHaveBeenCalled();
     expect(manager.botBridge.players).not.toHaveBeenCalled();
+    expect(manager.botBridge.scoreboard).not.toHaveBeenCalled();
 
-    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne' }, ['players'])).resolves.toMatchObject({
+    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne', include: ['players', 'scoreboard'] })).resolves.toMatchObject({
       players: { entries: [{ username: 'Alex' }], total: 1, truncated: false },
+      scoreboard: { title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] },
     });
   });
 
@@ -92,7 +134,10 @@ describe('MCP tool catalog', () => {
       profileId: 1,
       profileKey: 'jartex',
       activeBots: { toArray: () => [{ botId: 1, origin: 'mcp', username: 'BotOne', status: 'connected', version: '1.8.9' }] },
-      activeScripts: { toObject: () => ({}) },
+      activeScripts: Object.assign([{ pluginId: 'farm', scriptId: 'farm' }], { toObject: () => ({}) }),
+      consoleHandler: {
+        recentProblems: () => [{ pluginId: 'farm', name: 'Farm', crashes: 1, errors: 0, warnings: 0, lastAt: 0, lastMessage: 'boom' }],
+      },
     };
     const bridge = new McpBotBridge({
       getRuntimeSummaries: () => [{ profileKey: 'jartex', bots: 1, scripts: 0 }],
@@ -104,17 +149,12 @@ describe('MCP tool catalog', () => {
     expect(bridge.context(['jartex'])).toEqual([expect.objectContaining({
       profileKey: 'jartex',
       accountCount: 3,
-      bots: [expect.objectContaining({ target: { profileKey: 'jartex', account: 'BotOne' } })],
+      bots: [expect.objectContaining({ account: 'BotOne' })],
     })]);
     expect(bridge.context(['jartex'])[0]).not.toHaveProperty('accounts');
-    expect(bridge.context(['jartex'], 'zola')[0]).toMatchObject({
-      accountMatches: {
-        query: 'zola',
-        accounts: [{ account: 'Zola' }, { account: 'ZolaTwo' }],
-        total: 2,
-        truncated: false,
-      },
-    });
+    expect(bridge.context(['jartex'])[0].recentProblems).toEqual([
+      expect.objectContaining({ pluginId: 'farm', crashes: 1, running: true, lastMessage: 'boom' }),
+    ]);
   });
 
   test('a failed bot action rejects only for its caller', async () => {
@@ -142,17 +182,16 @@ describe('MCP tool catalog', () => {
   test('returns complete generated reference sections', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const reference = manager.getReference('mcServerApi');
-    expect(reference.section).toBe('mcServerApi');
-    expect(reference.content).toContain('interface IMcServer');
-    expect(reference.content).toContain('apiCapabilities()');
-    expect(reference.content).not.toContain('interface ScriptAPI');
+    expect(reference).toContain('interface IMcServer');
+    expect(reference).toContain('apiCapabilities()');
+    expect(reference).not.toContain('interface ScriptAPI');
     expect(() => manager.getReference('unknown')).toThrow('Unknown JNbot reference section');
   });
 
-  test('allows global plugin source saves without inventing a profile target', () => {
+  test('allows global plugin source saves without inventing a profile target', async () => {
     const manager = Object.create(McpManager.prototype) as any;
-    const operation = { operationId: 'operation', status: 'queued' };
-    manager.operations = { create: jest.fn().mockReturnValue(operation) };
+    const operation = { operationId: 'operation', status: 'succeeded', result: { pluginId: 'example' } };
+    manager.operations = { create: jest.fn().mockReturnValue(operation), wait: jest.fn().mockResolvedValue(operation) };
     manager.record = jest.fn();
     manager.emitActivity = jest.fn();
     const client = {
@@ -160,9 +199,9 @@ describe('MCP tool catalog', () => {
       permissions: { profiles: ['jartexnetwork'], mcp: { plugins: 'allow' } },
     };
 
-    expect(manager.submit(client, 'save_plugin', 'plugins', undefined, {
+    await expect(manager.submit(client, 'save_plugin', 'plugins', undefined, {
       mode: 'source', name: 'Example', source: 'main();', scriptType: 'script',
-    }, async () => ({ pluginId: 'example' }))).toBe(operation);
+    }, async () => ({ pluginId: 'example' }))).resolves.toEqual({ status: 'succeeded', result: { pluginId: 'example' } });
     expect(manager.operations.create).toHaveBeenCalledWith(expect.objectContaining({
       target: undefined,
       tool: 'save_plugin',

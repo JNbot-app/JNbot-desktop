@@ -1,6 +1,8 @@
 import type ScriptHandler from '../ScriptHandler';
 import type Bot from '../Bot';
 import type Script from '../Script';
+import type ProfileRuntime from '../ProfileRuntime';
+import { redactMcpValue } from './security';
 import { backendMessaging } from '../../messaging';
 import { randomUUID } from 'node:crypto';
 import type { McpBotTarget } from '../../../../common/mcp';
@@ -47,13 +49,6 @@ export class McpBotBridge {
     });
   }
 
-  listAccounts(profileId: number) {
-    const runtime = this.scriptHandler.getRuntime(profileId);
-    return this.scriptHandler.settings
-      .getAltsWithDataForProfile(runtime.profileKey)
-      .map((account) => ({ username: account.username }));
-  }
-
   listBots(profileId?: number) {
     const profiles = profileId
       ? [this.scriptHandler.getRuntime(profileId)]
@@ -91,48 +86,59 @@ export class McpBotBridge {
     );
   }
 
-  /** Model-facing context is compact unless an account search is requested. */
-  context(profileKeys: string[], accountQuery?: string) {
-    const allowed = new Set(profileKeys);
-    const normalizedQuery = accountQuery?.trim().toLowerCase();
-    return this.listProfiles()
-      .filter(({ profileKey }) => allowed.has(profileKey))
-      .map(({ profileKey }) => {
-        const runtime = this.scriptHandler.getRuntimeByKey(profileKey)!;
-        const accounts = this.listAccounts(runtime.profileId);
-        const matches = normalizedQuery
-          ? accounts.filter(({ username }) => username.toLowerCase().includes(normalizedQuery))
-          : undefined;
-        return {
-          profileKey,
-          accountCount: accounts.length,
-          ...(matches ? {
-            accountMatches: {
-              query: accountQuery,
-              accounts: matches.slice(0, 100).map(({ username }) => ({ account: username })),
-              total: matches.length,
-              truncated: matches.length > 100,
-            },
-          } : {}),
-          bots: this.listBots(runtime.profileId).map((bot) => ({
-            target: { profileKey, account: bot.username },
-            status: bot.status,
-            version: bot.version,
-            host: bot.host,
-            port: bot.port,
-          })),
-          activeRuns: this.listActiveRuns(runtime.profileId).map((run) => ({
-            runId: run.id ?? run.instanceId,
-            name: run.name ?? run.scriptName,
-            status: run.status,
-          })),
-        };
-      });
+  /**
+   * Compact model-facing context. Profiles that are not open yet are listed
+   * too, just without bots or runs.
+   */
+  context(profileKeys: string[]) {
+    return profileKeys.map((profileKey) => {
+      const runtime = this.scriptHandler.getRuntimeByKey(profileKey);
+      const accounts = this.scriptHandler.settings.getAltsWithDataForProfile(profileKey);
+      const server = this.scriptHandler.settings.JNdata?.data?.[profileKey];
+      return {
+        profileKey,
+        name: server?.name,
+        gamemodes: server?.gamemodes,
+        defaultGamemode: server?.defaultGamemode || undefined,
+        accountCount: accounts.length,
+        bots: runtime ? this.listBots(runtime.profileId).map((bot) => ({
+          account: bot.username,
+          status: bot.status,
+          version: bot.version,
+        })) : [],
+        activeRuns: runtime ? this.listActiveRuns(runtime.profileId).map((run) => ({
+          runId: run.instanceId,
+          pluginId: run.pluginId,
+          name: run.name,
+        })) : [],
+        ...(runtime ? this.recentProblems(runtime) : {}),
+      };
+    });
+  }
+
+  /** Plugins that crashed or logged errors recently; diagnose_run explains one. */
+  private recentProblems(runtime: ProfileRuntime) {
+    const uiProblems = this.scriptHandler.clientEvents?.uiExtensions?.recentProblems(runtime.profileKey) ?? [];
+    const problems = [
+      ...runtime.consoleHandler.recentProblems(),
+      ...uiProblems,
+    ].sort((a, b) => b.lastAt - a.lastAt);
+    if (!problems.length) return {};
+    const running = new Set([...runtime.activeScripts].flatMap((run) => [run.pluginId, run.scriptId]));
+    return {
+      recentProblems: problems.slice(0, 5).map(({ lastAt, lastMessage, ...problem }) => ({
+        ...problem,
+        running: running.has(problem.pluginId),
+        lastAt: new Date(lastAt).toISOString(),
+        lastMessage: redactMcpValue(lastMessage),
+      })),
+    };
   }
 
   target(target: McpBotTarget): BotTarget {
     const runtime = this.scriptHandler.getRuntimeByKey(target.profileKey);
-    if (!runtime) throw new Error('Profile is not currently available.');
+    // A profile that is not open has no bots yet.
+    if (!runtime) throw this.offline(target, []);
     const matching = runtime.activeBots
       .toArray()
       .filter(
@@ -144,17 +150,22 @@ export class McpBotBridge {
     if (matching.length > 1)
       throw new Error('ambiguous_target: multiple bots use this account.');
     const bot = matching[0];
-    if (!bot) throw new Error('Bot not found or no longer active.');
+    if (!bot) throw this.offline(target, this.activeAccounts(target.profileKey));
     return { profileId: runtime.profileId, botId: bot.botId };
+  }
+
+  /** Says which bots are online, so the model can pick one or join the alt. */
+  private offline(target: McpBotTarget, online: string[]) {
+    const list = online.length ? `Online: ${online.slice(0, 30).join(', ')}.` : 'No bots are online there.';
+    return new Error(`${target.account} is not online in ${target.profileKey}. ${list} Connect it first with control_bot action "join".`);
   }
 
   async joinLogical(
     clientId: string,
+    runtime: ProfileRuntime,
     target: McpBotTarget,
     input: { version?: string; login?: boolean; gamemode?: string },
   ) {
-    const runtime = this.scriptHandler.getRuntimeByKey(target.profileKey);
-    if (!runtime) throw new Error('Profile is not currently available.');
     const existing = runtime.activeBots
       .toArray()
       .filter(
@@ -214,8 +225,16 @@ export class McpBotBridge {
     return this.request(this.target(target), 'mcpGetEvents', input);
   }
 
+  scoreboard(target: McpBotTarget) {
+    return this.request(this.target(target), 'mcpGetScoreboard');
+  }
+
   wait(target: McpBotTarget, input: Record<string, unknown>) {
     return this.request(this.target(target), 'mcpWaitForEvent', input);
+  }
+
+  diagnoseBot(profileId: number, botId: number) {
+    return this.request({ profileId, botId }, 'mcpDiagnose');
   }
 
   /** Account names of every active bot in a profile, for `accounts: ['*']`. */
@@ -304,7 +323,9 @@ export class McpBotBridge {
     const existingId = this.joinsByAccount.get(key);
     if (existingId) {
       const existing = this.joinAttempts.get(existingId);
-      if (existing) {
+      // Only a join still in progress is reused: joinLogical found no active bot,
+      // so a finished one has failed or its bot has left since.
+      if (existing && !existing.settled) {
         this.refreshJoinAttempt(existing);
         if (existing.state !== 'failed') {
           if (existing.optionsKey !== optionsKey)
@@ -313,8 +334,8 @@ export class McpBotBridge {
             );
           return this.joinSnapshot(existing);
         }
-        this.joinAttempts.delete(existing.joinId);
       }
+      this.joinAttempts.delete(existingId);
       this.joinsByAccount.delete(key);
     }
 
@@ -352,32 +373,6 @@ export class McpBotBridge {
         attempt.updatedAt = Date.now();
       });
     await this.waitForJoinChange(attempt, 750);
-    return this.joinSnapshot(attempt);
-  }
-
-  async getJoinStatus(
-    clientId: string,
-    joinId: string,
-    timeoutMs: number,
-    signal?: AbortSignal,
-  ) {
-    const attempt = this.joinAttempts.get(joinId);
-    if (!attempt || attempt.clientId !== clientId)
-      throw new Error('Join attempt not found.');
-    const initialState = attempt.state;
-    const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, 25_000));
-    do {
-      this.refreshJoinAttempt(attempt);
-      if (
-        attempt.state !== initialState ||
-        attempt.state === 'connected' ||
-        attempt.state === 'failed' ||
-        signal?.aborted
-      )
-        break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    } while (Date.now() < deadline);
-    if (signal?.aborted) throw signal.reason;
     return this.joinSnapshot(attempt);
   }
 

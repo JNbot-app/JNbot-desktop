@@ -129,7 +129,7 @@ const sha1 = (bytes: Uint8Array) =>
 export async function installJnbotMod(
   mcVersion: string,
 ): Promise<{ entry: JnbotModEntry; jarPath: string }> {
-  const entry = (await getJnbotModManifest()).versions[mcVersion];
+  const entry = (await getJnbotModManifest()).versions[mcVersion] as JnbotModEntry | undefined;
   const devJar = findDevJar(mcVersion);
   if (devJar) {
     // Libraries (Fabric API) still come from the published manifest.
@@ -158,6 +158,9 @@ export async function installJnbotMod(
   if (sha1(bytes) !== entry.sha1)
     throw new Error(`JNbot mod ${entry.filename} failed hash verification`);
   await fsp.mkdir(path.dirname(jarPath), { recursive: true });
-  await fsp.writeFile(jarPath, bytes);
+  // Rename into place so a running game never sees a half-written jar.
+  const tmpPath = `${jarPath}.${process.pid}.tmp`;
+  await fsp.writeFile(tmpPath, bytes);
+  await fsp.rename(tmpPath, jarPath);
   return { entry, jarPath };
 }

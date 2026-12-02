@@ -414,7 +414,9 @@ export default class MineflayerAutomationAdapter implements AutomationTargetAdap
     let changedSlots: any[] = [];
     if (mode >= 0 && mode <= 4) {
       const oldSlots = JSON.parse(JSON.stringify(window.slots));
-      window.acceptClick({ slot, mouseButton: button, mode, id: 0, windowId: window.id, item: slot === -999 ? null : window.slots[slot] });
+      // prismarine-windows reads `item` although its Click type omits it.
+      const click = { slot, mouseButton: button, mode, item: slot === -999 ? null : window.slots[slot] };
+      window.acceptClick(click, this.bot.game.gameMode === 'creative' ? 1 : 0);
       for (let i = 0; i < window.slots.length; i++) {
         if (!Item.equal(oldSlots[i], window.slots[i])) {
           changedSlots.push({ location: i, item: Item.toNotch(window.slots[i]) });

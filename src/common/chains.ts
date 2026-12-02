@@ -87,6 +87,55 @@ export const chainIdFromPluginId = (pluginId?: string) =>
     ? pluginId.slice(CHAIN_PLUGIN_PREFIX.length)
     : undefined;
 
+/** The alt selection every chain has, stored with its own options. */
+const CHAIN_ALT_SECTION: PluginOptionSchema[number] = {
+  name: 'Alt selection',
+  options: [
+    { id: 'gamemode', type: 'gamemodeSelect', label: 'Gamemode' },
+    { id: 'altRange', type: 'altRange', label: 'Alt range' },
+    { id: 'withTags', type: 'tagsSelect', label: 'Only these tags', defaultValue: [] },
+    { id: 'ignoreAlts', type: 'altsSelect', label: 'Skip alts', defaultValue: [] },
+    { id: 'withRanks', type: 'switch', label: 'Only alts with a rank', defaultValue: false },
+    { id: 'withGkits', type: 'switch', label: 'Only alts with a gkit', defaultValue: false },
+  ],
+};
+
+/**
+ * A chain's options, like a plugin's `config`: the ones it defines, then the
+ * alt selection. The alt ids line up 1:1 with the alt-filter pipeline (`iterateAlts`).
+ */
+export const chainConfig = (chain?: ChainLike): PluginOptionSchema => [
+  ...((chain?.config ?? []) as PluginOptionSchema),
+  CHAIN_ALT_SECTION,
+];
+
+/** The parts of a chain these helpers read; clients type its `config` loosely. */
+type ChainLike = { id: string; name?: string; config?: readonly unknown[] };
+type SavedScripts = Record<string, any>;
+
+/**
+ * A plugin's saved settings. A chain's (`chain:<id>`) live at `scripts[id]`;
+ * legacy chains still keep some of them in `chain.options`.
+ */
+export function storedPluginSettings(scripts: SavedScripts | undefined, pluginId: string) {
+  const chainId = chainIdFromPluginId(pluginId);
+  if (!chainId) return scripts?.[pluginId];
+  const legacy = scripts?.chains?.[chainId]?.options;
+  return legacy ? { ...legacy, ...scripts?.[chainId] } : scripts?.[chainId];
+}
+
+/** A saved chain described like a plugin, so it runs and is overridden like one. */
+export function chainInfo(chain: ChainLike, scripts?: SavedScripts) {
+  const options = storedPluginSettings(scripts, chainPluginId(chain.id)) ?? {};
+  return {
+    pluginId: chainPluginId(chain.id),
+    name: (options.name ?? chain.name ?? 'Chain') as string,
+    description: (options.description ?? '') as string,
+    scriptType: 'script' as const,
+    config: chainConfig(chain),
+  };
+}
+
 /**
  * When a chain is next worth running: the soonest cooldown among its steps'
  * actions (or the chain's own). Undefined when none of them has a cooldown.
@@ -139,8 +188,8 @@ export function defaultChainSetup(chain: Pick<Chain, 'chains'>): string {
   return `// Setup code: runs for every alt before the steps.
 // \`chain\` controls this chain and \`bot\` is the alt's bot. Steps are found by name.
 // Remove the // in front of a line to use it.
-// Docs: https://jnbot.netlify.app/docs/plugins/code-based/script#chains
-// \`options\` holds the values of this chain's own options (gear button above).
+// Docs: https://jnbot.netlify.app/docs/plugins/chains-api
+// \`options\` holds the values of this chain's own options (options button above).
 
 // Always run a step with some options, whatever the step's own settings say.
 // Use the option ids of the step's plugin:

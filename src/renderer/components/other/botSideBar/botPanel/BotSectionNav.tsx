@@ -1,7 +1,7 @@
 import { FC } from 'react';
 import { Badge, Segmented } from 'antd';
 import {
-  BOT_SECTIONS,
+  useBotSections,
   useUnreadChat,
 } from 'renderer/components/bot/botSections';
 import type { TabKey } from 'renderer/components/bot/types';
@@ -13,6 +13,7 @@ const BotSectionNav: FC<{
   onChange: (key: TabKey) => void;
 }> = ({ botId, active, onChange }) => {
   const unreadChat = useUnreadChat(botId, active === 'chat');
+  const sections = useBotSections();
 
   return (
     <div className="bot-panel-nav">
@@ -20,7 +21,7 @@ const BotSectionNav: FC<{
         block
         value={active}
         onChange={onChange}
-        options={BOT_SECTIONS.map(({ key, label, icon }) => ({
+        options={sections.map(({ key, label, icon }) => ({
           value: key,
           tooltip: label,
           label: (

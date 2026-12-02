@@ -1,6 +1,7 @@
-import { lazy, useEffect, useState, type ReactNode } from 'react';
+import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AimOutlined,
+  ApiOutlined,
   AppstoreOutlined,
   BellOutlined,
   CodeOutlined,
@@ -9,7 +10,10 @@ import {
   MessageOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
+import { Flex } from 'antd';
 import botEvents from '../../utils/botEvents';
+import ExtensionOptionsButton from '../uiExtension/ExtensionOptionsButton';
+import { useSurfaceExtensions } from '../uiExtension/useExtensions';
 import type { BotInfo, ChatData, TabKey } from './types';
 
 // Sections are code-split so only the one being viewed is ever loaded.
@@ -21,6 +25,7 @@ const BotMap = lazy(() => import('./tabs/map/BotMap'));
 const Code = lazy(() => import('./tabs/Code'));
 const Triggers = lazy(() => import('./tabs/Triggers'));
 const Info = lazy(() => import('./tabs/Info'));
+const ExtensionSurface = lazy(() => import('../uiExtension/ExtensionSurface'));
 
 export interface BotSection {
   key: TabKey;
@@ -79,6 +84,40 @@ export const BOT_SECTIONS: BotSection[] = [
     render: (bot, small) => <Info selectedBot={bot} small={small} />,
   },
 ];
+
+/** The bot sections, plus a tab per UI extension of the active profile with a bot view. */
+export function useBotSections(): BotSection[] {
+  const { profileKey, extensions } = useSurfaceExtensions('bot');
+  return useMemo(
+    () =>
+      extensions?.length
+        ? [
+            ...BOT_SECTIONS,
+            ...extensions.map(
+              (extension): BotSection => ({
+                key: `ext:${extension.pluginId}`,
+                label: extension.title,
+                icon: <ApiOutlined />,
+                render: (bot) => (
+                  <>
+                    <Flex justify="end">
+                      <ExtensionOptionsButton extension={extension} />
+                    </Flex>
+                    <ExtensionSurface
+                      profileKey={profileKey}
+                      pluginId={extension.pluginId}
+                      surface="bot"
+                      props={{ username: bot.username, botId: bot.botId }}
+                    />
+                  </>
+                ),
+              }),
+            ),
+          ]
+        : BOT_SECTIONS,
+    [extensions, profileKey],
+  );
+}
 
 /** Counts incoming chat messages while the chat section is not open. */
 export function useUnreadChat(botId: number, chatOpen: boolean) {

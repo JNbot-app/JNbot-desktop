@@ -23,6 +23,8 @@ import type ProfileRuntime from './ProfileRuntime';
 import type { ProfileScript } from '../../../common/profileScripts';
 import { randomUUID } from 'crypto';
 import { getAiService, cancelAiOwner } from '../ai/AiService';
+import { pluginNetworkAllowed } from '../ai/pluginNetwork';
+import { pluginUiDataStore } from './uiExtensions/PluginUiDataStore';
 
 
 class Script_ extends BotEvents {
@@ -159,6 +161,7 @@ class Script_ extends BotEvents {
           plugins: this.scriptHandler.macros.macros_path,
           recordings: this.scriptHandler.recordings.recordingsPath,
           ai: devicePath('ai'),
+          pluginData: devicePath('plugin-data'),
           minecraftAuth: getMinecraftAuthDir(app.getPath('userData')),
         },
         scriptOptions: {
@@ -203,7 +206,7 @@ class Script_ extends BotEvents {
             return getAiService().request(
               aiOwner,
               data,
-              this.scriptSettings.arguments?.macroInfo?.security?.ai?.networkAllowed !== false,
+              pluginNetworkAllowed(this.scriptSettings.arguments?.macroInfo),
             );
           if (event === 'READY') {
             this.activeScripts.addScript(this);
@@ -354,6 +357,28 @@ class Script_ extends BotEvents {
     );
     const resolved = entries.filter((e) => e?.[1]) as [string, { code: string; info: MacroInfo }][];
     return resolved.length ? Object.fromEntries(resolved) : undefined;
+  }
+
+  UI_DATA_SET(data: { key?: string; value?: unknown }) {
+    return pluginUiDataStore.set(
+      this.profile.profileKey,
+      this.pluginId,
+      String(data?.key ?? ''),
+      data?.value,
+    );
+  }
+
+  UI_DATA_GET(data: { key?: string }) {
+    return pluginUiDataStore.get(
+      this.profile.profileKey,
+      this.pluginId,
+      String(data?.key ?? ''),
+    );
+  }
+
+  UI_DATA_CLEAR() {
+    pluginUiDataStore.clear(this.profile.profileKey, this.pluginId);
+    return true;
   }
 
   /**

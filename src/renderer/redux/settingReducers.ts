@@ -20,6 +20,7 @@ import type { ServerTypes } from '../../main/src/types';
 import type { AltUpdates } from '../components/other/AltUpdateRequests';
 import { persistSelectedProfileKey } from './profileSelection';
 import { isProfileSpecificSetting } from '../../common/appSettingsSchema';
+import { sharedAltLookup, type AltRename } from '../../common/sharedAlts';
 import {
   DEFAULT_PRESET,
   pluginPresets,
@@ -105,8 +106,6 @@ export const setPluginMetadata = (
  * preserved; the current-profile entries are upserted (and reordered into
  * shared.alts' tail if newly created).
  */
-type AltRename = { from: string; to: string };
-
 function pushAlts(state: Draft<SettingsState>, rename?: AltRename) {
   const stripIdentity = (a: AltWithData | Alt): Alt => ({
     username: a.username,
@@ -118,13 +117,10 @@ function pushAlts(state: Draft<SettingsState>, rename?: AltRename) {
   // are appended afterwards (each profile filters to its own alts).
   const alts = isDraft(state.alts) ? current(state.alts) : state.alts;
   const sharedAlts: Alt[] = [];
+  const findShared = sharedAltLookup(state.sharedAlts, rename);
   const seen = new Set<string>();
   for (const a of alts) {
-    const existing = state.sharedAlts.find(
-      (candidate) =>
-        candidate.username.toLowerCase() === a.username.toLowerCase() ||
-        candidate.username.toLowerCase() === rename?.from.toLowerCase(),
-    );
+    const existing = findShared(a.username);
     const identity = stripIdentity(a);
     sharedAlts.push({
       ...existing,
@@ -274,6 +270,8 @@ export const changeAltOrder = ({
   source,
 }: ChangeAltOrderPayload) =>
   set((state) => {
+    // An out-of-range source would splice `undefined` into the alt list.
+    if (!state.alts[source]) return;
     const [removed] = state.alts.splice(source, 1);
     state.alts.splice(destination, 0, removed);
     pushAlts(state);

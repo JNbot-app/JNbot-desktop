@@ -54,6 +54,8 @@ const AutomationEditor = lazyPage(() => import('../pages/AutomationEditor'), { p
 const AIControl = lazyPage(() => import('../pages/AIControl'));
 const Triggers = lazyPage(() => import('../pages/Triggers'));
 const Marketplace = lazyPage(() => import('../pages/Marketplace'));
+const Builder = lazyPage(() => import('../pages/Builder'), { preload: false });
+const ExtensionPage = lazyPage(() => import('../pages/ExtensionPage'), { preload: false });
 const MacroSidebarWrapper = lazyPage(() => import('../components/macroEditor/MacroSideBarWrapper'), { preload: false });
 
 const RouteLoading = () => {
@@ -66,6 +68,9 @@ const RouteLoading = () => {
 
   return <PageLoading key={pathname} layout={layout} />;
 };
+
+/** A browser connected to someone's JNbot (not one running its own backend). */
+const isRemoteClient = window.web && !window.localBackend;
 
 const MainRouterContent = () => {
   const ready = useSettingsStore(selectReady);
@@ -99,7 +104,7 @@ const MainRouterContent = () => {
   // Everything under here needs a usable server. With none installed, send the
   // user to the intro to pick or create one — they can't use the app without a profile.
   if (!hasServers) {
-    if (window.web) {
+    if (isRemoteClient) {
       return (
         <div style={{ display: 'flex', width: '100%', height: '100vh', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
           <div>
@@ -113,7 +118,7 @@ const MainRouterContent = () => {
   }
 
   // Nothing loads without a selected profile, so ask for one first.
-  if (!hasSelection && !window.web) return <Navigate to="/select-server" replace />;
+  if (!hasSelection && !isRemoteClient) return <Navigate to="/select-server" replace />;
 
   return (
     <div style={{ width: '100vw', overflow: 'hidden' }}>
@@ -203,6 +208,15 @@ const AppRoutes = () => {
     location.pathname,
   ]);
 
+  useEffect(() => {
+    return window.ipcRenderer.on('APP_NAVIGATE', (payload) => {
+      const target = typeof payload === 'string' ? payload : payload?.path;
+      if (typeof target === 'string' && target.startsWith('/')) {
+        navigate(target);
+      }
+    });
+  }, [navigate]);
+
   if (redirecting) {
     return (
       <div
@@ -263,7 +277,9 @@ const AppRoutes = () => {
               <Route path="/jnbotproxy/recordings/:id" element={<Recording />} />
 
               <Route path="/mc-server" element={<McServer />} />
+              <Route path="/builder" element={<Builder />} />
               <Route path="/mc-server/:serverId" element={<McServerDetail />} />
+              <Route path="/ext/:pluginId" element={<ExtensionPage />} />
             </Route>
           </Routes>
         </Suspense>

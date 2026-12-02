@@ -57,16 +57,22 @@ export interface McpPermissions {
   enabled: boolean;
   observe: McpObservePermission;
   control: McpPermission;
+  /** Control the user's live JNbot Minecraft Client (move, chat, interact, record/replay). */
+  client: McpPermission;
   code: McpPermission;
   plugins: McpPermission;
+  /** Edit server profiles and their alts. */
+  profiles: McpPermission;
 }
 
 export const defaultMcpPermissions = (): McpPermissions => ({
   enabled: false,
   observe: 'allow',
   control: 'allow',
-  code: 'ask',
-  plugins: 'ask',
+  client: 'ask',
+  code: 'allow',
+  plugins: 'allow',
+  profiles: 'ask',
 });
 
 export interface ClientPermissions {
@@ -84,7 +90,7 @@ export interface ClientPrincipal {
 export const unrestrictedPermissions = (): ClientPermissions => ({
   profiles: '*',
   permissionMask: FULL_REMOTE_PERMISSIONS,
-  mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'allow', plugins: 'allow' },
+  mcp: { enabled: true, observe: 'allow', control: 'allow', client: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' },
 });
 
 export function hasRemotePermission(
@@ -202,11 +208,15 @@ export function normalizePermissions(value: unknown): ClientPermissions {
 
 function normalizeMcpPermissions(value: unknown): McpPermissions {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<McpPermissions>;
+  const tri = (v: unknown, fallback: McpPermission): McpPermission =>
+    v === 'allow' || v === 'ask' || v === 'deny' ? v : fallback;
   return {
     enabled: raw.enabled === true,
     observe: raw.observe === 'deny' ? 'deny' : 'allow',
-    control: raw.control === 'allow' || raw.control === 'ask' ? raw.control : 'allow',
-    code: raw.code === 'allow' || raw.code === 'ask' ? raw.code : 'ask',
-    plugins: raw.plugins === 'allow' || raw.plugins === 'ask' ? raw.plugins : 'ask',
+    control: tri(raw.control, 'allow'),
+    client: tri(raw.client, 'ask'),
+    code: tri(raw.code, 'ask'),
+    plugins: tri(raw.plugins, 'ask'),
+    profiles: tri(raw.profiles, 'ask'),
   };
 }

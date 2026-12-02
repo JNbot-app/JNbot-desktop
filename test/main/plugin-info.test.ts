@@ -4,6 +4,7 @@ jest.mock('../../src/main/src/functions/Script', () => ({
 }));
 
 import ScriptHandler from '../../src/main/src/functions/ScriptHandler';
+import { chainConfig } from '../../src/common/chains';
 
 const installed = { pluginId: 'installed', name: 'Installed' };
 const remote = { pluginId: 'remote', name: 'Remote' };
@@ -41,6 +42,7 @@ test('resolves installed plugins, profile scripts and chains', async () => {
     name: 'Daily',
     description: 'Every day',
     scriptType: 'script',
+    config: chainConfig({ id: 'c1' }),
   });
 });
 

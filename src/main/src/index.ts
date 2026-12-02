@@ -35,9 +35,11 @@ import type ClientEvents_ from './functions/ClientEvents';
 import { backendMessaging, bindClientEventMessaging } from './messaging';
 import McpManager from './functions/mcp/McpManager';
 import LlmService from './functions/llm/LlmService';
+import { handleTextureScheme } from './functions/builder/BlockTextures';
 import { recipeActionCatalog } from '../../common/recipeCatalog';
 import { DROPBOX_APP_KEY, DropboxHttp } from './functions/storage/DropboxHttp';
-import { FileDropboxCredentialStore, StorageModeService, type StorageMode } from './functions/storage/StorageModeService';
+import { FileDropboxCredentialStore, StorageModeService } from './functions/storage/StorageModeService';
+import { registerStorageHandlers } from './functions/storage/storageHandlers';
 import { devicePath } from './functions/storage/portablePaths';
 import type { ProfileRuntimeSummary } from '../../common/profileRuntime';
 
@@ -77,51 +79,19 @@ const getStorageService = () => storageService ??= new StorageModeService(
   },
 );
 
-ipcMain.handle('storage:status', async () => {
-  try {
-    return { ...(await getStorageService().status()), startupState: storageStartupState, startupError: storageStartupError };
-  } catch (error) {
-    return {
-      mode: getStorageService().mode(),
-      connected: false,
-      startupState: 'error',
-      startupError: error instanceof Error ? error.message : 'Dropbox credentials are unavailable.',
-    };
-  }
+registerStorageHandlers({
+  service: getStorageService,
+  startup: () => ({ startupState: storageStartupState, startupError: storageStartupError }),
+  openLogin: (url) => shell.openExternal(url),
+  closeSession: () => {
+    for (const runtime of activeHandler?.getRuntimeSummaries() ?? []) {
+      const profileId = activeHandler?.getRuntimeByKey(runtime.profileKey)?.profileId;
+      if (profileId !== undefined) activeHandler?.stopAllScripts(profileId);
+    }
+    activeSettings?.close();
+  },
+  relaunch: () => { app.relaunch(); app.quit(); },
 });
-ipcMain.handle('storage:begin-login', () => getStorageService().beginLogin());
-ipcMain.handle('storage:complete-login', (_event, code: string, verifier: string) =>
-  getStorageService().completeLogin(code, verifier));
-ipcMain.handle('storage:open-login', (_event, url: string) => {
-  const target = new URL(url);
-  if (target.origin !== 'https://www.dropbox.com' || target.pathname !== '/oauth2/authorize')
-    throw new Error('Invalid Dropbox authorization URL.');
-  return shell.openExternal(url);
-});
-ipcMain.handle('storage:select', async (_event, mode: StorageMode, accountId?: string) => {
-  if (mode !== 'local' && mode !== 'dropbox') throw new Error('Invalid storage mode.');
-  const flushed = await getStorageService().flush();
-  if (mode === 'dropbox') await getStorageService().select(mode, accountId);
-  for (const runtime of activeHandler?.getRuntimeSummaries() ?? []) {
-    const profileId = activeHandler?.getRuntimeByKey(runtime.profileKey)?.profileId;
-    if (profileId !== undefined) activeHandler?.stopAllScripts(profileId);
-  }
-  activeSettings?.close();
-  const closed = await getStorageService().close();
-  if (mode === 'local') await getStorageService().select(mode);
-  setTimeout(() => { app.relaunch(); app.quit(); }, 1500);
-  return { save: flushed?.lastError ? flushed : closed };
-});
-ipcMain.handle('storage:disconnect', async (_event, accountId?: string) => {
-  await getStorageService().disconnect(accountId);
-});
-ipcMain.handle('storage:transfer', async (_event, accountId?: string) => {
-  const flushed = await getStorageService().flush();
-  if (flushed?.lastError) throw new Error(flushed.lastError);
-  return getStorageService().transfer(accountId);
-});
-ipcMain.handle('storage:flush', () => getStorageService().flush());
-ipcMain.handle('storage:retry', () => { app.relaunch(); app.quit(); });
 
 const db = new Db(UID);
 const login = async () => {
@@ -205,9 +175,7 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
   // info+code and emit self-contained bundles.
   {
     const ProfileScripts = require('./functions/ProfileScripts').default;
-    const ProfileUiRunner = require('./functions/ProfileUiRunner').default;
     settings.profiles.scripts = new ProfileScripts(macros);
-    new ProfileUiRunner(settings, settings.profiles.scripts);
   }
   console.info('Loading WebRTC_nodejs...');
   const webRTCHandler = WebRTC_nodejs.getInstance(UID, settings.shared.devices);
@@ -277,6 +245,7 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     }
     return new Response('Not found', { status: 404 });
   });
+  handleTextureScheme();
   errorHandler.setScriptHandler(scriptHandler);
   // Backend is ready — release any renderer `get()`/`action()` calls that
   // arrived during startup (see clientEventsReady above).

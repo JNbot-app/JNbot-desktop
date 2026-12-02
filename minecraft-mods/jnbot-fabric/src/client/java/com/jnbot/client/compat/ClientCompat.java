@@ -1,9 +1,12 @@
 package com.jnbot.client.compat;
 
+import com.mojang.authlib.minecraft.UserApiService;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
@@ -14,14 +17,19 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 //? if >=26.1 {
-/*import net.minecraft.server.MinecraftServer;
+/*import com.mojang.authlib.services.MinecraftServicesDiscoveryService;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.EntityHitResult;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.sdl.SDLVideo;
-*///?} else
+*///?} else {
+import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import org.lwjgl.glfw.GLFW;
+//?}
 
 /**
  * Client calls whose shape differs between supported Minecraft versions.
@@ -128,5 +136,20 @@ public final class ClientCompat {
     /*return server.publishServer(MinecraftServer.MultiplayerScope.LAN, cheatsAllowed, port);
     *///?} else
     return server.publishServer(server.getDefaultGameType(), cheatsAllowed, port);
+  }
+
+  /** Online services (chat signing, reports) for a premium access token. */
+  public static UserApiService createUserApiService(Minecraft client, String accessToken) {
+    //? if >=26.1 {
+    /*return MinecraftServicesDiscoveryService.create(client.getProxy(), true).createUserApiService(accessToken);
+    *///?} else
+    return new YggdrasilAuthenticationService(client.getProxy()).createUserApiService(accessToken);
+  }
+
+  public static void drawFace(GuiGraphics ctx, PlayerSkin skin, int x, int y, int size) {
+    //? if >=26.1 {
+    /*PlayerFaceExtractor.extractRenderState(ctx, skin, x, y, size);
+    *///?} else
+    PlayerFaceRenderer.draw(ctx, skin, x, y, size);
   }
 }

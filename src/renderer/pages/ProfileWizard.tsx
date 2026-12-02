@@ -29,6 +29,7 @@ import StepDefaultSettings from '../components/profiles/steps/StepDefaultSetting
 import type { SectionKey } from '../components/profiles/wizardUtils';
 import type { ProfileScript } from '../../common/profileScripts';
 import useAppApi from '../hooks/useAppApi';
+import { applyServerDetection } from '../../common/serverDetection';
 
 const serverErrors = (profile: CustomProfile): ServerErrors => ({
   name: profile.data.name?.trim() ? undefined : 'Give the server a name',
@@ -198,7 +199,18 @@ const ProfileWizard = () => {
                 />
               )}
               {section === 'gamemodes' && (
-                <StepGamemodes value={gamemodesValue} onChange={patchData} />
+                <StepGamemodes
+                  value={gamemodesValue}
+                  onChange={patchData}
+                  host={profile.data.defaultIp ?? ''}
+                  port={profile.data.defaultPort ?? 25565}
+                  onDetected={(detection, names) =>
+                    setProfile((prev) => ({
+                      ...prev,
+                      data: { ...applyServerDetection(prev.data, detection, names), onlineMode: detection.onlineMode },
+                    }))
+                  }
+                />
               )}
               {section === 'ranks' && (
                 <StepRanksGkits
@@ -223,8 +235,8 @@ const ProfileWizard = () => {
               )}
               {section === 'profileUi' && (
                 <StepProfileUi
-                  value={profile.profileUiAction}
-                  onChange={(profileUiAction) => patch({ profileUiAction })}
+                  value={profile.profileUiActions ?? []}
+                  onChange={(profileUiActions) => patch({ profileUiActions: profileUiActions.length ? profileUiActions : undefined })}
                 />
               )}
               {section === 'botExtension' && (

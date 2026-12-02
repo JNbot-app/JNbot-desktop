@@ -1,5 +1,5 @@
 import { McAnsiText } from './Mc';
-import textures from './textures.json';
+import ItemIcon from './ItemIcon';
 import { FC, Fragment } from 'react';
 import { Tooltip, Typography } from 'antd';
 import { WindowItem } from './Inventory';
@@ -96,18 +96,7 @@ const ItemSlot: FC<ItemSlotProps> = ({
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
-          {slot?.name ? (
-            <img
-              width="45px"
-              height="45px"
-              style={{
-                position: 'relative',
-
-                zIndex: '96',
-              }}
-              src={(textures as Record<string, string>)[slot?.name]}
-            />
-          ) : null}
+          <ItemIcon name={slot?.name} size={45} alt={slot?.displayName} />
           <Typography.Text
             className="unselectable"
             style={{

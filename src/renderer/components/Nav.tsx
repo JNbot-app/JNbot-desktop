@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Dropdown, Button, MenuProps, Space, theme as antTheme } from 'antd';
+import { Dropdown, Button, Flex, MenuProps, Space, theme as antTheme } from 'antd';
 import {
   MoreOutlined,
   FileSearchOutlined,
@@ -7,26 +7,31 @@ import {
   BugOutlined,
   CodeOutlined,
   MobileOutlined,
+  CloudServerOutlined,
+  DesktopOutlined,
 } from '@ant-design/icons';
 import BugReport from './other/ReportBug';
 import { CHANGELOG_TAB } from './other/botSideBar/panelTabs';
 import UpdateApp from './other/UpdateApp';
 import Notifications from './other/Notifications';
 import ServerStatus from './other/dialogs/ServerStatus';
-import { FaDiscord } from 'react-icons/fa';
-import { AiOutlineDiscord } from 'react-icons/ai';
 import { usePanelContext } from './other/botSideBar/SidePanelContextProvider';
 import { VscLayoutSidebarRightOff } from 'react-icons/vsc';
 import DropboxStorageIndicator from './other/DropboxStorageIndicator';
+import HelpNavButton from './other/HelpNavButton';
+import ConnectRemote from './connections/ConnectRemote';
+import { switchToLocal } from '../../common/desktopRemote';
 
 const Nav: React.FC = () => {
   const [openDialog, setOpenDialog] = useState<null | number>(null);
+  const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   const serverStatusRef = useRef<any>(null);
   const sidePanel = usePanelContext();
 
   const {
-    token: { colorBgContainer, colorBorderSecondary },
+    token: { colorBgContainer, colorBorderSecondary, controlHeight },
   } = antTheme.useToken();
+  const sized = { width: controlHeight, height: controlHeight, minWidth: 0 };
 
   const toggleBugReport = () => {
     setOpenDialog((c) => (c ? null : 1));
@@ -41,7 +46,9 @@ const Nav: React.FC = () => {
   };
 
   const exitApp = () => {
-    if (window.web) {
+    if (window.desktopRemote) {
+      switchToLocal();
+    } else if (window.web) {
       localStorage.removeItem('token');
       localStorage.removeItem('id');
       location.reload();
@@ -102,22 +109,23 @@ const Nav: React.FC = () => {
       icon: <MobileOutlined />,
     },
     {
-      key: 'discord',
-      label: 'Join our Discord',
-      onClick: () => {
-        window.location.href = 'https://discord.gg/JNbGgypERe';
-      },
-      icon: <AiOutlineDiscord size={14} />,
-    },
-    {
       key: 'serverStatus',
       label: 'Server status',
       onClick: openServerStatus,
       icon: <AlertOutlined />,
     },
+    ...(!window.web
+      ? [{
+          key: 'connectRemote',
+          label: 'Connect to remote',
+          icon: <CloudServerOutlined />,
+          onClick: () => setConnectRemoteOpen(true),
+        }]
+      : []),
     {
       key: 'exit',
-      label: window.web ? 'Logout' : 'Exit app',
+      label: window.desktopRemote ? 'Back to local' : window.web ? 'Logout' : 'Exit app',
+      icon: window.desktopRemote ? <DesktopOutlined /> : undefined,
       onClick: exitApp,
     },
   ];
@@ -125,22 +133,20 @@ const Nav: React.FC = () => {
   return (
     <Space className="no-drag">
       <DropboxStorageIndicator />
-      <Button
-        shape="circle"
-        variant="text"
-        icon={<FaDiscord />}
-        href="https://discord.gg/JNbGgypERe"
-      />
+      <HelpNavButton style={sized} />
 
       <UpdateApp />
 
-      <Space
+      <Flex
+        align="center"
+        gap={4}
         style={{
+          boxSizing: 'border-box',
+          padding: '0 3px',
           background: colorBgContainer,
-          border: '1px solid',
-          borderColor: colorBorderSecondary,
-          borderRadius: '16px',
-          height: '32px',
+          boxShadow: `inset 0 0 0 1px ${colorBorderSecondary}`,
+          borderRadius: controlHeight / 2,
+          height: controlHeight,
         }}
       >
         <Notifications />
@@ -149,24 +155,23 @@ const Nav: React.FC = () => {
             icon={<MoreOutlined />}
             type="text"
             shape="circle"
+            size="small"
             aria-label="More options"
-            style={{ margin: 0 }}
           />
         </Dropdown>
-      </Space>
+      </Flex>
 
       <Button
         className="rounded-button"
         shape="circle"
         icon={<VscLayoutSidebarRightOff />}
-        style={{
-          marginLeft: 'auto',
-        }}
+        style={{ ...sized, marginLeft: 'auto' }}
         onClick={() => openTerminal()}
       />
 
       <ServerStatus ref={serverStatusRef} />
       <BugReport open={openDialog} toggle={toggleBugReport} />
+      <ConnectRemote open={connectRemoteOpen} onClose={() => setConnectRemoteOpen(false)} />
     </Space>
   );
 };

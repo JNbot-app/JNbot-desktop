@@ -355,11 +355,6 @@ export default class RecipeRuntime {
     };
   }
 
-  private delay(milliseconds: number) {
-    if (milliseconds <= 0) return Promise.resolve();
-    return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
-  }
-
   private waitForEvent(bot: Bot, eventId: string) {
     const event = getRuntimeEvent(eventId);
     return new Promise<Record<string, any>>((resolve) => {

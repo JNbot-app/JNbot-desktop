@@ -20,6 +20,7 @@ import PlayerStats from '../components/dashboard/PlayerStats';
 import DashboardScripts from '../components/dashboard/profileScripts/DashboardScripts';
 import Chains from '../components/dashboard/scriptChain/Chains';
 import PlayMcCard from '../components/mcLauncher/PlayMcCard';
+import DashboardExtension from '../components/dashboard/DashboardExtension';
 // import McLauncher from '../components/dashboard/McLauncher';
 
 const Dashboard: React.FC = () => {
@@ -54,7 +55,6 @@ const Dashboard: React.FC = () => {
                 </Col>
               </Row>
 
-
               <DashboardScripts />
               <Divider style={{ marginBottom: '2rem' }} />
               <Row gutter={[16, 16]}>
@@ -77,6 +77,7 @@ const Dashboard: React.FC = () => {
               </Row>
               <SectionHeading>Script chaining</SectionHeading>
               <Chains />
+              <DashboardExtension />
               <SectionHeading>Other</SectionHeading>
               <Row gutter={[16, 16]}>
                 <Col span={halfSpan}>

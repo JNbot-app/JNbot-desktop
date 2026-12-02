@@ -113,42 +113,38 @@ class ItemQuery {
     this._scope = 'any';
   }
 
+  /** A copy with `patch` applied; scope methods never change the query they're called on. */
+  _with(patch) {
+    return Object.assign(Object.create(ItemQuery.prototype), this, patch);
+  }
+
   /** Container first, then the player inventory (default). */
   any() {
-    this._scope = 'any';
-    return this;
+    return this._with({ _scope: 'any' });
   }
   /** Only the top part of the open window; nothing when no window is open. */
   container() {
-    this._scope = 'container';
-    return this;
+    return this._with({ _scope: 'container' });
   }
   /** Only the player inventory (main + hotbar), whether or not a window is open. */
   inventory() {
-    this._scope = 'inventory';
-    return this;
+    return this._with({ _scope: 'inventory' });
   }
   /** Only the 9 hotbar slots. */
   hotbar() {
-    this._scope = 'hotbar';
-    return this;
+    return this._with({ _scope: 'hotbar' });
   }
   /** Container rows (9 slots each, 0-based). Combined with `cols` it keeps their intersection. */
   rows(...rows) {
-    this._rows = new Set(rows.flat());
-    this._scope = 'container';
-    return this;
+    return this._with({ _rows: new Set(rows.flat()), _scope: 'container' });
   }
   /** Container columns (0-8). */
   cols(...cols) {
-    this._cols = new Set(cols.flat());
-    this._scope = 'container';
-    return this;
+    return this._with({ _cols: new Set(cols.flat()), _scope: 'container' });
   }
   /** Exact window slot indexes. */
   slots(...slots) {
-    this._slots = slots.flat();
-    return this;
+    return this._with({ _slots: slots.flat() });
   }
 
   _indexes() {
@@ -273,7 +269,10 @@ const inject = (bot) => {
   installGamemodeApi(bot);
 
   bot.__login = async (pass) => {
-    const altData = workerScript.settings.altData[bot.username] ?? {};
+    // bot.username is the in-game name, which can differ from the alt-list key
+    // (e.g. a premium profile name), so prefer the alt the bot joined with.
+    const altData =
+      bot.alt?.data ?? workerScript.settings.altData[bot.username] ?? {};
     pass ??= altData.password;
     if (altData.premium && !pass) return;
     if (!pass) {
@@ -503,117 +502,89 @@ const inject = (bot) => {
     return items;
   };
 
-  bot.dumpChunk = (chunk) => {
-    const blocks = Array.from(new Uint16Array(16 * 16));
+  // Packs the visible block of every column: 128 words of two block ids, then
+  // 128 words of two heights. `findTop(x, z)` returns [blockId, y] per column.
+  const packChunk = (findTop) => {
+    const blocks = new Array(256).fill(0);
     let index = 0;
-    const minY = chunk.minY ?? 0;
-    const maxY = minY + (chunk.worldHeight ?? 256) - 1;
-
     for (let z = 0; z < 16; z++) {
       for (let x = 0; x < 16; x++) {
-        let blockId = 0;
-        let blockY = 0;
-        for (let y = maxY; y >= minY; y--) {
-          const id = chunk.getBlockType(new Vec3(x, y, z));
-          if (id !== 0) {
-            if (ignoreBlocksIds.has(id)) continue;
-            blockId = id;
-            blockY = y;
-            break;
-          }
-        }
-
+        const [blockId, blockY] = findTop(x, z);
         const slot = index >> 1;
-        const heightSlot = 128 + slot;
         const packedY = blockY & 0xffff;
         if (index & 1) {
           blocks[slot] |= blockId;
-          blocks[heightSlot] |= packedY;
+          blocks[128 + slot] |= packedY;
         } else {
           blocks[slot] = blockId << 16;
-          blocks[heightSlot] = packedY << 16;
+          blocks[128 + slot] = packedY << 16;
         }
         index++;
       }
     }
     return blocks;
   };
+  const isVisible = (id) => id !== 0 && !ignoreBlocksIds.has(id);
 
-  bot.dumpChunkWithPos = (chunk, pos) => {
-    const blocks = Array.from(new Uint16Array(16 * 16));
-    let index = 0;
+  bot.dumpChunk = (chunk) => {
     const minY = chunk.minY ?? 0;
     const maxY = minY + (chunk.worldHeight ?? 256) - 1;
-    const startY = Math.max(minY, Math.min(maxY, pos.y));
-
-    for (let z = 0; z < 16; z++) {
-      for (let x = 0; x < 16; x++) {
-        let blockId = 0;
-        let blockY = 0;
-        const blockType = chunk.getBlockType(new Vec3(x, startY, z));
-
-        if (blockType !== 0 && !ignoreBlocksIds.has(blockType)) {
-          let currentType = blockType;
-          let currentY = startY;
-          for (let y = startY + 1; y <= maxY; y++) {
-            const id = chunk.getBlockType(new Vec3(x, y, z));
-            if (id === 0 || ignoreBlocksIds.has(id)) {
-              break;
-            }
-            currentType = id;
-            currentY = y;
-          }
-          blockId = currentType;
-          blockY = currentY;
-        } else {
-          for (let y = startY; y >= minY; y--) {
-            const id = chunk.getBlockType(new Vec3(x, y, z));
-            if (id !== 0) {
-              if (ignoreBlocksIds.has(id)) continue;
-              blockId = id;
-              blockY = y;
-              break;
-            }
-          }
-        }
-
-        const slot = index >> 1;
-        const heightSlot = 128 + slot;
-        const packedY = blockY & 0xffff;
-        if (index & 1) {
-          blocks[slot] |= blockId;
-          blocks[heightSlot] |= packedY;
-        } else {
-          blocks[slot] = blockId << 16;
-          blocks[heightSlot] = packedY << 16;
-        }
-        index++;
+    const pos = new Vec3(0, 0, 0);
+    const typeAt = (y) => chunk.getBlockType(pos.set(pos.x, y, pos.z));
+    return packChunk((x, z) => {
+      pos.set(x, 0, z);
+      for (let y = maxY; y >= minY; y--) {
+        const id = typeAt(y);
+        if (isVisible(id)) return [id, y];
       }
-    }
-    return blocks;
+      return [0, 0];
+    });
+  };
+
+  /** Like dumpChunk, but seen from `origin.y`: the surface of the floor or wall the bot is at. */
+  bot.dumpChunkWithPos = (chunk, origin) => {
+    const minY = chunk.minY ?? 0;
+    const maxY = minY + (chunk.worldHeight ?? 256) - 1;
+    const startY = Math.max(minY, Math.min(maxY, origin.y));
+    const pos = new Vec3(0, 0, 0);
+    const typeAt = (y) => chunk.getBlockType(pos.set(pos.x, y, pos.z));
+    return packChunk((x, z) => {
+      pos.set(x, 0, z);
+      let id = typeAt(startY);
+      if (isVisible(id)) {
+        // Inside a solid: climb to the top of it.
+        let y = startY;
+        for (let above = startY + 1; above <= maxY; above++) {
+          const next = typeAt(above);
+          if (!isVisible(next)) break;
+          id = next;
+          y = above;
+        }
+        return [id, y];
+      }
+      for (let y = startY; y >= minY; y--) {
+        id = typeAt(y);
+        if (isVisible(id)) return [id, y];
+      }
+      return [0, 0];
+    });
   };
 
   bot.waitForTicks = async function (ticks) {
     if (ticks <= 0) return;
     await new Promise((resolve) => {
-      // Assuming 20 ticks per second, add extra time for lag
-      const timeout = setTimeout(
-        () => {
-          bot.removeListener('physicsTick', tickListener);
-          resolve();
-        },
-        ticks * 60 + 5000,
-      ); // 50ms per tick + 5s buffer
-
+      const finish = () => {
+        clearTimeout(timeout);
+        bot.removeListener('physicsTick', tickListener);
+        resolve();
+      };
       const tickListener = () => {
         ticks--;
-        if (ticks === 0) {
-          clearTimeout(timeout);
-          bot.removeListener('physicsTick', tickListener);
-          resolve();
-        }
+        if (ticks === 0) finish();
       };
 
+      // Allow late physics ticks while keeping a deadline if they stop entirely.
+      const timeout = setTimeout(finish, ticks * 500);
       bot.on('physicsTick', tickListener);
     });
   };

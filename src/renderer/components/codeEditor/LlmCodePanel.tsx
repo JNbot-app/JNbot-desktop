@@ -13,7 +13,9 @@ export const LLM_CODE_TAB = 'ai';
 const NEW_EXAMPLES = {
   script: ['Mine sugar cane and sell it every 10 minutes', 'Chat with players using an AI persona', 'Keep all alts online and reconnect when kicked'],
   action: ['Open /shop and buy 64 cobblestone', 'Claim the daily kit', 'Drop everything except tools'],
+  profileUi: ["Show a player's stats from the server's API", 'A leaderboard on the dashboard', 'Buttons that send commands from the bot'],
 };
+const KIND_NAMES = { script: 'plugin', action: 'action', profileUi: 'extension' };
 const CHANGE_EXAMPLES = ['What does this plugin do?', 'Add options for the hard-coded values', 'Recover when the bot is kicked to the hub', 'Make it work on several alts at once'];
 
 /**
@@ -55,7 +57,7 @@ const LlmCodePanel = ({ pluginInfo, codeRef, editorRef, setMacroInfo }: LlmCodeP
   const { token } = theme.useToken();
   const ai = useLlmRun();
   const hasCode = codeRef.current.trim().length > 80;
-  const scriptType = pluginInfo.scriptType === 'action' ? 'action' : 'script';
+  const scriptType = pluginInfo.scriptType === 'action' || pluginInfo.scriptType === 'profileUi' ? pluginInfo.scriptType : 'script';
 
   // Stream the code into the editor as it is written.
   useEffect(() => {
@@ -77,6 +79,7 @@ const LlmCodePanel = ({ pluginInfo, codeRef, editorRef, setMacroInfo }: LlmCodeP
         scriptType,
         source: changing ? before : undefined,
         optionSchema: changing ? pluginInfo.config : undefined,
+        network: scriptType === 'profileUi' ? pluginInfo.network : undefined,
       });
       // Stopped, failed, or a question that was answered: keep the code as it was.
       if (!draft?.source) {
@@ -85,8 +88,13 @@ const LlmCodePanel = ({ pluginInfo, codeRef, editorRef, setMacroInfo }: LlmCodeP
       }
       writeCode(editor, draft.source);
       editor?.getModel()?.pushStackElement();
-      if (Array.isArray(draft.optionSchema) && draft.optionSchema.length) {
-        const updated = { ...pluginInfo, config: draft.optionSchema as MacroInfo['config'] };
+      const config = Array.isArray(draft.optionSchema) && draft.optionSchema.length ? (draft.optionSchema as MacroInfo['config']) : undefined;
+      const network =
+        scriptType === 'profileUi' && Array.isArray(draft.network)
+          ? draft.network.filter((host): host is string => typeof host === 'string' && !!host.trim()).slice(0, 20)
+          : undefined;
+      if (config || network) {
+        const updated = { ...pluginInfo, ...(config ? { config } : {}), ...(network ? { network } : {}) };
         savePlugin(updated);
         setMacroInfo(updated);
       }
@@ -114,7 +122,7 @@ const LlmCodePanel = ({ pluginInfo, codeRef, editorRef, setMacroInfo }: LlmCodeP
       <Typography.Text type="secondary">
         {hasCode
           ? 'Describe what to change, or ask about the code. Changes appear live in the editor.'
-          : `Describe what this ${scriptType === 'action' ? 'action' : 'plugin'} should do. The AI writes the code and its options.`}
+          : `Describe what this ${KIND_NAMES[scriptType]} should do. The AI writes the code and its options.`}
       </Typography.Text>
       <LlmPrompt
         ai={ai}

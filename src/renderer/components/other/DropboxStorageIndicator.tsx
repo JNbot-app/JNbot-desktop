@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Button, Tooltip, theme } from 'antd';
 import { DropboxOutlined, SyncOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -17,7 +17,7 @@ function DropboxStorageIndicator() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (window.web) return undefined;
+    if (window.web && !window.localBackend) return undefined;
     let cancelled = false;
 
     window.ipcRenderer

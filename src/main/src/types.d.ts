@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron';
 import type Statistics from './functions/Stats';
 import type { WeeklySeries } from '../../common/statsHistory';
 import type { Socket } from './functions/peer2peer/Socket';
+import type { Address } from '../../common/messaging/Address';
 import type Console from './functions/Console';
 import type ScriptHandler_ from './functions/ScriptHandler';
 import type ProfileRuntime from './functions/ProfileRuntime';
@@ -52,13 +53,13 @@ declare global {
       on(event: 'jnbot-mobile-error', listener: (details: NodeErrorDetails) => void): this;
     }
     interface Global {
-      send: (action: string, data?: unknown, socket?: unknown) => void;
+      send: (action: string, data?: unknown, socket?: Socket | boolean) => void;
     }
   }
   var send: (
     action: string,
     data?: unknown,
-    socket?: unknown,
+    socket?: Socket | boolean,
   ) => void;
   function broadcast(event: string, data?: unknown): void;
   var isMobileRuntime: boolean;
@@ -66,6 +67,9 @@ declare global {
 }
 
 declare module 'minecraft-protocol' {
+  interface SerializerOptions {
+    noErrorLogging?: boolean;
+  }
   interface Client {
     removeAllListeners(event?: string | symbol): this;
     supportFeature?(feature: string): boolean;
@@ -109,7 +113,7 @@ export interface BotInfo {
   /** Run-local messaging identity for normal worker bots. */
   RUNTIME_PROFILE_ID?: number;
   RUNTIME_SCRIPT_ID?: number;
-  MESSAGE_ADDRESS?: number;
+  MESSAGE_ADDRESS?: Address;
 }
 
 export type ActiveBotsType = ({
@@ -120,7 +124,7 @@ export type ActiveBotsType = ({
   PLUGIN_ID?: string;
   RUNTIME_PROFILE_ID?: number;
   RUNTIME_SCRIPT_ID?: number;
-  MESSAGE_ADDRESS?: number;
+  MESSAGE_ADDRESS?: Address;
 } & BotInfo)[];
 
 export interface Origin {
@@ -194,7 +198,7 @@ export class Script extends BotEvents {
   updateProgress(progress: { current: number; total: number }): void;
 }
 
-type Gamemode = string;
+export type Gamemode = string;
 
 export interface Progress {
   current: number;
@@ -283,6 +287,8 @@ type AppSettingOption = Partial<
     server: ServerTypes;
     ip: string;
     port: number;
+    /** Minecraft version the bots join with. */
+    version: string;
     /**
      * Getting-started checklist shown after the intro: ids of the completed
      * steps. Unset (or null once dismissed) hides the checklist.
@@ -391,6 +397,8 @@ export type ScriptSettingsSection = {
 export type PluginData = {
   [pluginId: string]: {
     pinned: boolean;
+    /** A UI extension turned on (or the profile's own one turned off) for this profile. */
+    extension?: boolean;
   };
 };
 
@@ -546,6 +554,8 @@ export type WorkerDataType = {
     ai: string;
     /** Shared prismarine-auth cache dir (per-username) for premium bot logins. */
     minecraftAuth: string;
+    /** Root of the per-plugin `script.files` folders. */
+    pluginData: string;
   };
   actions: MacroInfo[];
   startCount?: number;
@@ -634,12 +644,8 @@ export type JNdataDataSection = {
    * compatibility — a missing/empty list renders no script cards.
    */
   scripts?: ProfileScriptList;
-  /**
-   * Optional plugin reference that renders the player-profile drawer.
-   * Resolved + executed in a sandbox on the main side. See
-   * `ProfileUiRunner`.
-   */
-  profileUiAction?: ProfileScript;
+  /** The profile's own UI extensions. See `UiExtensionHost`. */
+  profileUiActions?: ProfileScript[];
   /**
    * Optional plugin reference that is loaded as the *last*
    * plugin in every bot worker for this server. Lets the user override
@@ -790,6 +796,11 @@ export interface MacroInfo {
   theme?: ScriptThemeType;
   config?: PluginOptionSchema;
   banner?: string;
+  /**
+   * Profile UI only: the sites (`api.example.com`, `*.example.com`) the
+   * extension may fetch. Anything else is refused.
+   */
+  network?: string[];
 }
 
 /** Action-picker entry, optionally sourced from the active server profile. */
@@ -991,7 +1002,7 @@ export interface ButtonSnackbarProps {
   popupID: string;
   onClose: () => void;
   btns?: { label: string; id: string; variant?: BaseButtonProps['variant'] }[];
-  messageAddress?: number;
+  messageAddress?: Address;
 }
 
 export type MinecraftLaunchStage =

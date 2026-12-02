@@ -1,6 +1,6 @@
 /**
- * Engine adapter around a real Mineflayer bot (with the patched physics and the
- * app's movement extensions), fed from a recording instead of a server.
+ * Engine adapter around a real Mineflayer bot (with the app's physics and
+ * movement extensions), fed from a recording instead of a server.
  *
  * Every engine (a future Rust/WASM core included) implements the same shape:
  *   receive(packets)        apply server packets (they are handled before the tick)
@@ -20,6 +20,7 @@ const path = require('path');
 const mineflayer = require('mineflayer');
 const conv = require('mineflayer/lib/conversions');
 const { PlayerState } = require('prismarine-physics');
+const createJavaPhysics = require('../../../src/main/src/workers/bot/physics/javaPhysics');
 const { VirtualClock } = require('../clock');
 
 const TICK_MS = 50;
@@ -64,7 +65,11 @@ class ReplayClient extends EventEmitter {
   }
 }
 
-function createMineflayerEngine({ version, extensions = true }) {
+/**
+ * @param keysKnown  the inputs carry the client's keys (1.21.2+ player_input). Otherwise the sprint input is the
+ *                   client's sprint state: inferred keys can't drive the sprint rules (a double tap or a wall stop).
+ */
+function createMineflayerEngine({ version, extensions = true, keysKnown = true }) {
   const clock = new VirtualClock().install();
   const client = new ReplayClient(version, clock);
   /** Errors thrown by bot code while handling packets or ticking. */
@@ -80,6 +85,7 @@ function createMineflayerEngine({ version, extensions = true }) {
       hideErrors: true,
       logErrors: false,
       respawn: false,
+      physicsFactory: extensions ? createJavaPhysics : undefined,
     });
   } catch (error) {
     clock.uninstall();
@@ -115,6 +121,9 @@ function createMineflayerEngine({ version, extensions = true }) {
     // Replay applies the recorded look as is; mineflayer's turn rate limit is a bot feature.
     bot.physics.yawSpeed = Infinity;
     bot.physics.pitchSpeed = Infinity;
+    bot.physics.lookEase = 1;
+    bot.physics.sprintWindow = 7; // vanilla
+    bot.physics.followSprintControl = !keysKnown;
   });
 
   /** Whether the client's target (inputs.js mouse.target) is what the last tick's view aims at, and not the current one. */
@@ -139,6 +148,8 @@ function createMineflayerEngine({ version, extensions = true }) {
   bot.on('death', () => (alive = false));
   bot.on('spawn', () => (alive = true));
   const world = { getBlock: (pos) => bot.blockAt(pos, false) };
+  // The client's yaw is never wrapped; keeping it unwrapped makes the bot report (and move with) the same float yaw.
+  const clientYaw = (yaw) => Math.PI - conv.toRadians(yaw);
 
   /** Next physics tick, or a plain tick length before the bot has joined. */
   const nextTickAt = () => clock.nextIntervalDue(TICK_MS) ?? clock.now + TICK_MS;
@@ -165,7 +176,7 @@ function createMineflayerEngine({ version, extensions = true }) {
       const state = new PlayerState(bot, controlsOf(inputs[0]));
       return inputs.map((input) => {
         state.control = controlsOf(input);
-        if (input.yaw !== undefined) state.yaw = conv.fromNotchianYaw(input.yaw);
+        if (input.yaw !== undefined) state.yaw = clientYaw(input.yaw);
         if (input.pitch !== undefined) state.pitch = conv.fromNotchianPitch(input.pitch);
         bot.physics.simulatePlayer(state, world);
         return { x: state.pos.x, y: state.pos.y, z: state.pos.z, onGround: state.onGround };
@@ -178,7 +189,7 @@ function createMineflayerEngine({ version, extensions = true }) {
         const value = Boolean(input[key]);
         if (bot.getControlState(key) !== value) bot.setControlState(key, value);
       }
-      if (input.yaw !== undefined) bot.entity.yaw = conv.fromNotchianYaw(input.yaw);
+      if (input.yaw !== undefined) bot.entity.yaw = clientYaw(input.yaw);
       if (input.pitch !== undefined) bot.entity.pitch = conv.fromNotchianPitch(input.pitch);
       if (input.hotbar !== undefined) bot.setQuickBarSlot(input.hotbar);
       if (input.closeWindow !== undefined && bot.currentWindow?.id === input.closeWindow) bot.closeWindow(bot.currentWindow);
@@ -209,9 +220,8 @@ function createMineflayerEngine({ version, extensions = true }) {
         onGround: entity.onGround,
       };
       if (!alive) return { ...base, ready: false, skip: 'dead' };
-      if (bot.vehicle) return { ...base, ready: false, skip: 'vehicle' };
       if (!bot.blockAt(entity.position, false)) return { ...base, ready: false, skip: 'chunk-missing' };
-      return { ...base, ready: true };
+      return { ...base, ready: true, riding: Boolean(bot.vehicle) };
     },
 
     surroundings(radius = 1) {

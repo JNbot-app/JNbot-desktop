@@ -44,7 +44,7 @@ describe('realistic motion tick_end', () => {
     // fallback and physics' catch-up fire.
     jest.setSystemTime(Date.now() + 300);
     jest.advanceTimersByTime(1000);
-    expect(ticksSent(bot)).toBeLessThanOrEqual(46); // 2300 ms of real time
+    expect(ticksSent(bot)).toBeLessThanOrEqual(47); // 2300 ms of real time + the login tick
     expect(ticksSent(bot)).toBeGreaterThanOrEqual(45);
   });
 

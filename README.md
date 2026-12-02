@@ -52,10 +52,27 @@ npm run package    # build installers into release/build
 
 Run the tests with `npm test` and the linter with `npm run lint`.
 
-Service credentials (cloud backups and the TURN relay) are not part of the
-repository. Builds work without them; to enable those features, put
-`JNBOT_B2_KEY_ID`, `JNBOT_B2_SECRET`, `JNBOT_TURN_USERNAME` and
-`JNBOT_TURN_CREDENTIAL` in a `.env` file at the repository root.
+To enable TURN, put `JNBOT_TURN_USERNAME` and `JNBOT_TURN_CREDENTIAL` in a
+`.env` file at the repository root. Cloud backups use the signaling API.
+For local development, `JNBOT_CLOUD_BACKUP_API` can point to another instance
+of its `/v1/cloud-backups` endpoint.
+
+### Web releases
+
+`npm run release` and `npm run frelease` deploy the remote-access renderer to
+Netlify and the JNbot-web UI and browser backend to Cloudflare Pages after
+publishing the desktop release. The relay services deploy separately.
+
+Keep the desktop checkout named `app` and install the dependencies in the
+sibling `JNbot-web` checkout with `npm ci`. Authenticate Netlify with
+`npx netlify-cli@27.20.1 login` and Wrangler from the web checkout with
+`npx wrangler login`. The logins need access to `jnbot-app` on Netlify and
+`jnbot-web` on Cloudflare Pages. You can also supply `NETLIFY_AUTH_TOKEN` and
+`CLOUDFLARE_API_TOKEN` in the release shell. The Netlify bundle includes the
+browser TURN credentials, which anyone can read in the published assets.
+
+Run `npm run release:web -- --dry-run` to build both web targets locally.
+Run `npm run release:web` to deploy them again without publishing desktop installers.
 
 ## CLI
 
@@ -101,7 +118,10 @@ started, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
 ## Disclaimer
 
-JNbot is not affiliated with Mojang, Microsoft, JartexNetwork or PikaNetwork.
+Not an official Minecraft product. Not approved by or associated with Mojang
+or Microsoft. JNbot is not affiliated with JartexNetwork or PikaNetwork.
+Block and item textures are from [Faithful 32x](https://faithfulpack.net) by the
+Faithful team, used under the [Faithful License](https://faithfulpack.net/license).
 Using bots or automation may break the rules of the server you play on. You are
 responsible for how you use this software.
 

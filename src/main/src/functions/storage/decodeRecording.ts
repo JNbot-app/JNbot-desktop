@@ -1,4 +1,4 @@
-import { createDeserializer } from 'minecraft-protocol';
+import { createDeserializer, type States } from 'minecraft-protocol';
 
 /** Minecraft 64-bit fields decode as BigInt, which JSON.stringify throws on. */
 const jsonSafe = (_key: string, value: unknown) =>
@@ -15,7 +15,7 @@ export function decodeRecording(data: string, version: string): string {
     const key = `${state}:${direction}`;
     let parser = parsers.get(key);
     if (!parser) {
-      parser = createDeserializer({ state, version, isServer: direction === 'c2s', noErrorLogging: true });
+      parser = createDeserializer({ state: state as States, version, isServer: direction === 'c2s', customPackets: {}, noErrorLogging: true });
       parsers.set(key, parser);
     }
     return parser;

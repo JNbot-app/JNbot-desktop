@@ -1,4 +1,10 @@
-import { getPlatform, Platform, ResolvedVersion, Version } from '@xmcl/core';
+import {
+  getPlatform,
+  MinecraftFolder,
+  Platform,
+  ResolvedVersion,
+  Version,
+} from '@xmcl/core';
 import {
   FabricLoaderArtifact,
   installDependencies,
@@ -91,15 +97,38 @@ class MinecraftInstaller {
     minecraftRoot: string,
     taskRunner?: TaskRunner,
   ): Promise<string> {
-    const versionId = await installFabric({
-      minecraft: minecraftRoot,
-      version: (version.data as FabricLoaderArtifact).loader.version,
-      minecraftVersion: version.version,
-      side: 'client',
-    });
+    const loader = (version.data as FabricLoaderArtifact).loader.version;
+    const versionId = await this.installLoaderProfile(
+      minecraftRoot,
+      `${version.version}-fabric${loader}`,
+      () =>
+        installFabric({
+          minecraft: minecraftRoot,
+          version: loader,
+          minecraftVersion: version.version,
+          side: 'client',
+        }),
+    );
     const parsedVersion = await Version.parse(minecraftRoot, versionId);
     await this.runInstallDependencies(parsedVersion, taskRunner);
     return versionId;
+  }
+
+  /**
+   * Loader profiles never change for a given id, so reuse the installed one:
+   * saves a request per launch and avoids rewriting the JSON while another
+   * launch reads it.
+   */
+  private static async installLoaderProfile(
+    minecraftRoot: string,
+    versionId: string,
+    install: () => Promise<string>,
+  ): Promise<string> {
+    const json = MinecraftFolder.from(minecraftRoot).getVersionJson(versionId);
+    const valid = await fs
+      .readFile(json, 'utf8')
+      .then((text) => !!JSON.parse(text).id, () => false);
+    return valid ? versionId : install();
   }
 
   static async installQuiltVersion(
@@ -413,10 +442,10 @@ class MinecraftInstaller {
       'fabric-api',
       minecraftVersion,
     );
-    const files = await MinecraftInstaller.readDir(fabricFolder, true);
-    if (files.length !== 0) {
-      return path.join(fabricFolder, files[0]);
-    }
+    const jar = (await MinecraftInstaller.readDir(fabricFolder, true)).find(
+      (file) => file.endsWith('.jar'),
+    );
+    if (jar) return path.join(fabricFolder, jar);
 
     const url = `https://api.modrinth.com/v2/project/fabric-api/version?game_versions=${encodeURIComponent('["' + minecraftVersion + '"]')}&loaders=${encodeURIComponent('["fabric"]')}`;
     const response = await fetch(url, {
@@ -490,9 +519,13 @@ class MinecraftInstaller {
       throw new Error(`Failed to download Fabric API (${jarRes.status})`);
     }
     const bytes = new Uint8Array(await jarRes.arrayBuffer());
-    
+
+    // Write then rename so an interrupted download never leaves a broken jar
+    // that later launches would pick up.
     await fs.mkdir(options.destination, { recursive: true });
-    await fs.writeFile(outputFile, bytes);
+    const tmpFile = `${outputFile}.${process.pid}.tmp`;
+    await fs.writeFile(tmpFile, bytes);
+    await fs.rename(tmpFile, outputFile);
     return outputFile;
   }
 

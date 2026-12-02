@@ -86,7 +86,6 @@ const ConnectionDetails = ({
             <QRCode
               value={currentUrl}
               size={qrSize}
-              variant="filled"
               status={currentUrl ? 'active' : 'loading'}
             />
           </div>

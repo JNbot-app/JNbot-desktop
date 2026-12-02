@@ -4,16 +4,17 @@ import workerScript from '../../src/main/src/workers/lib/workerScript';
 jest.mock('../../src/main/src/workers/lib/workerScript', () => ({
   __esModule: true,
   default: {
-    workerData: {},
+    workerData: { paths: { pluginData: '/tmp/jnbot-test-plugin-data' } },
     send: jest.fn(),
     sendAsync: jest.fn(),
     sendToClients: jest.fn(),
+    onceMessage: jest.fn(),
   },
 }));
 jest.mock('../../src/main/src/workers/bot/statemachines/BotMachine', () => ({
   __esModule: true,
   default: jest.fn(),
-  patchedBotMachine: jest.fn(),
+  withMachinePatches: (_patches: unknown, fn: () => unknown) => fn(),
 }));
 jest.mock('../../src/main/src/workers/bot/Bot', () => ({
   __esModule: true,
@@ -29,6 +30,7 @@ jest.mock('../../src/main/src/workers/compiler/scriptApi', () => ({}));
 test('the real script factory exposes local AI and forwards serialized definitions', async () => {
   const runtime = buildScriptRuntime({
     name: 'local-ai',
+    pluginId: 'local-ai',
     language: 'js',
     type: 'script',
   } as Parameters<typeof buildScriptRuntime>[0]);
@@ -87,6 +89,7 @@ test('the real script factory exposes local AI and forwards serialized definitio
 test('script network restrictions also apply to custom model selection', async () => {
   const { script } = buildScriptRuntime({
     name: 'restricted',
+    pluginId: 'restricted',
     language: 'js',
     type: 'script',
     security: { ai: { networkAllowed: false } },

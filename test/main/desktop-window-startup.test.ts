@@ -46,6 +46,7 @@ jest.mock('electron', () => {
       isPackaged: false,
     }),
     ipcMain: { handle: jest.fn() },
+    protocol: { registerSchemesAsPrivileged: jest.fn(), handle: jest.fn() },
     screen: { getAllDisplays: () => [{ size: { width: 1200, height: 900 } }] },
     BrowserWindow: jest.fn(() =>
       Object.assign(new EventEmitter(), {

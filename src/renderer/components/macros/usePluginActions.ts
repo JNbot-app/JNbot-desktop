@@ -62,6 +62,16 @@ export const usePluginActions = () => {
         window.ipcRenderer.action('UPDATE_PLUGIN_DATA', pluginData);
       },
 
+      /** Show or hide a UI extension on the active profile. */
+      setExtension: (pluginId: string, extension: boolean) => {
+        set((state) => {
+          const pd = state.settings.pluginData;
+          pd[pluginId] = { ...pd[pluginId], pinned: !!pd[pluginId]?.pinned, extension };
+        });
+        const { pluginData } = useSettingsStore.getState().settings;
+        window.ipcRenderer.action('UPDATE_PLUGIN_DATA', pluginData);
+      },
+
       run: async (p: Pick<MacroInfo, 'pluginId' | 'name'>) => {
         const state = useSettingsStore.getState();
         if (

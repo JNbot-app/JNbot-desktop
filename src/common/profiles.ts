@@ -50,16 +50,16 @@ export interface CustomProfile {
    */
   scripts?: ProfileScriptList;
   /**
-   * Optional plugin reference that renders the player-profile drawer for
-   * this server. Same plumbing as `scripts[i]` — info+code resolved via
-   * `ProfileScripts_.resolve`, runs in a sandboxed evaluator on the main
-   * side, returns JSON the renderer maps to sections.
+   * The profile's own UI extensions (player drawer, dashboard section, bot
+   * tab). Same plumbing as `scripts[i]`; on unless the user turns one off.
    */
+  profileUiActions?: ProfileScript[];
+  /** @deprecated Read once and moved into `profileUiActions`. */
   profileUiAction?: ProfileScript;
   /**
    * Optional plugin reference loaded as the *last* plugin in
    * every bot worker for this server. Same plumbing as
-   * `profileUiAction` — resolved via `ProfileScripts_` and shipped to
+   * `profileUiActions` — resolved via `ProfileScripts_` and shipped to
    * the worker via `WorkerDataType.botExtension`.
    */
   botExtensionAction?: ProfileScript;
@@ -87,7 +87,7 @@ export interface ProfilesFile {
  */
 export const PROMOTED_PROFILE_FIELDS = [
   'scripts',
-  'profileUiAction',
+  'profileUiActions',
   'botExtensionAction',
   'disallowedPlugins',
 ] as const satisfies readonly (keyof CustomProfile & keyof JNdataDataSection)[];
@@ -104,6 +104,7 @@ export function isPluginDisallowed(
 export function profileScriptRefs(profile: CustomProfile): ProfileScript[] {
   return [
     ...(profile.scripts ?? []),
+    ...(profile.profileUiActions ?? []),
     ...(profile.profileUiAction ? [profile.profileUiAction] : []),
     ...(profile.botExtensionAction ? [profile.botExtensionAction] : []),
     ...Object.values(profile.data?.joinBehaviours ?? {}).flatMap((b) =>
@@ -118,10 +119,13 @@ export function mapProfileScripts(
   fn: (script: ProfileScript) => ProfileScript,
 ): CustomProfile {
   const joinBehaviours = profile.data?.joinBehaviours;
+  const { profileUiAction, ...rest } = profile;
+  // Older profiles had one extension in `profileUiAction`.
+  const profileUiActions = [...(profile.profileUiActions ?? []), ...(profileUiAction ? [profileUiAction] : [])];
   return {
-    ...profile,
+    ...rest,
     scripts: profile.scripts?.map(fn),
-    profileUiAction: profile.profileUiAction && fn(profile.profileUiAction),
+    profileUiActions: profileUiActions.length ? profileUiActions.map(fn) : undefined,
     botExtensionAction: profile.botExtensionAction && fn(profile.botExtensionAction),
     ...(joinBehaviours && {
       data: {

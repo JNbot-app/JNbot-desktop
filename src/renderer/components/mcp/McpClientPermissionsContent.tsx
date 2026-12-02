@@ -3,7 +3,9 @@ import { Avatar, Card, Divider, Flex, Segmented, Typography, theme } from 'antd'
 import {
   ApiOutlined,
   CodeOutlined,
+  DesktopOutlined,
   EyeOutlined,
+  IdcardOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import type { McpClientGrant } from '../../../common/mcp';
@@ -26,6 +28,12 @@ export const permissionRows: PermissionRow[] = [
     icon: <ThunderboltOutlined />,
   },
   {
+    key: 'client',
+    title: 'Control Minecraft client',
+    description: 'Move, chat, record and replay in your live Minecraft window',
+    icon: <DesktopOutlined />,
+  },
+  {
     key: 'code',
     title: 'Run code',
     description: 'Execute reviewed JavaScript on an active bot',
@@ -36,6 +44,12 @@ export const permissionRows: PermissionRow[] = [
     title: 'Manage plugins',
     description: 'Install, configure, start and stop plugins',
     icon: <ApiOutlined />,
+  },
+  {
+    key: 'profiles',
+    title: 'Manage profiles',
+    description: 'Create and edit profiles, gamemodes, ranks and alts',
+    icon: <IdcardOutlined />,
   },
 ];
 

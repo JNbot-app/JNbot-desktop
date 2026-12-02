@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { MacroInfo } from '../../main/src/types';
 import { isPluginDisallowed } from '../../common/profiles';
-import { chainPluginId } from '../../common/chains';
+import { chainInfo } from '../../common/chains';
 import {
   selectActiveServerId,
   selectCanUsePlugins,
@@ -81,11 +81,7 @@ export function useRunnableScripts() {
       ...scripts,
       ...Object.values(savedScripts?.chains ?? {}).map(
         (chain): RunnableScript => ({
-          info: {
-            pluginId: chainPluginId(chain.id),
-            name: savedScripts?.[chain.id]?.name ?? chain.name ?? 'Chain',
-            scriptType: 'script',
-          } as MacroInfo,
+          info: chainInfo(chain, savedScripts) as MacroInfo,
         }),
       ),
     ],

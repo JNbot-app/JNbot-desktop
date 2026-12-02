@@ -220,6 +220,9 @@ function SocketHandler(): null {
       }
     };
     window.addEventListener('jnbot:remote-bootstrap', remoteBootstrap);
+    // The connection may have bootstrapped before this component mounted.
+    if (window.ipcRenderer.bootstrap)
+      remoteBootstrap(new CustomEvent('jnbot:remote-bootstrap', { detail: window.ipcRenderer.bootstrap }));
     removeListeners.push(() => window.removeEventListener('jnbot:remote-bootstrap', remoteBootstrap));
     const remoteStats = (event: Event) => {
       const data = (event as CustomEvent).detail;
@@ -449,7 +452,7 @@ function SocketHandler(): null {
               snackbar.destroy(key);
               if (!approved) {
                 message.info('AI request denied');
-              } else if (result.execution?.status === 'running') {
+              } else if (result.status === 'queued' || result.status === 'running') {
                 message.success('AI request approved; execution started');
               } else {
                 message.success('AI request approved');

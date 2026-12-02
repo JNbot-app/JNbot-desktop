@@ -12,10 +12,18 @@ index 9b526f6..7b00fa1 100644
        })
      }
 diff --git a/node_modules/mineflayer/lib/plugins/entities.js b/node_modules/mineflayer/lib/plugins/entities.js
-index 696d7e9..4cac4aa 100644
+index 696d7e9..f70e78e 100644
 --- a/node_modules/mineflayer/lib/plugins/entities.js
 +++ b/node_modules/mineflayer/lib/plugins/entities.js
-@@ -271,18 +271,22 @@ function inject (bot) {
+@@ -1,6 +1,7 @@
+ const { Vec3 } = require('vec3')
+ const conv = require('../conversions')
+ const mojangson = require('mojangson')
++const { getAttributeValue } = require('prismarine-physics/lib/attribute')
+ // These values are only accurate for versions 1.14 and above (crouch hitbox changes)
+ // Todo: hitbox sizes for sleeping, swimming/crawling, and flying with elytra
+ const PLAYER_HEIGHT = 1.8
+@@ -271,18 +272,22 @@ function inject (bot) {
      entity.yaw = conv.fromNotchianYawByte(packet.yaw)
      entity.pitch = conv.fromNotchianPitchByte(packet.pitch)
      entity.headPitch = conv.fromNotchianPitchByte(packet.headPitch)
@@ -42,7 +50,7 @@ index 696d7e9..4cac4aa 100644
    })
  
    bot._client.on('entity_destroy', (packet) => {
-@@ -368,7 +372,6 @@ function inject (bot) {
+@@ -368,7 +373,6 @@ function inject (bot) {
  
      if (eventName === 'entityHandSwap' && entity.equipment) {
        [entity.equipment[0], entity.equipment[1]] = [entity.equipment[1], entity.equipment[0]]
@@ -50,7 +58,15 @@ index 696d7e9..4cac4aa 100644
      }
  
      if (eventName) bot.emit(eventName, entity)
-@@ -743,8 +746,9 @@ function inject (bot) {
+@@ -381,6 +385,7 @@ function inject (bot) {
+   })
+ 
+   bot._client.on('attach_entity', (packet) => {
++    if (packet.leash === false) return // legacy riding packets are handled below
+     // attach entity
+     const entity = fetchEntity(packet.entityId)
+     if (packet.vehicleId === -1) {
+@@ -743,19 +748,23 @@ function inject (bot) {
      }
    })
  
@@ -61,7 +77,22 @@ index 696d7e9..4cac4aa 100644
      const passenger = fetchEntity(packet.entityId)
      const vehicle = packet.vehicleId === -1 ? null : fetchEntity(packet.vehicleId)
  
-@@ -770,31 +774,32 @@ function inject (bot) {
+     const originalVehicle = passenger.vehicle
+     if (originalVehicle) {
+       const index = originalVehicle.passengers.indexOf(passenger)
+-      originalVehicle.passengers.splice(index, 1)
++      if (index >= 0) originalVehicle.passengers.splice(index, 1)
+     }
+     passenger.vehicle = vehicle
+     if (vehicle) {
+       vehicle.passengers.push(passenger)
++      bot.emit('entityAttach', passenger, vehicle)
++    } else {
++      bot.emit('entityDetach', passenger, originalVehicle)
+     }
+ 
+     if (packet.entityId === bot.entity.id) {
+@@ -770,31 +779,32 @@ function inject (bot) {
      }
    })
  
@@ -107,25 +138,80 @@ index 696d7e9..4cac4aa 100644
      }
    })
  
-@@ -856,6 +861,17 @@ function inject (bot) {
+@@ -836,7 +846,47 @@ function inject (bot) {
      useEntity(target, 0)
    }
  
-+  // Before 1.21.3 the vanilla client sends its held vehicle input every tick while riding
-+  let vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0 }
++  // Player.attackStrengthTicker (1.9+): ticks since the last attack or main hand item change
++  const attackCooldown = bot.registry.version['>=']('1.9')
++  const attackSpeed = bot.registry.attributesByName.attackSpeed?.resource
++  const knockbackEnchant = bot.registry.enchantmentsByName.knockback?.name
++  // Entities whose client-side hurt succeeds, so the attack's knockback also applies to the attacker
++  const hurtOnClient = /^(player|end_crystal|item_frame|glow_item_frame|painting|leash_knot)$|boat|raft|minecart/
++  let attackStrengthTicker = 0
++  let lastMainHand
++  function resetAttackStrength () {
++    attackStrengthTicker = 0
++    lastMainHand = bot.heldItem?.name
++  }
++  bot.on('physicsTickStart', () => {
++    attackStrengthTicker++
++    if (bot.heldItem?.name !== lastMainHand) resetAttackStrength()
++  })
++  bot.on('respawn', resetAttackStrength)
++  bot._client.on('login', resetAttackStrength)
++
++  /** Player.getAttackStrengthScale(0.5F) */
++  function attackStrength () {
++    const speed = bot.entity.attributes?.[attackSpeed]
++    if (!attackCooldown || !speed) return 1
++    const delay = Math.fround(1 / getAttributeValue(speed) * 20)
++    return Math.min(1, Math.max(0, Math.fround(Math.fround(attackStrengthTicker + 0.5) / delay)))
++  }
++
++  /** Player.attack on the client: a knockback hit slows the attacker and stops its sprint */
++  function attackLocally (target) {
++    const sprintAttack = Boolean(bot.entity.sprintingLastTick) && attackStrength() > Math.fround(0.9)
++    const knockback = sprintAttack || bot.heldItem?.enchants?.some(e => e.name === knockbackEnchant && e.lvl > 0)
++    if (knockback && hurtOnClient.test(target.name ?? '')) {
++      bot.entity.velocity.x *= 0.6
++      bot.entity.velocity.z *= 0.6
++      bot.entity.sprintingLastTick = false
++    }
++    resetAttackStrength()
++  }
++
+   function attack (target, swing = true) {
++    if (bot.game.gameMode !== 'spectator') attackLocally(target)
+     // arm animation comes before the use_entity packet on 1.8
+     if (bot.supportFeature('armAnimationBeforeUse')) {
+       if (swing) {
+@@ -856,6 +906,24 @@ function inject (bot) {
+     useEntity(target, 0)
+   }
+ 
++  // Older clients send steering axes and jump/dismount flags every riding tick.
++  let vehicleInput = null
 +  function steerVehicle (input) {
-+    vehicleInput = input
 +    bot._client.write('steer_vehicle', { ...input, jump: input.jump | (bot.getControlState('sneak') ? 0x02 : 0) })
 +  }
 +  if (!bot.supportFeature('newPlayerInputPacket')) {
-+    bot.on('physicsTickEnd', () => { if (bot.vehicle) steerVehicle(vehicleInput) })
-+    bot.on('mount', () => { vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0 } })
++    bot.on('physicsTickEnd', () => {
++      if (!bot.vehicle) return
++      const axis = (positive, negative) => Math.fround((Number(bot.getControlState(positive)) - Number(bot.getControlState(negative))) * 0.98)
++      steerVehicle(vehicleInput ?? {
++        sideways: axis('left', 'right'),
++        forward: axis('forward', 'back'),
++        jump: bot.getControlState('jump') ? 0x01 : 0
++      })
++    })
++    bot.on('mount', () => { vehicleInput = null })
 +  }
 +
    function moveVehicle (left, forward) {
      if (bot.supportFeature('newPlayerInputPacket')) {
        // docs:
-@@ -870,28 +886,18 @@ function inject (bot) {
+@@ -870,28 +938,20 @@ function inject (bot) {
          }
        })
      } else {
@@ -134,7 +220,8 @@ index 696d7e9..4cac4aa 100644
 -        forward,
 -        jump: 0x01
 -      })
-+      steerVehicle({ sideways: left, forward, jump: 0x01 })
++      vehicleInput = { sideways: left, forward, jump: 0x01 }
++      steerVehicle(vehicleInput)
      }
    }
  
@@ -155,39 +242,28 @@ index 696d7e9..4cac4aa 100644
 -          forward: 0.0,
 -          jump: 0x02
 -        })
-+        steerVehicle({ sideways: 0.0, forward: 0.0, jump: 0x02 })
++        vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0x02 }
++        steerVehicle(vehicleInput)
        }
      } else {
        bot.emit('error', new Error('dismount: not mounted'))
 diff --git a/node_modules/mineflayer/lib/plugins/health.js b/node_modules/mineflayer/lib/plugins/health.js
-index 94ff325..9490af3 100644
+index 94ff325..b81bf29 100644
 --- a/node_modules/mineflayer/lib/plugins/health.js
 +++ b/node_modules/mineflayer/lib/plugins/health.js
-@@ -3,22 +3,43 @@ module.exports = inject
+@@ -3,22 +3,30 @@ module.exports = inject
  function inject (bot, options) {
    bot.isAlive = true
  
-+  // 1.21.4+ servers ignore block and item interactions until the client has
-+  // sent player_loaded (or 60 ticks have passed). Like vanilla it is sent again after
-+  // every login (e.g. a proxy moving the bot to another server) and respawn
-+  let playerLoaded = false
-+  function sendPlayerLoaded () {
-+    if (playerLoaded || !bot.supportFeature('sendsPlayerLoadedPacket')) return
-+    playerLoaded = true
-+    bot._client.write('player_loaded', {})
-+  }
-+
 +  // Spawned once per login/respawn: on the first health update, or like vanilla (which shows the
 +  // world once the first position arrives) on the first forced move, as limbo servers never send health
 +  let awaitingSpawn = true
 +
 +  bot._client.on('login', () => {
-+    playerLoaded = false
 +    awaitingSpawn = true
 +  })
 +
    bot._client.on('respawn', (packet) => {
-+    playerLoaded = false
 +    awaitingSpawn = true
      bot.isAlive = false
      bot.emit('respawn')
@@ -197,7 +273,6 @@ index 94ff325..9490af3 100644
 -  // sent player_loaded (or 60 ticks have passed)
    function spawn () {
 -    if (bot.supportFeature('sendsPlayerLoadedPacket')) bot._client.write('player_loaded', {})
-+    sendPlayerLoaded()
 +    if (!awaitingSpawn) return
 +    awaitingSpawn = false
      bot.emit('spawn')
@@ -214,7 +289,7 @@ index 94ff325..9490af3 100644
    })
  
    bot._client.on('update_health', (packet) => {
-@@ -33,8 +54,11 @@ function inject (bot, options) {
+@@ -33,8 +41,11 @@ function inject (bot, options) {
        }
        if (!options.respawn) return
        bot.respawn()
@@ -331,7 +406,7 @@ index 264b5d6..27d5dae 100644
      bot.usingHeldItem = false
    }
 diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
-index cecae69..788368a 100644
+index cecae69..e8c7c11 100644
 --- a/node_modules/mineflayer/lib/plugins/physics.js
 +++ b/node_modules/mineflayer/lib/plugins/physics.js
 @@ -6,6 +6,7 @@ const { performance } = require('perf_hooks')
@@ -342,23 +417,101 @@ index cecae69..788368a 100644
  
  module.exports = inject
  
-@@ -20,7 +21,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
-   const physics = Physics(bot.registry, world)
+@@ -14,13 +15,26 @@ const PI_2 = Math.PI * 2
+ const PHYSICS_INTERVAL_MS = 50
+ const PHYSICS_TIMESTEP = PHYSICS_INTERVAL_MS / 1000 // 0.05
+ 
+-function inject (bot, { physicsEnabled, maxCatchupTicks }) {
++function inject (bot, { physicsEnabled, maxCatchupTicks, physicsFactory = Physics }) {
+   const PHYSICS_CATCHUP_TICKS = maxCatchupTicks ?? 4
+-  const world = { getBlock: (pos) => { return bot.blockAt(pos, false) } }
+-  const physics = Physics(bot.registry, world)
++  const local = new Vec3(0, 0, 0)
++  const world = {
++    getBlock: (pos) => { return bot.blockAt(pos, false) },
++    // Physics reads block states straight from the chunk; building a Block per lookup dominates the tick otherwise.
++    getBlockStateId: (x, y, z) => {
++      const column = bot.world?.async?.getLoadedColumn(x >> 4, z >> 4)
++      if (!column) return null
++      local.set(x & 15, y, z & 15)
++      return column.getBlockStateId(local) ?? 0
++    }
++  }
++  const physics = physicsFactory(bot.registry, world)
  
    const positionUpdateSentEveryTick = bot.supportFeature('positionUpdateSentEveryTick')
 -
 +  // Vanilla reports moves over 0.03 blocks, and since 1.18.2 over 0.0002 blocks
 +  const minReportedMoveSquared = bot.registry.version['>=']('1.18.2') ? 2.0E-4 * 2.0E-4 : 9.0E-4
 +  const hasConfigurationState = bot.supportFeature('hasConfigurationState')
++  const hasHorizontalCollisionFlag = bot.registry.version['>=']('1.21.2')
    bot.jumpQueued = false
    bot.jumpTicks = 0 // autojump cooldown
  
-@@ -76,8 +79,27 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -35,6 +49,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+   }
+   let lastSentYaw = null
+   let lastSentPitch = null
++  let tickLook = null // the look sent this tick, which the player also moves with
++  let positionReminder = 0 // ticks since the last position packet
+   let doPhysicsTimer = null
+   let lastPhysicsFrameTime = null
+   let shouldUsePhysics = false
+@@ -49,7 +65,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     pitch: 0,
+     onGround: false,
+     time: 0,
+-    flags: { onGround: false, hasHorizontalCollision: false }
++    flags: { onGround: false, hasHorizontalCollision: false },
++    horizontalCollision: false
    }
  
+   // This function should be executed each tick (every 0.05 seconds)
+@@ -75,16 +92,79 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     }
+   }
+ 
++  // 1.21.4+ LocalPlayer.tick does nothing (no physics, no packets) until the client has loaded the level after a
++  // login or respawn (LevelLoadTracker). It then sends player_loaded and moves on that same tick.
++  const waitsForLevel = bot.supportFeature('sendsPlayerLoadedPacket')
++  // Vanilla waits for the render thread to compile the player's chunk section, which needs the chunks around it.
++  // Real clients load about half a second after those arrive.
++  const LOAD_DELAY_TICKS = 11
++  const LOAD_TIMEOUT_TICKS = 600 // LevelLoadTracker.CLIENT_WAIT_TIMEOUT_MS: 30 s
++  let loading = null // { ticks, readyTicks } until the level is loaded
++
++  function levelAround ({ x, z }) {
++    const columns = bot.world.async
++    const cx = Math.floor(x) >> 4
++    const cz = Math.floor(z) >> 4
++    for (let dx = -1; dx <= 1; dx++) {
++      for (let dz = -1; dz <= 1; dz++) {
++        if (!columns.getLoadedColumn(cx + dx, cz + dz)) return Object.keys(columns.columns).length === 0 // a world without chunks renders at once
++      }
++    }
++    return true
++  }
++
++  function levelLoaded () {
++    if (!loading) return true
++    if (!shouldUsePhysics) return false // the position isn't known yet
++    const position = bot.entity.position
++    // LevelLoadTracker.WaitingForPlayerChunk.isReady: nothing to render outside the build height or as a spectator
++    const instant = position.y < bot.game.minY || position.y >= bot.game.minY + bot.game.height || bot.game.gameMode === 'spectator'
++    if (levelAround(position)) loading.readyTicks++
++    if (!instant && loading.readyTicks <= LOAD_DELAY_TICKS && ++loading.ticks < LOAD_TIMEOUT_TICKS) return false
++    loading = null
++    bot._client.write('player_loaded', {})
++    return true
++  }
++
    function tickPhysics (now) {
 +    if (bot._client.state !== 'play') return
      if (!bot.entity?.position || !Number.isFinite(bot.entity.position.x)) return // entity not ready
++    if (!levelLoaded()) {
++      bot.emit('physicsTickEnd') // the client tick still ends (1.21.2+ sends tick_end)
++      return
++    }
      if (bot.blockAt(bot.entity.position) == null) return // check if chunk is unloaded
 +    // Vanilla handles the mouse and keys (Minecraft#handleKeybinds) before the player moves
 +    if (shouldUsePhysics) bot.emit('physicsTickStart')
@@ -379,9 +532,15 @@ index cecae69..788368a 100644
 +      return
 +    }
      if (bot.physicsEnabled && shouldUsePhysics) {
-       physics.simulatePlayer(new PlayerState(bot, controlState), world).apply(bot)
+-      physics.simulatePlayer(new PlayerState(bot, controlState), world).apply(bot)
++      // Vanilla moves with the rotation it reports in this tick's move packet
++      tickLook = nextLook()
++      const state = new PlayerState(bot, controlState)
++      state.yaw = lastSentYaw
++      state.pitch = lastSentPitch
++      physics.simulatePlayer(state, world).apply(bot)
        bot.emit('physicsTick')
-@@ -85,6 +107,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+       bot.emit('physicTick') // Deprecated, only exists to support old plugins. May be removed in the future
      }
      if (shouldUsePhysics) {
        updatePosition(now)
@@ -389,7 +548,40 @@ index cecae69..788368a 100644
      }
    }
  
-@@ -153,12 +176,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -106,7 +186,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     lastSent.y = position.y
+     lastSent.z = position.z
+     lastSent.onGround = onGround
+-    lastSent.flags = { onGround, hasHorizontalCollision: undefined } // 1.21.3+
++    lastSent.flags = { onGround, hasHorizontalCollision: horizontalCollision() } // 1.21.2+
+     bot._client.write('position', lastSent)
+     bot.emit('move', oldPos)
+   }
+@@ -117,7 +197,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     lastSent.yaw = yaw
+     lastSent.pitch = pitch
+     lastSent.onGround = onGround
+-    lastSent.flags = { onGround, hasHorizontalCollision: undefined } // 1.21.3+
++    lastSent.flags = { onGround, hasHorizontalCollision: horizontalCollision() } // 1.21.2+
+     bot._client.write('look', lastSent)
+     bot.emit('move', oldPos)
+   }
+@@ -132,11 +212,13 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     lastSent.yaw = yaw
+     lastSent.pitch = pitch
+     lastSent.onGround = onGround
+-    lastSent.flags = { onGround, hasHorizontalCollision: undefined } // 1.21.3+
++    lastSent.flags = { onGround, hasHorizontalCollision: horizontalCollision() } // 1.21.2+
+     bot._client.write('position_look', lastSent)
+     bot.emit('move', oldPos)
+   }
+ 
++  const horizontalCollision = () => Boolean(bot.entity.isCollidedHorizontally)
++
+   function deltaYaw (yaw1, yaw2) {
+     let dYaw = (yaw1 - yaw2) % PI_2
+     if (dYaw < -PI) dYaw += PI_2
+@@ -153,53 +235,163 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      return false
    }
  
@@ -398,17 +590,35 @@ index cecae69..788368a 100644
 -    if (isEntityRemoved()) return
 -    // Don't send position with invalid coordinates (NaN after death)
 -    if (!Number.isFinite(bot.entity.position.x)) return
--
++  const MOUSE_STEP = conv.toRadians(0.15) // the smallest mouse turn at 100% sensitivity, like bot.look
++  const LOOK_SETTLE = conv.toRadians(2) // the last bit of a turn is taken at once
+ 
++  /** Ease-out: a turn covers physics.lookEase of what is left each tick, in whole mouse steps, up to max. */
++  function easedStep (delta, max) {
++    const ease = physics.lookEase ?? 1
++    if (ease >= 1) return max
++    return Math.min(max, Math.max(LOOK_SETTLE, Math.round(Math.abs(delta) * ease / MOUSE_STEP) * MOUSE_STEP))
++  }
++
 +  function nextLook () {
      // Increment the yaw in baby steps so that notchian clients (not the server) can keep up.
      const dYaw = deltaYaw(bot.entity.yaw, lastSentYaw)
      const dPitch = bot.entity.pitch - (lastSentPitch || 0)
-@@ -169,13 +187,104 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
-     lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
-     lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
  
--    const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
--    const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
+     // Vanilla doesn't clamp yaw, so we don't want to do it either
+-    const maxDeltaYaw = PHYSICS_TIMESTEP * physics.yawSpeed
+-    const maxDeltaPitch = PHYSICS_TIMESTEP * physics.pitchSpeed
+-    lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
+-    lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
++    const maxDeltaYaw = easedStep(dYaw, PHYSICS_TIMESTEP * physics.yawSpeed)
++    const maxDeltaPitch = easedStep(dPitch, PHYSICS_TIMESTEP * physics.pitchSpeed)
++    // Reaching the target takes it as is, unless that would wrap the reported yaw (vanilla never wraps it).
++    // A turn the yaw speed allows is taken as is too, even past half a turn, like a fast mouse flick.
++    if (Math.abs(dYaw) <= maxDeltaYaw && Math.abs(bot.entity.yaw - lastSentYaw) <= Math.max(PI, maxDeltaYaw)) lastSentYaw = bot.entity.yaw
++    else lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
++    if (Math.abs(dPitch) <= maxDeltaPitch) lastSentPitch = bot.entity.pitch
++    else lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
++
 +    return {
 +      yaw: Math.fround(conv.toNotchianYaw(lastSentYaw)),
 +      pitch: Math.fround(conv.toNotchianPitch(lastSentPitch))
@@ -471,19 +681,29 @@ index cecae69..788368a 100644
 +    motion.z *= friction
 +  }
 +
-+  // Like the vanilla client: while riding the vehicle carries the bot, so no physics or position
-+  // packets, only the rotation every tick (the server needs it to track the rider, e.g. to send the vehicle on join)
++  bot._client.on('vehicle_move', (packet) => {
++    const vehicle = bot.vehicle
++    if (!physics.controlsVehicle?.(bot.entity, vehicle)) return
++    vehicle.position.set(packet.x, packet.y, packet.z)
++    vehicle.yaw = conv.fromNotchianYaw(packet.yaw)
++    vehicle.pitch = conv.fromNotchianPitch(packet.pitch)
++    bot._client.write('vehicle_move', packet)
++    bot.emit('entityMoved', vehicle)
++  })
++
++  // Send rider rotation without replacing it with a pedestrian position packet.
 +  function updateRiding () {
 +    if (isEntityRemoved()) return
 +    const vehicle = bot.vehicle
 +    if (itemVehicle) {
 +      tickItemVehicle(vehicle)
 +      bot.entity.position.set(itemVehicle.pos.x, itemVehicle.pos.y + ITEM_RIDER_OFFSET, itemVehicle.pos.z)
-+    } else if (vehicle.name) { // unnamed = the vehicle's spawn packet didn't arrive yet
++    } else if (vehicle.name && !physics.positionRider?.(bot.entity, vehicle)) {
 +      riderOffsetY ??= bot.entity.position.y - vehicle.position.y
 +      bot.entity.position.set(vehicle.position.x, vehicle.position.y + riderOffsetY, vehicle.position.z)
 +    }
 +    bot.entity.onGround = false
++    bot.jumpQueued = false
 +    bot.entity.velocity.set(0, 0, 0)
 +    // Vanilla doesn't count these as reported rotations, so the first move after dismounting includes the look
 +    const { yaw, pitch } = nextLook()
@@ -491,27 +711,64 @@ index cecae69..788368a 100644
 +  }
 +
 +  function updatePosition (now) {
++    const look = tickLook
++    tickLook = null
 +    // Only send updates for 20 ticks after death
 +    if (isEntityRemoved()) return
 +    // Don't send position with invalid coordinates (NaN after death)
 +    if (!Number.isFinite(bot.entity.position.x)) return
-+
+ 
+-    const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
+-    const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
 +    sendStateChanges()
-+    const { yaw, pitch } = nextLook()
++    const { yaw, pitch } = look ?? nextLook()
      const position = bot.entity.position
      const onGround = bot.entity.onGround
++    const collided = horizontalCollision()
  
-     // Only send a position update if necessary, select the appropriate packet
+-    // Only send a position update if necessary, select the appropriate packet
 -    const positionUpdated = lastSent.x !== position.x || lastSent.y !== position.y || lastSent.z !== position.z ||
-+    // Like vanilla, small moves aren't reported until the next forced update
+-      // Send a position update every second, even if no other update was made
+-      // This function rounds to the nearest 50ms (or PHYSICS_INTERVAL_MS) and checks if a second has passed.
+-      (Math.round((now - lastSent.time) / PHYSICS_INTERVAL_MS) * PHYSICS_INTERVAL_MS) >= 1000
++    // LocalPlayer.sendPosition: small moves aren't reported until the 20th tick since the last report
 +    const dx = position.x - lastSent.x
 +    const dy = position.y - lastSent.y
 +    const dz = position.z - lastSent.z
-+    const positionUpdated = dx * dx + dy * dy + dz * dz > minReportedMoveSquared ||
-       // Send a position update every second, even if no other update was made
-       // This function rounds to the nearest 50ms (or PHYSICS_INTERVAL_MS) and checks if a second has passed.
-       (Math.round((now - lastSent.time) / PHYSICS_INTERVAL_MS) * PHYSICS_INTERVAL_MS) >= 1000
-@@ -237,7 +346,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
++    const positionUpdated = dx * dx + dy * dy + dz * dz > minReportedMoveSquared || ++positionReminder >= 20
+     const lookUpdated = lastSent.yaw !== yaw || lastSent.pitch !== pitch
+ 
+     if (positionUpdated && lookUpdated) {
+       sendPacketPositionAndLook(position, yaw, pitch, onGround)
+-      lastSent.time = now // only reset if positionUpdated is true
+     } else if (positionUpdated) {
+       sendPacketPosition(position, onGround)
+-      lastSent.time = now // only reset if positionUpdated is true
+     } else if (lookUpdated) {
+       sendPacketLook(yaw, pitch, onGround)
+-    } else if (positionUpdateSentEveryTick || onGround !== lastSent.onGround) {
+-      // For versions < 1.12, one player packet should be sent every tick
+-      // for the server to update health correctly
+-      // For versions >= 1.12, onGround !== lastSent.onGround should be used, but it doesn't ever trigger outside of login
++    } else if (positionUpdateSentEveryTick || onGround !== lastSent.onGround || (hasHorizontalCollisionFlag && collided !== lastSent.horizontalCollision)) {
++      // Before 1.9 a player packet is sent every tick; later only when the ground (1.21.2+: or wall) contact changes
+       bot._client.write('flying', {
+         onGround: bot.entity.onGround,
+-        flags: { onGround: bot.entity.onGround, hasHorizontalCollision: undefined } // 1.21.3+
++        flags: { onGround: bot.entity.onGround, hasHorizontalCollision: collided } // 1.21.2+
+       })
+     }
++    if (positionUpdated) {
++      positionReminder = 0
++      lastSent.time = now
++    }
+ 
+     lastSent.onGround = bot.entity.onGround // onGround is always set
++    lastSent.horizontalCollision = collided
+   }
+ 
+   bot.physics = physics
+@@ -237,7 +429,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      }
      bot._client.write('entity_action', {
        entityId: bot.entity.id,
@@ -520,7 +777,7 @@ index cecae69..788368a 100644
        jumpBoost: 0
      })
    }
-@@ -249,30 +358,29 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -249,30 +441,44 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      controlState[control] = state
      if (control === 'jump' && state) {
        bot.jumpQueued = true
@@ -552,9 +809,22 @@ index cecae69..788368a 100644
 +    // Sprint/sneak changes are sent with the next tick's movement, like vanilla (see sendStateChanges)
 +  }
 +
-+  // What the server was last told; vanilla starts a new player not sprinting or sneaking
++  // What the server was last told
 +  const sentState = { sprint: false, sneak: false }
-+  const resetSentState = () => { sentState.sprint = false; sentState.sneak = false }
++
++  /** Login and respawn create a new LocalPlayer: not sprinting or sneaking, nothing reported yet. */
++  function newPlayer () {
++    shouldUsePhysics = false
++    loading = waitsForLevel ? { ticks: 0, readyTicks: 0 } : null
++    sentState.sprint = false
++    sentState.sneak = false
++    Object.assign(lastSent, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, onGround: false, horizontalCollision: false })
++    positionReminder = 0
++    if (bot.entity) {
++      bot.entity.sprintingLastTick = false
++      bot.entity.sprintTriggerTime = 0
++    }
++  }
 +
 +  // Vanilla sendPosition(): sprint, then sneak (before 1.21.2; later sneak is in player_input), then the move
 +  function sendStateChanges () {
@@ -564,9 +834,11 @@ index cecae69..788368a 100644
 +      actionId: name,
 +      jumpBoost: 0
 +    })
-+    if (controlState.sprint !== sentState.sprint) {
-+      sentState.sprint = controlState.sprint
-+      action(sentState.sprint ? 'start_sprinting' : 'stop_sprinting')
++    // The client starts and stops sprinting by itself (the sprint key only asks to start), and reports what it does
++    const sprinting = Boolean(bot.entity.sprintingLastTick)
++    if (sprinting !== sentState.sprint) {
++      sentState.sprint = sprinting
++      action(sprinting ? 'start_sprinting' : 'stop_sprinting')
 +    }
 +    if (!bot.supportFeature('newPlayerInputPacket') && controlState.sneak !== sentState.sneak) {
 +      sentState.sneak = controlState.sneak
@@ -574,31 +846,177 @@ index cecae69..788368a 100644
      }
    }
  
-@@ -474,18 +582,33 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -335,7 +541,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     // this is done to bypass certain anticheat checks that detect the player's sensitivity
+     // by calculating the gcd of how much they move the mouse each tick
+     const sensitivity = conv.fromNotchianPitch(0.15) // this is equal to 100% sensitivity in vanilla
+-    const yawChange = Math.round((yaw - bot.entity.yaw) / sensitivity) * sensitivity
++    // the shortest turn: the yaw is never wrapped, like vanilla
++    const yawChange = Math.round(deltaYaw(yaw, bot.entity.yaw) / sensitivity) * sensitivity
+     const pitchChange = Math.round((pitch - bot.entity.pitch) / sensitivity) * sensitivity
+ 
+     if (yawChange === 0 && pitchChange === 0) {
+@@ -346,8 +553,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     bot.entity.pitch += pitchChange
+ 
+     if (force) {
+-      lastSentYaw = yaw
+-      lastSentPitch = pitch
++      lastSentYaw = bot.entity.yaw
++      lastSentPitch = bot.entity.pitch
+       return
+     }
+ 
+@@ -363,11 +570,39 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+   }
+ 
+   // 1.21.3+
++  // Vanilla sets the rotation as is (relative when flagged) and confirms it with a rotation packet right away
+   bot._client.on('player_rotation', (packet) => {
+-    bot.entity.yaw = conv.fromNotchianYaw(packet.yaw)
+-    bot.entity.pitch = conv.fromNotchianPitch(packet.pitch)
++    const yaw = Math.fround((packet.relativeYaw ? currentYaw() : 0) + packet.yaw)
++    const pitch = clampPitch((packet.relativePitch ? currentPitch() : 0) + packet.pitch)
++    setRotation(yaw, pitch)
++    bot._client.write('look', { yaw, pitch, onGround: false, flags: { onGround: false, hasHorizontalCollision: false } })
+   })
+ 
++  // The rotation the client has: the one it last reported, in Notchian degrees
++  const currentYaw = () => Math.fround(conv.toNotchianYaw(lastSentYaw ?? bot.entity.yaw))
++  const currentPitch = () => Math.fround(conv.toNotchianPitch(lastSentPitch ?? bot.entity.pitch))
++  /** Entity.setXRot */
++  const clampPitch = (pitch) => math.clamp(-90, Math.fround(Math.fround(pitch) % 360), 90)
++  /** Vec3.xRot then Vec3.yRot, by angles in degrees */
++  function rotateVelocity (vel, yaw, pitch) {
++    const xRot = Math.fround(conv.toRadians(Math.fround(pitch)))
++    const yRot = Math.fround(conv.toRadians(Math.fround(yaw)))
++    let cos = Math.fround(Math.cos(xRot))
++    let sin = Math.fround(Math.sin(xRot))
++    const y = vel.y * cos + vel.z * sin
++    const z = vel.z * cos - vel.y * sin
++    cos = Math.fround(Math.cos(yRot))
++    sin = Math.fround(Math.sin(yRot))
++    vel.set(vel.x * cos + z * sin, y, z * cos - vel.x * sin)
++  }
++  /** Vanilla never wraps the yaw, and movement depends on its exact float value. */
++  function setRotation (yaw, pitch) {
++    bot.entity.yaw = PI - conv.toRadians(yaw)
++    bot.entity.pitch = conv.toRadians(-pitch)
++    lastSentYaw = bot.entity.yaw
++    lastSentPitch = bot.entity.pitch
++  }
++
+   // player position and look (clientbound)
+   bot._client.on('position', (packet) => {
+     // Is this necessary? Feels like it might wrongly overwrite hitbox size sometimes
+@@ -376,45 +611,26 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+ 
+     const vel = bot.entity.velocity
+     const pos = bot.entity.position
+-    let newYaw, newPitch
+-
+-    // Note: 1.20.5+ uses a bitflags object, older versions use a bitmask number
+-    if (typeof packet.flags === 'object') {
+-      // Modern path with bitflags object
+-      // Velocity is only set to 0 if the flag is not set, otherwise keep current velocity
+-      vel.set(
+-        packet.flags.x ? vel.x : 0,
+-        packet.flags.y ? vel.y : 0,
+-        packet.flags.z ? vel.z : 0
+-      )
+-      // If flag is set, then the corresponding value is relative, else it is absolute
+-      pos.set(
+-        packet.flags.x ? (pos.x + packet.x) : packet.x,
+-        packet.flags.y ? (pos.y + packet.y) : packet.y,
+-        packet.flags.z ? (pos.z + packet.z) : packet.z
+-      )
+-      newYaw = (packet.flags.yaw ? conv.toNotchianYaw(bot.entity.yaw) : 0) + packet.yaw
+-      newPitch = (packet.flags.pitch ? conv.toNotchianPitch(bot.entity.pitch) : 0) + packet.pitch
++    // 1.20.5+ sends a bitflags object, older versions a bitmask
++    const flags = typeof packet.flags === 'object'
++      ? packet.flags
++      : { x: packet.flags & 1, y: packet.flags & 2, z: packet.flags & 4, yaw: packet.flags & 8, pitch: packet.flags & 16 }
++    const relative = (flag, current, value) => flags[flag] ? current + value : value
++    pos.set(relative('x', pos.x, packet.x), relative('y', pos.y, packet.y), relative('z', pos.z, packet.z))
++    let newYaw = Math.fround(relative('yaw', currentYaw(), packet.yaw))
++    let newPitch = Math.fround(relative('pitch', currentPitch(), packet.pitch))
++    if (packet.dx !== undefined) {
++      // 1.21.2+ PositionMoveRotation.calculateAbsolute: the packet carries the velocity too
++      newPitch = math.clamp(-90, newPitch, 90)
++      if (flags.yawDelta) rotateVelocity(vel, currentYaw() - newYaw, currentPitch() - newPitch)
++      vel.set(relative('dx', vel.x, packet.dx), relative('dy', vel.y, packet.dy), relative('dz', vel.z, packet.dz))
+     } else {
+-      // Legacy path with bitmask number
+-      // Velocity is only set to 0 if the flag is not set, otherwise keep current velocity
+-      vel.set(
+-        packet.flags & 1 ? vel.x : 0,
+-        packet.flags & 2 ? vel.y : 0,
+-        packet.flags & 4 ? vel.z : 0
+-      )
+-      // If flag is set, then the corresponding value is relative, else it is absolute
+-      pos.set(
+-        packet.flags & 1 ? (pos.x + packet.x) : packet.x,
+-        packet.flags & 2 ? (pos.y + packet.y) : packet.y,
+-        packet.flags & 4 ? (pos.z + packet.z) : packet.z
+-      )
+-      newYaw = (packet.flags & 8 ? conv.toNotchianYaw(bot.entity.yaw) : 0) + packet.yaw
+-      newPitch = (packet.flags & 16 ? conv.toNotchianPitch(bot.entity.pitch) : 0) + packet.pitch
+-    }
+-
+-    bot.entity.yaw = conv.fromNotchianYaw(newYaw)
+-    bot.entity.pitch = conv.fromNotchianPitch(newPitch)
++      // Entity.absMoveTo; velocity is kept only along relative axes
++      vel.set(flags.x ? vel.x : 0, flags.y ? vel.y : 0, flags.z ? vel.z : 0)
++      newYaw = Math.fround(newYaw % 360)
++    }
++    newPitch = clampPitch(newPitch)
++    setRotation(newYaw, newPitch)
+     bot.entity.onGround = false
+ 
+     if (bot.supportFeature('teleportUsesOwnPacket')) {
+@@ -441,12 +657,13 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+       return
+     }
+ 
+-    sendPacketPositionAndLook(pos, newYaw, newPitch, bot.entity.onGround)
++    // ClientPacketListener.handleMovePlayer confirms with its own packet; LocalPlayer still reports the move on its next tick
++    bot._client.write('position_look', {
++      x: pos.x, y: pos.y, z: pos.z, yaw: newYaw, pitch: newPitch, onGround: false, flags: { onGround: false, hasHorizontalCollision: false }
++    })
+ 
+     shouldUsePhysics = true
+     bot.jumpTicks = 0
+-    lastSentYaw = bot.entity.yaw
+-    lastSentPitch = bot.entity.pitch
+ 
+     bot.emit('forcedMove')
+   })
+@@ -474,18 +691,33 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
    }
  
    let respawnTimer = 0
 -  bot.on('mount', () => { shouldUsePhysics = false })
 +  bot.on('mount', () => {
++    physics.resetRider?.()
 +    riderOffsetY = null
 +    // Items spawn with an upward motion of 0.2 (anti-bots mount the rider right after spawning it)
 +    const position = bot.vehicle?.name === 'item' && bot.vehicle.position
 +    itemVehicle = position ? { pos: position.clone(), server: position.clone(), motion: new Vec3(0, 0.2, 0) } : null
 +  })
 +  bot.on('dismount', () => { itemVehicle = null })
-+  bot.on('forcedMove', () => { riderOffsetY = null })
++  bot.on('forcedMove', () => {
++    riderOffsetY = null
++    bot.entity.physicsFallDistance = 0
++  })
    bot.on('death', () => {
      shouldUsePhysics = false
      respawnTimer = Date.now()
    })
 -  bot.on('respawn', () => { shouldUsePhysics = false })
-+  bot.on('respawn', () => {
-+    shouldUsePhysics = false
-+    resetSentState()
-+  })
++  bot.on('respawn', newPlayer)
    bot.on('login', () => {
-     shouldUsePhysics = false
-+    resetSentState()
+-    shouldUsePhysics = false
++    newPlayer()
      if (doPhysicsTimer === null) {
        lastPhysicsFrameTime = performance.now()
        doPhysicsTimer = setInterval(doPhysics, PHYSICS_INTERVAL_MS)

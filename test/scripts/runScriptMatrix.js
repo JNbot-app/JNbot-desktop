@@ -163,7 +163,7 @@ function runCell(cell) {
     settings: { scripts: {}, altData: {} },
     sharedSettings: { alts: [], devices: [] },
     activeProfile: null,
-    paths: { plugins: DIST_MAIN, recordings: DIST_MAIN, minecraftAuth: DIST_MAIN },
+    paths: { plugins: DIST_MAIN, recordings: DIST_MAIN, minecraftAuth: DIST_MAIN, pluginData: DIST_MAIN },
     scriptOptions: { startTime: Date.now(), ips: [], disableConsolePrints: false },
     actions: [],
   };

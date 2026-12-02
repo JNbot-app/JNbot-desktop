@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import {
   LLM_STREAM_EVENT,
+  addUsage,
   llmAnswerText,
   llmProvider,
   parseLlmJson,
@@ -20,6 +21,7 @@ import {
   type LlmToolSpec,
   type LlmWritePluginInput,
 } from '../../../../common/llm';
+import { designBuild, type LlmBuildInput, type LlmBuildResult } from '../../../../common/builder/llm';
 import type { Address } from '../../../../common/messaging';
 import type { PluginOption } from '../../../../common/pluginOptions';
 import { presetValues } from '../../../../common/pluginPresets';
@@ -27,13 +29,13 @@ import { TRIGGER_ACTION_TYPES, TRIGGER_EVENTS, newTrigger, triggerProblem, type 
 import { backendMessaging } from '../../messaging';
 import type ScriptHandler from '../ScriptHandler';
 import type McpManager from '../mcp/McpManager';
-import { MCP_INSTRUCTIONS } from '../mcp/McpManager';
+import type { McpClientContext } from '../mcp/McpManager';
+import { MCP_GUIDE, MCP_INSTRUCTIONS } from '../mcp/McpManager';
 import { pluginOptionChoices } from '../pluginOptionChoices';
 import { describeOptions, groundOptionValues } from './groundOptions';
-import { PLUGIN_TOOLS, describePluginTool, jsonSchema, pluginSystemPrompt } from './pluginContext';
+import { PLUGIN_TOOLS, describePluginTool, jsonSchema, pluginSystemPrompt, profileUiSystemPrompt } from './pluginContext';
 import { STOPPED, bearer, claudeClient, completeClaude, completeOpenAi, fetchOpenAi } from './providers';
 
-const TERMINAL = ['succeeded', 'failed', 'denied', 'cancelled'];
 /** Listed models that can't chat (speech, images, embeddings...). */
 const NON_CHAT_MODEL = /embed|tts|audio|image|imagen|veo|banana|lyria|whisper|dall-e|moderation|transcribe|translate|realtime|live|aqa|robotics|computer-use|research|antigravity/i;
 /** Streamed text is batched so remote clients get a few messages a second, not one per token. */
@@ -165,10 +167,11 @@ export class LlmService {
     if (response.text.trim() || response.toolCalls.length) return response;
     options?.onEvent?.({ type: 'status', text: 'Asking for the final answer' });
     options?.onEvent?.({ type: 'turn' });
-    return this.call(
+    const retry = await this.call(
       { ...request, messages: [...request.messages, { role: 'user', content: 'You did not write an answer. Write your final answer now, in the requested format.' }] },
       options,
     );
+    return { ...retry, usage: addUsage(response.usage, retry.usage) };
   }
 
   private call(request: LlmRequest, options?: LlmCallOptions): Promise<LlmResponse> {
@@ -302,13 +305,18 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
    */
   writePlugin(input: LlmWritePluginInput, origin?: Address) {
     return this.streamed(origin, input.streamId, async (stream) => {
-      const type = input.scriptType === 'action' ? 'an action (runs on one connected bot)' : 'a normal plugin (owns its bot lifecycle)';
+      const profileUi = input.scriptType === 'profileUi';
+      const type = profileUi
+        ? 'a Profile UI extension'
+        : input.scriptType === 'action' ? 'an action (runs on one connected bot)' : 'a normal plugin (owns its bot lifecycle)';
       const request: LlmRequest = {
-        system: pluginSystemPrompt(input.description, (section) => this.mcp.getReference(section).content, this.config?.provider === 'ollama'),
+        system: profileUi
+          ? profileUiSystemPrompt()
+          : pluginSystemPrompt(input.description, (section) => this.mcp.getReference(section), this.config?.provider === 'ollama'),
         messages: [{
           role: 'user',
           content: input.source
-            ? `Change this plugin (${type}): ${input.description}\n\nCurrent source:\n\`\`\`js\n${input.source}\n\`\`\`${input.optionSchema ? `\n\nCurrent option schema:\n${JSON.stringify(input.optionSchema)}` : ''}`
+            ? `Change this ${profileUi ? 'extension' : 'plugin'} (${type}): ${input.description}\n\nCurrent source:\n\`\`\`${profileUi ? 'jsx' : 'js'}\n${input.source}\n\`\`\`${input.optionSchema ? `\n\nCurrent option schema:\n${JSON.stringify(input.optionSchema)}` : ''}${input.network?.length ? `\n\nCurrent allowed sites: ${JSON.stringify(input.network)}` : ''}`
             : `Write ${type}: ${input.description}`,
         }],
         tools: PLUGIN_TOOLS,
@@ -328,7 +336,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
         const draft = parsePluginDraft(await runLlmAgent((r, o) => this.complete(r, o), request, runTool, { ...stream.options, describeTool }));
         let problem: string;
         if (draft === 'missing') {
-          problem = 'Your reply had no ```js block. Reply again with the complete plugin source in a ```js block, plus the ```json block.';
+          problem = `Your reply had no \`\`\`${profileUi ? 'jsx' : 'js'} block. Reply again with the complete source in that block, plus the \`\`\`json block.`;
         } else {
           if (!draft.source) return draft;
           draft.scriptType ??= input.scriptType;
@@ -358,6 +366,11 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     });
   }
 
+  /** Design a building (or change `input.spec`) for the Builder; see common/builder/llm. */
+  build(input: LlmBuildInput, origin?: Address): Promise<LlmBuildResult> {
+    return this.streamed(origin, input.streamId, (stream) => designBuild((r, o) => this.complete(r, o), input, stream.options));
+  }
+
   /** Answer a question about a marketplace item from its description and code. */
   askAboutShare(input: { question: string; title?: string; description?: string; content?: string; streamId?: string }, origin?: Address): Promise<string> {
     return this.streamed(origin, input.streamId, (stream) => {
@@ -378,7 +391,7 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     const client = this.mcp.internalClient(`ai:${input.via}:${input.profileKey}`, `JNbot AI (${input.via})`, input.profileKey);
     const tools = this.mcp.tools(client);
     const request: LlmRequest = {
-      system: `${MCP_INSTRUCTIONS}\n\nYou are JNbot's assistant, asked by ${input.caller} through ${input.via}. Only use profileKey "${input.profileKey}". Write operations finish before you get their result. Answer briefly (under 1500 characters) and say what you did.`,
+      system: `${MCP_INSTRUCTIONS}\n\n${MCP_GUIDE}\n\nYou are JNbot's assistant, asked by ${input.caller} through ${input.via}. Only use profileKey "${input.profileKey}". Write operations finish before you get their result. Answer briefly (under 1500 characters) and say what you did.`,
       messages: [{ role: 'user', content: input.prompt }],
       tools: tools.map((tool): LlmToolSpec => ({
         name: tool.name,
@@ -389,20 +402,14 @@ Options: ${JSON.stringify(describeOptions(options, current, choices))}`,
     return runLlmAgent((r, o) => this.complete(r, o), request, async (call) => {
       const tool = tools.find(({ name }) => name === call.name);
       if (!tool) throw new Error(`Unknown tool ${call.name}`);
-      return this.settle(client.id, await tool.handler(tool.schema.parse(call.input) as Record<string, unknown>, client));
+      return this.settle(client, await tool.handler(tool.schema.parse(call.input) as Record<string, unknown>, client));
     }, { maxSteps: 20 });
   }
 
   /** Wait for an MCP write operation to finish so the model sees its result. */
-  private async settle(clientId: string, result: unknown) {
+  private async settle(client: McpClientContext, result: unknown) {
     const operationId = (result as { operationId?: string } | null)?.operationId;
-    if (!operationId) return result;
-    for (let waited = 0; waited < 60_000; waited += 300) {
-      const operation = this.mcp.getOperations().get(clientId, operationId);
-      if (!operation || TERMINAL.includes(operation.status)) return operation;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    return this.mcp.getOperations().get(clientId, operationId);
+    return operationId ? this.mcp.awaitOperation(client, operationId, 60_000) : result;
   }
 }
 

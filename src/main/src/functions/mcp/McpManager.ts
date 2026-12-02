@@ -1,8 +1,10 @@
+import { PROFILE_UI_TYPES } from '../../../../common/profileUiTypesSource';
+import { enabledExtensions } from '../../../../common/uiExtension';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app } from 'electron';
-import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
+import { app, nativeImage } from 'electron';
+import { createMcpHandler, InMemoryServerEventBus, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import type {
@@ -27,29 +29,43 @@ import { findPresetId, PRESET_OPTION } from '../../../../common/pluginPresets';
 import type { Device, FullLogMessage } from '../../types';
 import type ScriptHandler from '../ScriptHandler';
 import type Macros from '../Macros';
+import type { BuildSpec } from '../../../../common/builder/spec';
 import McpStorage from './McpStorage';
 import McpBotBridge from './McpBotBridge';
 import McpPluginInstaller from './McpPluginInstaller';
 import McpPluginService from './McpPluginService';
 import McpOperations from './McpOperations';
 import McpRelayClient, { type PairingFrame } from './McpRelayClient';
+import McpNotes from './McpNotes';
+import McpChanges from './McpChanges';
+import McpProfiles, { type AltsInput, type ProfileInput } from './McpProfiles';
+import { detectServer } from '../ServerDetector';
+import { getServerStatus } from '../minecraft/pingServer';
+import { saturatedColor } from '../../../../common/iconColor';
+import { applyServerDetection, type ServerDetectionDraft } from '../../../../common/serverDetection';
+import { diagnoseRun } from './McpDiagnostics';
+import McpRecordings, { type ReadRecordingArgs } from './McpRecordings';
+import McpMarketplace, { type MarketSearchArgs } from './McpMarketplace';
+import { McpAppServices, type AppPage } from './McpAppServices';
+import { McpMinecraftClient, type ClientControlAction } from './McpMinecraftClient';
+import { McpMinecraftLauncher } from './McpMinecraftLauncher';
+import { McpMinecraftServer } from './McpMinecraftServer';
+import { builderGuide, buildStructure, listBuilds, saveBuild, type BuildToolArgs } from './McpBuilder';
+import { backendMessaging } from '../../messaging';
 import { consumeRateLimit, redactMcpValue, sanitizeError } from './security';
 import { PLUGIN_API_TYPES } from '../../../../common/pluginApiTypesSource';
-import { PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
+import { PLUGIN_AI_GUIDE, PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
 import {
   JNBOT_MCP_CONTEXT,
   JNBOT_REFERENCE_SECTION_IDS,
   JNBOT_REFERENCE_SECTION_MARKERS,
-  type JnbotReferenceSection,
 } from '../../../../common/pluginMcpReferenceSource';
 import {
+  BOT_ACTIONS,
   createMcpTools,
   type McpClientContext,
   type McpPack,
   type McpToolDefinition,
-  MOVE_ACTION_MAP,
-  INTERACTION_ACTION_MAP,
-  INVENTORY_ACTION_MAP,
 } from './McpTools';
 
 export type { McpClientContext, McpPack, McpToolDefinition } from './McpTools';
@@ -64,13 +80,100 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 120;
 const READ_TIMEOUT_MS = 5_000;
-export const MCP_INSTRUCTIONS = `Use stable { profileKey, account } bot targets returned by get_jnbot_context. When a user names an alt that is not an active bot, call get_jnbot_context with its profileKey and accountQuery before asking the user for the account name; stored alts belong to profiles. Use the returned account match with join_bot. Writes return an operationId immediately; call get_operation until it is terminal and never resubmit a pending write. Internal numeric IDs do not exist in this API. To react to the game (a server reply, a kick, a window opening) call wait_for_event instead of polling get_bot_state; get_bot_state with include ["events"] explains recent kicks, deaths and disconnects. leave_bot, send_bot_chat and run_plugin action mode accept accounts (["*"] = every active bot) to act on several bots at once.
+/** How long a write waits for its result before it returns as pending. */
+const INLINE_WAIT_MS = 12_000;
+const TERMINAL: McpOperation['status'][] = ['succeeded', 'failed', 'denied', 'cancelled'];
+/**
+ * Sent with every session, so it stays short: some clients cut instructions
+ * off after about 2,000 characters. The details live in MCP_GUIDE, read on
+ * demand with get_jnbot_reference section "guide".
+ */
+export const MCP_INSTRUCTIONS = `JNbot runs Minecraft bots ("alts") for the user. Start with get_jnbot_context. Before a larger task (writing a plugin, recordings, debugging, automations, profiles) read get_jnbot_reference section "guide" once.
 
-Triggers and chains: get_plugin mode "automations" lists a profile's triggers and chains; save_automation creates, updates or deletes them; run a chain with run_plugin pluginId "chain:<id>". Plugin options can have presets: read them with get_plugin mode "options", write one with save_plugin mode "options" and preset, and run one with run_plugin preset.
+Talk like a friend who plays Minecraft but does not code: short plain sentences, no code, JSON, ids or tool names unless asked. Use app names (profile, alt, plugin, chain). Look things up yourself instead of asking; when you must ask, ask one thing with 2-4 concrete choices, your suggestion first.
 
-Plugin workflow: when the user asks to create or change a plugin or action, first call get_plugin with mode "authoring" and get_jnbot_reference for any API section you do not know. Infer options for user-adjustable behaviour and include optionSchema with the source. Then call save_plugin; do not merely provide source code. Use scriptType "action" only for an action with async function main(bot, settings, args = []). Poll get_operation and report the installed pluginId or approval/validation result.
+Be safe and predictable: you may join an alt and open menus, chat or scoreboards to inspect unknown server details, but never buy, sell, trade, drop, click confirm, create/remove alts, or edit profiles unless the user explicitly asked. Before deleting anything, stopping a running plugin, disconnecting bots or changing many alts, explain what will happen and wait for a yes.
 
-${JNBOT_MCP_CONTEXT}`;
+Changes wait for their result. When one returns awaiting_approval, tell the user once to approve it in JNbot (AI Assistants → Approvals), then keep calling get_operation (waits 15 s per call) until done; do not end your turn to wait or resubmit a pending change.
+
+Work autonomously and verify: when something fails or is stuck, call diagnose_run, inspect with get_bot_state (waitFor reacts to events instead of polling) and inspect_world, fix the cause and check again. Never ask the user to paste code, logs or errors.
+
+Make every change yourself with the tools (plugins, builds, profiles, settings): never tell the user to copy, paste or edit code, specs or settings. To change something that exists, read it first, then save or patch it. If no tool can do it, say so.
+
+Solve requests with what exists first (plugins, actions, chains, triggers, schedules, cooldowns, presets, then marketplace) before writing a new plugin. Save useful server facts with notes (menu titles, commands, item formats). Every change can be undone with changes.`;
+
+/** The full working guide, returned by get_jnbot_reference section "guide". */
+export const MCP_GUIDE = `# Working with JNbot
+
+## Words the user knows
+- Profile: one Minecraft server setup with its own alts, settings and automations. Use its "name", not profileKey.
+- Plugin: a program that does a job (e.g. farming). Action: a small plugin that does one thing on one online bot, used as a step in chains and triggers.
+- Chain: actions that run step by step on each selected alt in turn. Optional setup code tunes the chain per alt.
+- Trigger: "when something happens to a bot (chat, kick, low health…), do something".
+- Cooldown: a timer a plugin sets (e.g. daily kit). Auto-run runs the plugin when ready.
+- Schedule: runs a plugin or chain at a set time, once or repeating.
+- Preset: a saved set of settings for a plugin, picked per run.
+- Recording: the user performing a task by hand in the Minecraft client (language "recording").
+Say "the change" for an operation, "the plugin that's running" for a run, "settings" for options. Times are local ("now" in get_plugin mode "automations"); say "tomorrow at 9:00", not timestamps. When done, say in 1–2 sentences what changed and where to find it (Plugins, Dashboard for chains/cooldowns/schedules, Triggers).
+
+## Bots & inspection
+- Targets are { profileKey, account }. Find stored alts with get_alts (query), connect with control_bot action "join", and use control_bot for chat, movement, world and inventory actions. accounts ["*"] = every online bot.
+- get_bot_state returns connection, health, position, gamemode, held item and any open window (title + items). include adds chat, inventory, players, events (kicks/deaths/disconnects/errors) or scoreboard. waitFor waits for the next event instead of polling.
+
+## Automations
+- get_plugin mode "automations" lists triggers, chains, cooldowns, schedules, alt tags and trigger events; save_automation creates, updates or deletes each. Run a chain with run_plugin pluginId "chain:<id>"; its options use get_plugin/save_plugin mode "options" with pluginId "chain:<id>".
+- Prefer chain setup code over a new plugin when only tweaking existing steps (read ChainAPI in get_jnbot_reference "pluginApi").
+- "Every day at 8" = schedule; "again as soon as it's ready" = auto-run on its cooldown.
+- Presets: read/write via get_plugin/save_plugin mode "options" with preset, run via run_plugin preset.
+
+## Profiles and alts
+- get_profile lists profiles and shows settings; save_profile creates, copies or edits one (read it first, change only what was asked). Marketplace profiles are read-only: offer an editable copy (copyFrom).
+- New server: save_profile with host and detect (joins a bot to detect gamemodes, join methods, version, onlineMode). A premium server returns needsAccount: ask which premium alt to use and retry with detect.account.
+- save_alts adds, edits or removes alts and tags (all or nothing). Passwords cannot be read or set here. Bulk import: write a plugin calling script.requestAltUpdate.
+- Profile settings (version, delays, proxy, kick rules): get_profile shows appSettings; save_app_settings changes them. App-wide settings (theme, pathfinder, notifications, logging) are read-only in get_profile without profileKey.
+
+## Marketplace
+Check get_marketplace before writing something new and read similar items as examples. Tell the user what you found and ask before installing with install_marketplace_item.
+
+## Writing plugins
+- Read get_jnbot_reference "authoring" first, and any API section you need (botApi, pluginApi, aiApi, etc.). Add options for anything the user may want to change, then save with save_plugin; never just paste code. scriptType "action" is only for async function main(bot, settings, args = []).
+- Never guess server formats (menus, chat, scoreboards, signs). Check notes first. If unknown, join with the testing alt (from notes "alt for testing", or ask once and save it), open the menu/command, read it with get_bot_state or inspect_world, and close the menu. Looking is strictly read-only: never click, buy, sell, confirm, trade, drop or use anything while looking. Ask first if getting there could cost something.
+- Save what you learned with notes, write the plugin for that exact format, then test: run_plugin → diagnose_run → fix what fails. When editing an existing plugin, use save_plugin edits (find/replace) and keep its structure simple.
+
+## Debugging (stuck or failing)
+- Call diagnose_run with only profileKey first: it picks the most recent failure (recentProblems survive restarts), else the active run or online bots. Never ask the user for code or logs.
+- If nothing failed recently, reproduce it: run_plugin, then diagnose_run with its pluginId.
+- Code error in an editable plugin: read source (get_plugin mode "source"), explain plainly, fix with save_plugin edits.
+- Repeating/stalled logs without errors: inspect the bot live (get_bot_state with events/chat/scoreboard, inspect_world, waitFor) and compare with what the code expects.
+- Fix with the smallest change (unstick bot, change setting, restart, or edit code if editable). Profile/built-in plugins are read-only: adjust settings or give a short bug report. Verify after fixing.
+
+## Recordings, Profile UI & other tools
+- **Recordings**: Turning a player recording into a general plugin → read get_jnbot_reference "recordings" and inspect with read_recording (never get_plugin source).
+- **Profile UI**: Custom JSX views in the app (dashboard, player profile, bot tab, sidebar page) → read get_jnbot_reference "profileUi".
+- **Other tools**: minecraft_launcher (versions, Fabric mods/modpacks, launch/stop, crash_report), minecraft_client (live client state/control, recordings, replays, AI brain), minecraft_server (local/hosted servers, console, Modrinth plugins, invites), app_services (Proxy & Discord bot), build_structure (Builder schematics; read "builder"), navigate (open a page in JNbot).
+- **Memory & undo**: Save reusable server facts with notes (short, no passwords/keys). Undo assistant changes with changes.`;
+
+/** Workflow guide for turning recordings into plugins, returned by get_jnbot_reference "recordings". */
+export const MCP_RECORDINGS_GUIDE = `# Plugins from recordings
+
+A recording is the user doing a task by hand; replaying it repeats exact moves, which breaks when anything moved.
+- Find recordings with get_plugin mode "list" (language "recording"). Always read them with read_recording (never get_plugin source): start with summary (1–2k tokens), then timeline or steps only for gaps, and other takes to see what stays the same.
+- Extract the goal and rule, not raw coordinates: which targets were acted on (and which similar ones were skipped), how the next target was picked (usually nearest), when the player stopped, and what came before/after. Match menus by title and item name, never slot numbers. If it stopped with work left nearby, it was cut short.
+- Make variable parts options with recorded values as defaults: target types, search radius (slightly beyond how far the player went), commands, menu titles, item names, counts and delays.
+- Write a BotMachine with one task per repeated action, guarded on what the bot observes, using bot.findBlockGroups, bot.goto and bot.mine. Explain plainly what it will do and what you assumed, then save and test it.`;
+
+/** Workflow guide prepended to get_jnbot_reference "profileUi". */
+export const MCP_PROFILE_UI_GUIDE = `# Profile UI plugins
+
+A Profile UI plugin gives a profile custom views in the app: player profile, dashboard section, bot panel tab, or full sidebar page (stats, leaderboards, plugin dashboards, quick buttons).
+- JSX with built-in components and hooks (no HTML, no imports). Save with save_plugin scriptType "profileUi" and network (allowed API hosts).
+- Enable/disable for any profile (including built-in/marketplace) with save_plugin mode "extension"; editable profiles can also set save_profile profileUi.
+- Pair a bot plugin with a UI extension using script.ui.set(key, value) and usePluginData(pluginId, key). For live bot state, use selective useBotData(username, 'info' | 'inventory' | 'chat') only where needed.
+- Put API keys and choices in options (secret: true for keys). When a required option is empty, show a short message with a Button calling app.openOptions().
+- Set a sensible useFetch staleTime (minutes for stats) to avoid burning API rate limits. Use usePlatform() for narrow mobile layouts.
+- save_plugin renders every view with sample data and returns render errors; fix and re-save. For runtime errors after saving, call diagnose_run with the extension's pluginId. Tell the user where to find it.
+
+`;
 
 export function serializeMcpRunLogs(logs: FullLogMessage[], limit = 200) {
   return logs.slice(-Math.min(Math.max(limit, 1), 500)).map(
@@ -86,6 +189,14 @@ export function asStructuredContent(result: unknown): Record<string, unknown> {
 }
 
 /** Stateless Streamable HTTP MCP endpoint backed by normal JNbot clients. */
+/** `["*"]` (or any list containing it) grants every profile; a grant needs at least one profile. */
+export function profileGrant(profileKeys: string[]): '*' | string[] {
+  if (profileKeys.includes('*')) return '*';
+  const keys = [...new Set(profileKeys.filter(Boolean))];
+  if (!keys.length) throw new Error('Choose at least one profile.');
+  return keys;
+}
+
 export class McpManager {
   private readonly storage = new McpStorage();
   private readonly botBridge: McpBotBridge;
@@ -98,12 +209,29 @@ export class McpManager {
   private readonly activeClientIds = new Set<string>();
   private readonly relayPairings = new Map<string, PairingFrame>();
   private readonly relayClient: McpRelayClient;
+  private readonly notes: McpNotes;
+  private readonly changes: McpChanges;
+  private readonly profiles: McpProfiles;
+  private readonly recordings: McpRecordings;
+  private readonly marketplace = new McpMarketplace(() => this.scriptHandler.clientEvents.shares);
+  private readonly appServices: McpAppServices;
+  private readonly mcClient: McpMinecraftClient;
+  private readonly mcLauncher: McpMinecraftLauncher;
+  private readonly mcServer: McpMinecraftServer;
+  /** Delivers resource updates to clients listening with `subscriptions/listen`. */
+  private readonly bus = new InMemoryServerEventBus();
+  private readonly fingerprints = new Map<string, string>();
+  private watchTimer?: NodeJS.Timeout;
   private relayConnected = false;
   private server?: http.Server;
   private endpoint?: string;
   private mode: McpStatus['mode'] = 'off';
   private sessionStartedAt?: number;
   private readonly docs: string;
+
+  private pendingBuild?: BuildSpec;
+  private currentBuild?: BuildSpec;
+  private saveBuildTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly scriptHandler: ScriptHandler,
@@ -112,6 +240,17 @@ export class McpManager {
     this.botBridge = new McpBotBridge(scriptHandler);
     this.pluginInstaller = new McpPluginInstaller(macros, this.storage.directory);
     this.plugins = new McpPluginService(scriptHandler);
+    this.notes = new McpNotes(this.storage.directory);
+    this.profiles = new McpProfiles(scriptHandler);
+    this.appServices = new McpAppServices(scriptHandler);
+    this.mcClient = new McpMinecraftClient(scriptHandler);
+    this.mcLauncher = new McpMinecraftLauncher(scriptHandler);
+    this.mcServer = new McpMinecraftServer(scriptHandler);
+    this.recordings = new McpRecordings(
+      (id) => scriptHandler.automationService.get(id),
+      (id) => scriptHandler.automationService.takesDir(id),
+    );
+    this.changes = new McpChanges(this.storage.directory, macros, this.plugins, this.profiles.snapshotters);
     this.docs = `${PLUGIN_AUTHORING_GUIDE}\n\n${PLUGIN_API_TYPES}`;
     this.relayClient = new McpRelayClient(
       this.storage,
@@ -123,6 +262,11 @@ export class McpManager {
       },
       (clientId) => this.clientById(clientId),
     );
+    // AI access stays on across restarts, so connected assistants keep working.
+    const { autoStart } = this.storage;
+    if (autoStart) {
+      this.enable(autoStart).catch((error) => console.error('[MCP] Auto start failed:', error));
+    }
   }
 
   // ===========================================================================
@@ -212,23 +356,32 @@ export class McpManager {
 
     this.endpoint = `http://127.0.0.1:${address.port}/mcp`;
     this.sessionStartedAt = Date.now();
+    this.storage.autoStart = mode;
     this.writeRuntimeDiscovery();
 
     if (mode === 'remote') {
       this.relayClient.start();
     }
+    this.watchTimer = setInterval(() => this.publishResourceUpdates(), 2_000);
 
     this.emitActivity();
     return { status: this.status(), endpoint: this.endpoint };
   }
 
   async disable(): Promise<McpStatus> {
+    this.storage.autoStart = undefined;
+    return this.stop();
+  }
+
+  private async stop(): Promise<McpStatus> {
     const server = this.server;
     this.server = undefined;
     this.endpoint = undefined;
     this.mode = 'off';
     this.sessionStartedAt = undefined;
     this.removeRuntimeDiscovery();
+    clearInterval(this.watchTimer);
+    this.fingerprints.clear();
     this.relayClient.stop();
     this.relayConnected = false;
     this.pending.clear();
@@ -244,13 +397,25 @@ export class McpManager {
     return this.status();
   }
 
+  /** Swap the relay link for a new one. Assistants re-add it and pair again. */
+  resetRemoteLink(): McpStatus {
+    const restart = this.mode === 'remote';
+    if (restart) this.relayClient.stop();
+    this.relayPairings.clear();
+    this.storage.resetInstallationId();
+    if (restart) this.relayClient.start();
+    this.emitActivity();
+    return this.status();
+  }
+
   async emergencyStop(): Promise<McpStatus> {
     this.botBridge.emergencyStop();
     return this.disable();
   }
 
   close(): void {
-    void this.disable();
+    // Quitting keeps the auto start choice.
+    void this.stop();
   }
 
   // ===========================================================================
@@ -258,11 +423,7 @@ export class McpManager {
   // ===========================================================================
 
   createClient(input: { name: string; provider: McpClientGrant['provider']; profileKeys: string[] }) {
-    const profiles = input.profileKeys.includes('*') ? '*' : input.profileKeys;
-    if (profiles !== '*' && profiles.length === 0) {
-      throw new Error('Choose at least one profile.');
-    }
-
+    const profiles = profileGrant(input.profileKeys);
     const device = this.scriptHandler.deviceHandler.createDevice(input.name, {
       profiles,
       permissionMask: DEFAULT_REMOTE_PERMISSIONS,
@@ -285,7 +446,7 @@ export class McpManager {
 
     const permissions = normalizePermissions({
       ...device.permissions,
-      profiles: update.profileKeys ?? device.permissions.profiles,
+      profiles: update.profileKeys ? profileGrant(update.profileKeys) : device.permissions.profiles,
       mcp: this.permissionsFromLegacy(update, device.permissions),
     });
 
@@ -413,12 +574,18 @@ export class McpManager {
     if (pairing) {
       this.relayPairings.delete(operationId);
       if (approved) {
-        const client = this.createClient({
-          name: pairing.clientName,
-          provider: /chatgpt/i.test(pairing.clientName) ? 'chatgpt' : /claude/i.test(pairing.clientName) ? 'claude' : 'custom',
-          profileKeys: profileKeys?.length ? profileKeys : [this.scriptHandler.settings.bootstrapProfileKey],
-        });
-        this.relayClient.sendPairingDecision(pairing.pairingId, true, client.client.id, pairing.requestedScopes);
+        // Reconnecting the same assistant keeps its existing client and permissions.
+        const existing = this.clients().find(({ name }) => name === pairing.clientName);
+        const clientId = existing
+          ? profileKeys?.length
+            ? this.updateClient(existing.id, { profileKeys }).id
+            : existing.id
+          : this.createClient({
+              name: pairing.clientName,
+              provider: /chatgpt/i.test(pairing.clientName) ? 'chatgpt' : /claude/i.test(pairing.clientName) ? 'claude' : 'custom',
+              profileKeys: profileKeys?.length ? profileKeys : [this.scriptHandler.settings.bootstrapProfileKey],
+            }).client.id;
+        this.relayClient.sendPairingDecision(pairing.pairingId, true, clientId, pairing.requestedScopes);
       } else {
         this.relayClient.sendPairingDecision(pairing.pairingId, false);
       }
@@ -490,6 +657,7 @@ export class McpManager {
 
       const handler = createMcpHandler(() => this.createServer(client), {
         legacy: 'stateless',
+        bus: this.bus,
       });
       await toNodeHandler(handler)(request, response, body);
     } catch (error) {
@@ -509,6 +677,7 @@ export class McpManager {
     );
 
     for (const tool of this.tools(client)) {
+      const readOnly = Boolean(tool.readOnly);
       server.registerTool(
         tool.name,
         {
@@ -516,22 +685,27 @@ export class McpManager {
           description: tool.description,
           inputSchema: tool.schema,
           annotations: {
-            readOnlyHint: Boolean(tool.readOnly),
-            destructiveHint: !tool.readOnly,
-            openWorldHint: !tool.readOnly,
+            readOnlyHint: readOnly,
+            destructiveHint: readOnly ? false : (tool.destructive ?? true),
+            idempotentHint: tool.idempotent ?? readOnly,
+            openWorldHint: tool.openWorld ?? false,
           },
         },
         async (raw) => {
           try {
             const result = await tool.handler(raw as Record<string, unknown>, client);
-            const structuredContent = asStructuredContent(result);
-            return {
-              content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
-              structuredContent,
-            };
+            // Text results (docs) go out as-is; JSON-escaping them costs tokens and some clients misread them.
+            const text = typeof result === 'string' ? result : JSON.stringify(asStructuredContent(result));
+            return { content: [{ type: 'text', text }] };
           } catch (error) {
             console.error(`[MCP] Tool ${tool.name} failed:`, error);
-            throw error;
+            const payload = error instanceof McpInputError && error.details
+              ? { error: error.message, ...error.details }
+              : { error: sanitizeError(error) };
+            return {
+              content: [{ type: 'text', text: JSON.stringify(asStructuredContent(payload)) }],
+              isError: true,
+            };
           }
         },
       );
@@ -539,6 +713,7 @@ export class McpManager {
 
     this.registerResources(server, client);
     this.registerPrompts(server, client);
+    server.server.registerCapabilities({ resources: { subscribe: true } });
     return server;
   }
 
@@ -549,9 +724,10 @@ export class McpManager {
         `reference-${section}`,
         `jnbot://reference/${section}`,
         { title: `JNbot reference: ${section}`, mimeType: 'text/plain' },
-        async (uri) => ({ contents: [{ uri: uri.href, text: this.getReference(section).content }] }),
+        async (uri) => ({ contents: [{ uri: uri.href, text: this.getReference(section) }] }),
       );
     }
+    if (client.permissions.mcp.observe === 'allow') this.registerLiveResources(server, client);
     if (client.permissions.mcp.plugins === 'deny') return;
     server.registerResource(
       'plugin-source',
@@ -571,6 +747,93 @@ export class McpManager {
     );
   }
 
+  /**
+   * Live profile and bot data. Clients that listen get `resources/updated`
+   * when it changes (see publishResourceUpdates).
+   */
+  private registerLiveResources(server: McpServer, client: McpClientContext) {
+    const json = (uri: URL, value: unknown) => ({
+      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(value) }],
+    });
+    const profileResource = (name: string, title: string, read: (profileKey: string) => unknown | Promise<unknown>) =>
+      server.registerResource(
+        `profile-${name}`,
+        new ResourceTemplate(`jnbot://profiles/{profileKey}/${name}`, {
+          list: async () => ({
+            resources: this.allowedProfiles(client).map((profileKey) => ({
+              uri: `jnbot://profiles/${encodeURIComponent(profileKey)}/${name}`,
+              name: `${title}: ${profileKey}`,
+              mimeType: 'application/json',
+            })),
+          }),
+        }),
+        { title, mimeType: 'application/json' },
+        async (uri, variables) => {
+          const profileKey = decodeURIComponent(String(variables.profileKey));
+          this.assertProfile(client, profileKey);
+          return json(uri, await read(profileKey));
+        },
+      );
+    profileResource('status', 'Bots and running plugins', (profileKey) => this.botBridge.context([profileKey])[0]);
+    profileResource('logs', 'Recent logs', (profileKey) =>
+      serializeMcpRunLogs(this.runtimeFor(client, profileKey).consoleHandler.getAllLogs(), 100));
+    profileResource('notes', 'Notes', (profileKey) => this.notes.list(profileKey));
+    server.registerResource(
+      'bot',
+      new ResourceTemplate('jnbot://bots/{profileKey}/{account}', {
+        list: async () => ({
+          resources: this.allowedProfiles(client).flatMap((profileKey) =>
+            this.botBridge.activeAccounts(profileKey).map((account) => ({
+              uri: this.botUri(profileKey, account),
+              name: `${account} (${profileKey})`,
+              mimeType: 'application/json',
+            }))),
+        }),
+      }),
+      { title: 'Bot state, chat and events', mimeType: 'application/json' },
+      async (uri, variables) => json(uri, await this.readState(client, {
+        profileKey: decodeURIComponent(String(variables.profileKey)),
+        account: decodeURIComponent(String(variables.account)),
+        include: ['chat', 'events'],
+      })),
+    );
+  }
+
+  private botUri(profileKey: string, account: string) {
+    return `jnbot://bots/${encodeURIComponent(profileKey)}/${encodeURIComponent(account)}`;
+  }
+
+  /** Tells listening clients which live resources changed. Cheap: main-process data only. */
+  private publishResourceUpdates() {
+    if (!this.bus.listenerCount) {
+      this.fingerprints.clear();
+      return;
+    }
+    const seen = new Set<string>();
+    const update = (uri: string, fingerprint: string) => {
+      seen.add(uri);
+      const previous = this.fingerprints.get(uri);
+      this.fingerprints.set(uri, fingerprint);
+      if (previous !== undefined && previous !== fingerprint) this.bus.publish({ kind: 'resource_updated', uri });
+    };
+    for (const profile of this.botBridge.listProfiles()) {
+      const key = encodeURIComponent(profile.profileKey);
+      const bots = this.botBridge.listBots(profile.profileId);
+      const runs = this.botBridge.listActiveRuns(profile.profileId);
+      update(`jnbot://profiles/${key}/status`, JSON.stringify([
+        bots.map((bot) => [bot.username, bot.status]),
+        runs.map((run) => [run.instanceId, run.name]),
+      ]));
+      const lastLog = this.scriptHandler.getRuntime(profile.profileId).consoleHandler.getConsole().at(-1);
+      update(`jnbot://profiles/${key}/logs`, String(lastLog?.[4] ?? 0));
+      for (const bot of bots) update(this.botUri(profile.profileKey, bot.username), String(bot.status));
+    }
+    for (const uri of this.fingerprints.keys()) if (!seen.has(uri) && uri.startsWith('jnbot://bots/')) {
+      this.fingerprints.delete(uri);
+      this.bus.publish({ kind: 'resource_updated', uri });
+    }
+  }
+
   /** Ready-made workflows that show up as slash commands in MCP clients. */
   private registerPrompts(server: McpServer, client: McpClientContext) {
     const prompt = (name: string, title: string, description: string, text: (args: Record<string, string>) => string) =>
@@ -581,13 +844,17 @@ export class McpManager {
       );
     if (client.permissions.mcp.plugins === 'deny') return;
     prompt('write-plugin', 'Write a plugin', 'Create a JNbot plugin or action from a description.', ({ request }) =>
-      `Create a JNbot plugin: ${request}\n\nFirst call get_plugin mode "authoring", read any reference section you need, add options for adjustable behaviour, then save it with save_plugin.`);
+      `Create a JNbot plugin: ${request}\n\nFirst read get_jnbot_reference sections "guide" and "authoring" and any API section you need, add options for adjustable behaviour, save it with save_plugin and test it.`);
+    prompt('plugin-from-recording', 'Plugin from a recording', 'Turn something you recorded into a plugin that also works when things are somewhere else.', ({ request }) =>
+      `Make a JNbot plugin from my recording: ${request}\n\nRead get_jnbot_reference section "recordings". Find the recording with get_plugin mode "list" (language "recording"; if I did not say which, take the most recently edited one) and read it with read_recording. Work out the goal behind what I did, not the exact moves, then write the plugin.`);
     prompt('create-trigger', 'Create a trigger', 'Create a trigger that reacts to a bot event.', ({ request }) =>
       `Create a JNbot trigger: ${request}\n\nCall get_jnbot_context and get_plugin mode "automations" first, then save it with save_automation.`);
     prompt('build-chain', 'Build a chain', 'Build a chain of actions that runs on every selected alt.', ({ request }) =>
-      `Build a JNbot chain: ${request}\n\nCall get_jnbot_context and get_plugin mode "actions" for the available actions, then save it with save_automation.`);
-    prompt('debug-run', 'Debug a run', 'Find out why a plugin run failed and fix it.', ({ request }) =>
-      `Help me debug this JNbot plugin run: ${request}\n\nUse get_jnbot_context to find the run, get_run with logs: true for its logs, get_plugin mode "source" for the code, then explain the cause and propose a fix with save_plugin dryRun.`);
+      `Build a JNbot chain: ${request}\n\nCall get_jnbot_context, get_plugin mode "actions" for the available actions and mode "automations" for alt tags. Use setup code only when the steps alone cannot do it. Then save it with save_automation.`);
+    prompt('schedule', 'Schedule a plugin', 'Run a plugin or chain at a set time, or whenever its cooldown is ready.', ({ request }) =>
+      `Set this up in JNbot: ${request}\n\nCall get_jnbot_context and get_plugin modes "list" and "automations". Use a schedule for fixed times, or turn on auto-run on an existing cooldown for "as soon as it's ready", then save it with save_automation.`);
+    prompt('debug-run', 'Fix a stuck plugin', 'Find out why a plugin or bot is stuck, shows errors or is not working, and fix it.', ({ request }) =>
+      `Help me with this in JNbot: ${request}\n\nDo not ask me for code or logs: call get_jnbot_context (see recentProblems and activeRuns), then diagnose_run, and read the plugin source with get_plugin mode "source" if the code is wrong. Explain the cause simply, fix it with the smallest change (help the bot, change a setting, restart, or edit the code only if the plugin is editable), and check again that it works.`);
   }
 
   tools(client: McpClientContext): McpToolDefinition[] {
@@ -598,15 +865,17 @@ export class McpManager {
   // Tool Execution Helpers
   // ===========================================================================
 
-  submit(
+  async submit(
     client: McpClientContext,
     tool: string,
     pack: McpPack,
     target: McpBotTarget | undefined,
     args: Record<string, unknown>,
     execute: () => Promise<unknown>,
+    options: { summary?: string; requireApproval?: boolean } = {},
   ) {
     const profileKey = target?.profileKey ?? (typeof args.profileKey === 'string' ? args.profileKey : undefined);
+    // Profile edits work on closed profiles too; bot tools check for a running profile themselves.
     if (profileKey) this.assertProfile(client, profileKey);
 
     const policy = client.permissions.mcp[pack] as McpPermission;
@@ -621,8 +890,8 @@ export class McpManager {
       target,
       args,
       requestKey: typeof args.requestKey === 'string' ? args.requestKey : undefined,
-      summary: this.summary(tool, target),
-      requiresApproval: policy === 'ask',
+      summary: options.summary ?? this.summary(tool, target),
+      requiresApproval: policy === 'ask' || !!options.requireApproval,
       execute: safeExecute,
     });
 
@@ -636,24 +905,52 @@ export class McpManager {
 
     this.record(client.id, operation, operation.status === 'awaiting_approval' ? 'approval_required' : 'allowed');
     this.emitActivity();
-    return operation;
+    return this.awaitOperation(client, operation.operationId, INLINE_WAIT_MS);
   }
 
-  actionOperation(
-    client: McpClientContext,
-    tool: string,
-    args: Record<string, unknown>,
-    actionId: string,
-    input?: Record<string, unknown>,
-  ) {
+  /**
+   * Waits for an operation and returns only what the model needs: the result,
+   * the error, or how to keep waiting.
+   */
+  async awaitOperation(client: McpClientContext, operationId: string, ms: number) {
+    const operation = await this.operations.wait(client.id, operationId, ms);
+    if (!operation) throw new McpInputError('Unknown operationId.', { field: 'operationId', correction: 'Use the operationId of a pending change from this conversation; finished changes are kept for an hour.' });
+    const { status, summary, result, error } = operation;
+    if (status === 'succeeded') return { status, ...(result === undefined ? {} : { result }) };
+    if (TERMINAL.includes(status))
+      return { status, summary, error: error ?? { code: status, message: status === 'denied' ? 'The user denied this change.' : 'The change was cancelled.' } };
+    return {
+      status,
+      operationId,
+      summary,
+      next: status === 'awaiting_approval'
+        ? 'Waiting for the user to approve it in JNbot (AI Assistants → Approvals). Tell them once, then call get_operation with this operationId until it is done.'
+        : 'Still running. Call get_operation with this operationId; it waits for the result.',
+    };
+  }
+
+  /** control_bot: one action on one or more bots. */
+  controlBot(client: McpClientContext, args: Record<string, unknown>) {
+    const action = String(args.action);
+    const input = (args.input as Record<string, unknown> | undefined) ?? {};
+    const join = action === 'join';
+    // A join may name stored alts that are not online, so `*` only means online bots.
     const targets = this.targets(args);
+    const what = action === 'chat' ? `say "${String(input.message ?? '').slice(0, 80)}"` : action.replace(/_/g, ' ');
     return this.submit(
       client,
-      tool,
+      'control_bot',
       'control',
       this.operationTarget(targets),
       args,
-      () => this.forEachTarget(targets, (target) => this.botBridge.action(target, actionId, input ?? {})),
+      () => this.forEachTarget(targets, (target) => join
+        ? this.botBridge.joinLogical(client.id, this.runtimeFor(client, target.profileKey), target, {
+            version: input.version ? String(input.version) : undefined,
+            login: input.login === undefined ? true : Boolean(input.login),
+            gamemode: input.gamemode ? String(input.gamemode) : undefined,
+          })
+        : this.botBridge.action(target, BOT_ACTIONS[action].id, input)),
+      { summary: `${targets.length === 1 ? targets[0].account : `${targets.length} bots`}: ${what}` },
     );
   }
 
@@ -688,18 +985,6 @@ export class McpManager {
     };
   }
 
-  moveAction(value: string): string {
-    return MOVE_ACTION_MAP[value];
-  }
-
-  interactionAction(value: string): string {
-    return INTERACTION_ACTION_MAP[value];
-  }
-
-  inventoryAction(value: string): string {
-    return INVENTORY_ACTION_MAP[value];
-  }
-
   target(args: Record<string, unknown>): McpBotTarget {
     return {
       profileKey: String(args.profileKey),
@@ -707,34 +992,34 @@ export class McpManager {
     };
   }
 
-  joinInput(args: Record<string, unknown>) {
-    return {
-      version: args.version ? String(args.version) : undefined,
-      login: args.login === undefined ? true : Boolean(args.login),
-      gamemode: args.gamemode ? String(args.gamemode) : undefined,
-    };
-  }
-
-  async readState(client: McpClientContext, target: McpBotTarget, include: string[] = [], since?: string) {
+  async readState(client: McpClientContext, args: Record<string, unknown>) {
+    const target = this.target(args);
     this.assertProfile(client, target.profileKey);
+    const include = (args.include as string[] | undefined) ?? [];
+    const since = args.since as string | undefined;
+    // The event first, then the state it left the bot in.
+    const event = args.waitFor ? await this.botBridge.wait(target, args.waitFor as Record<string, unknown>) : undefined;
     const optional = (key: string, read: () => Promise<unknown>) =>
       include.includes(key) ? read() : Promise.resolve(undefined);
-    const [state, chat, inventory, players, events] = await this.withReadTimeout(
+    const [state, chat, inventory, players, events, scoreboard] = await this.withReadTimeout(
       Promise.all([
         this.botBridge.state(target),
         optional('chat', () => this.botBridge.chat(target, { limit: 100, cursor: since })),
         optional('inventory', () => this.botBridge.inventory(target)),
         optional('players', () => this.botBridge.players(target)),
         optional('events', () => this.botBridge.events(target, { cursor: since })),
+        optional('scoreboard', () => this.botBridge.scoreboard(target)),
       ]),
     );
 
     return this.publicValue({
+      ...(event === undefined ? {} : { event }),
       state,
       ...(chat === undefined ? {} : { chat }),
       ...(inventory === undefined ? {} : { inventory }),
       ...(players === undefined ? {} : { players }),
       ...(events === undefined ? {} : { events }),
+      ...(scoreboard === undefined ? {} : { scoreboard }),
     });
   }
 
@@ -769,31 +1054,54 @@ export class McpManager {
   getPlugin(client: McpClientContext, args: Record<string, unknown>) {
     const mode = String(args.mode);
     if (mode === 'source') {
-      return this.macros.getMacro(String(args.pluginId));
+      const result = this.macros.getMacro(String(args.pluginId));
+      // a recording is thousands of motion frames: never hand it over whole
+      if (result.status === 'success' && result.info?.language === 'recording')
+        return { ...result, code: undefined, recording: 'This plugin is a recording of the player. Read it with read_recording.' };
+      return result;
     }
     if (mode === 'actions') {
       const runtime = this.runtimeFor(client, String(args.profileKey));
       return this.scriptHandler.getUiActions(runtime.profileId);
     }
     if (mode === 'automations') {
-      return this.plugins.getAutomations(this.runtimeFor(client, String(args.profileKey)).profileKey);
+      return this.plugins.getAutomations(this.runtimeFor(client, String(args.profileKey)).profileId);
     }
     if (mode === 'options') {
       const runtime = this.runtimeFor(client, String(args.profileKey));
       return this.plugins.getOptions(runtime.profileId, String(args.pluginId), args.preset as string | undefined);
     }
-    return {
-      entryPoint: args.scriptType === 'action' ? 'async function main(bot, settings, args?)' : 'Plugin scripts run with script.settings.',
-      guide: PLUGIN_AUTHORING_GUIDE,
-      referenceSections: JNBOT_REFERENCE_SECTION_IDS,
-    };
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    const data = this.scriptHandler.settings?.JNdata?.data?.[profileKey];
+    const pluginData = this.scriptHandler.settings?.getProfileSettings?.(profileKey)?.pluginData;
+    const list = this.macros.toList();
+    const activeExtensions = new Set(
+      enabledExtensions(data?.profileUiActions, list, pluginData, data?.disallowedPlugins).map(({ pluginId }) => pluginId),
+    );
+    // Keep the list small; source and options modes return a plugin in full.
+    const plugins = list.map(({ pluginId, name, description, scriptType, language, editedAt }) => ({
+      pluginId,
+      name,
+      description,
+      scriptType,
+      language,
+      editedAt,
+      ...(scriptType === 'profileUi' ? { enabled: activeExtensions.has(pluginId) } : {}),
+    }));
+    return { plugins };
+  }
+
+  readRecording(args: Record<string, unknown>) {
+    return this.recordings.read(args as unknown as ReadRecordingArgs);
   }
 
   async savePlugin(client: McpClientContext, args: Record<string, unknown>) {
-    const optionSchema = args.optionSchema === undefined
+    const resolved = this.resolvePluginUpdate(args);
+    const optionSchema = resolved.optionSchema === undefined
       ? undefined
-      : validatePluginOptionSchema(args.optionSchema);
-    const normalizedArgs = optionSchema === undefined ? args : { ...args, optionSchema };
+      : validatePluginOptionSchema(resolved.optionSchema);
+    const normalizedArgs = optionSchema === undefined ? resolved : { ...resolved, optionSchema };
     const mode = String(normalizedArgs.mode);
     const target = typeof normalizedArgs.profileKey === 'string' ? { profileKey: normalizedArgs.profileKey, account: 'plugin' } : undefined;
 
@@ -805,7 +1113,7 @@ export class McpManager {
         {
           source: String(normalizedArgs.source),
           language: (normalizedArgs.language as 'js' | 'ts') ?? 'js',
-          scriptType: (normalizedArgs.scriptType as 'script' | 'action') ?? 'script',
+          scriptType: (normalizedArgs.scriptType as 'script' | 'action' | 'profileUi') ?? 'script',
           optionSchema: normalizedArgs.optionSchema as any,
         },
         false,
@@ -823,7 +1131,26 @@ export class McpManager {
       }
     }
 
-    return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, async () => {
+    const pluginId = normalizedArgs.pluginId ? String(normalizedArgs.pluginId) : undefined;
+    const pluginName = pluginId ? this.pluginName(pluginId) : String(normalizedArgs.name);
+    const summary = mode === 'options'
+      ? `Changed the settings of ${pluginName}${normalizedArgs.preset ? ` (preset ${normalizedArgs.preset})` : ''}`
+      : mode === 'extension'
+        ? `${normalizedArgs.enabled ? 'Turned on' : 'Turned off'} UI extension ${pluginName}`
+        : mode === 'schema'
+          ? `Changed which settings ${pluginName} has`
+          : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
+    return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, () => this.changes.track({
+      clientName: client.name,
+      summary,
+      profileKey: target?.profileKey,
+      plugin: mode === 'options' || mode === 'extension' ? undefined : { pluginId },
+    }, async () => {
+      if (mode === 'extension') {
+        const profileKey = String(normalizedArgs.profileKey);
+        this.assertProfile(client, profileKey);
+        return this.plugins.setExtensionEnabled(profileKey, String(normalizedArgs.pluginId), Boolean(normalizedArgs.enabled));
+      }
       if (mode === 'options') {
         const runtime = this.runtimeFor(client, String(normalizedArgs.profileKey));
         return this.plugins.updateOptions(
@@ -843,18 +1170,70 @@ export class McpManager {
           name: String(normalizedArgs.name),
           description: normalizedArgs.description ? String(normalizedArgs.description) : undefined,
           language: (normalizedArgs.language as 'js' | 'ts') ?? 'js',
-          scriptType: (normalizedArgs.scriptType as 'script' | 'action') ?? 'script',
+          scriptType: (normalizedArgs.scriptType as 'script' | 'action' | 'profileUi') ?? 'script',
           source: String(normalizedArgs.source),
           optionSchema: normalizedArgs.optionSchema as any,
           targetPluginId: normalizedArgs.pluginId ? String(normalizedArgs.pluginId) : undefined,
+          network: normalizedArgs.network as string[] | undefined,
         },
         false,
       );
-    });
+    }));
+  }
+
+  /**
+   * An update by pluginId keeps the plugin's name, type, language and option
+   * schema unless given, and `edits` (find → replace) apply to its current source.
+   */
+  private resolvePluginUpdate(args: Record<string, unknown>) {
+    if (args.mode !== 'source' || !args.pluginId) return args;
+    const pluginId = String(args.pluginId);
+    const info = this.macros.readPluginInfo(pluginId);
+    if (!info) throw new McpInputError('Plugin not found.', { field: 'pluginId', correction: 'Use a pluginId from get_plugin mode "list". Profile scripts and built-in plugins cannot be edited.' });
+    if (info.language !== 'js' && info.language !== 'ts')
+      throw new McpInputError('This plugin is not written in code, so it cannot be edited here.', { field: 'pluginId' });
+    let source = args.source as string | undefined;
+    if (args.edits) {
+      source = this.currentSource(pluginId) ?? '';
+      const edits = args.edits as { find: string; replace: string }[];
+      const issues = edits.flatMap(({ find }, index) => {
+        const count = source!.split(find).length - 1;
+        return count === 1 ? [] : [{ path: `edits.${index}.find`, problem: count ? `matches ${count} places; add more surrounding code` : 'not found in the current source' }];
+      });
+      if (issues.length)
+        throw new McpInputError('Some edits do not match the current source exactly once.', {
+          field: 'edits',
+          issues,
+          correction: 'Read the current source with get_plugin mode "source", fix those find texts and retry.',
+        });
+      for (const { find, replace } of edits) source = source!.replace(find, () => replace);
+    }
+    return {
+      ...args,
+      source,
+      name: args.name ?? info.name,
+      description: args.description ?? info.description,
+      scriptType: args.scriptType ?? info.scriptType ?? 'script',
+      language: args.language ?? info.language,
+      optionSchema: args.optionSchema ?? info.config ?? [],
+      network: args.network ?? info.network,
+    };
+  }
+
+  private pluginName(pluginId: string) {
+    return this.macros.readPluginInfo(pluginId)?.name ?? pluginId;
   }
 
   runPlugin(client: McpClientContext, args: Record<string, unknown>) {
     const runtime = this.runtimeFor(client, String(args.profileKey));
+    if (args.mode === 'stop') {
+      const run = runtime.activeScripts.getScript(Number(args.runId));
+      if (!run) throw new McpInputError('That run is not active.', { field: 'runId', correction: 'Running plugins and their runId are in get_jnbot_context activeRuns.' });
+      return this.submit(client, 'run_plugin', 'plugins', { profileKey: runtime.profileKey, account: `run:${args.runId}` }, args, async () => {
+        await run.stop();
+        return { stopped: true };
+      }, { summary: `Stop ${run.name ?? 'a running plugin'}` });
+    }
     const pluginId = String(args.pluginId);
     const targets = args.account || args.accounts ? this.targets(args) : undefined;
     const overrides = { ...(args.optionOverrides as Record<string, unknown>) };
@@ -867,7 +1246,9 @@ export class McpManager {
 
     return this.submit(client, 'run_plugin', 'plugins', targets && this.operationTarget(targets), args, async () => {
       if (args.mode === 'run') {
-        return { started: await this.scriptHandler.runByPluginId(runtime.profileId, pluginId, overrides) };
+        const started = await this.scriptHandler.runByPluginId(runtime.profileId, pluginId, overrides);
+        const runId = runtime.activeScripts.getScriptsByScriptId(pluginId).at(-1)?.instanceId;
+        return { started, ...(runId ? { runId } : {}) };
       }
       if (!targets) {
         throw new Error('An account is required for an action plugin.');
@@ -883,15 +1264,173 @@ export class McpManager {
 
   saveAutomation(client: McpClientContext, args: Record<string, unknown>) {
     const runtime = this.runtimeFor(client, String(args.profileKey));
-    const kind = args.kind as 'trigger' | 'chain';
+    const kind = args.kind as 'trigger' | 'chain' | 'cooldown' | 'schedule';
     const remove = Boolean(args.deleteId);
     const input = remove ? { id: args.deleteId } : (args[kind] as Record<string, unknown>);
     const target = { profileKey: runtime.profileKey, account: `${kind}s` };
-    return this.submit(client, 'save_automation', 'plugins', target, args, async () =>
-      kind === 'trigger'
-        ? this.plugins.saveTrigger(runtime.profileKey, input, remove)
-        : this.plugins.saveChain(runtime.profileId, input, remove),
+    const label = (input?.name as string | undefined) ?? (input?.id as string | undefined);
+    const summary = `${remove ? 'Deleted' : input?.id ? 'Updated' : 'Created'} ${kind}${label ? ` ${label}` : ''}`;
+    return this.submit(client, 'save_automation', 'plugins', target, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey: runtime.profileKey }, async () => {
+        if (kind === 'trigger') return this.plugins.saveTrigger(runtime.profileKey, input, remove);
+        if (kind === 'cooldown') return this.plugins.saveCooldown(runtime.profileKey, input, remove);
+        if (kind === 'schedule') return this.plugins.saveSchedule(runtime.profileId, input, remove);
+        return this.plugins.saveChain(runtime.profileId, input, remove);
+      }));
+  }
+
+  notesTool(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    if (args.key === undefined) return { notes: this.notes.list(profileKey, args.query as string | undefined) };
+    const result = this.notes.save(profileKey, String(args.key).trim(), String(args.text ?? ''));
+    this.bus.publish({ kind: 'resource_updated', uri: `jnbot://profiles/${encodeURIComponent(profileKey)}/notes` });
+    return result;
+  }
+
+  /** Notes for get_jnbot_context, shortened so the context stays small. */
+  contextNotes(profileKey: string) {
+    const notes = this.notes.list(profileKey);
+    return notes.length
+      ? {
+          notes: notes.map(({ key, text }) => ({ key, text: text.length > 300 ? `${text.slice(0, 300)}…` : text })),
+          ...(notes.some(({ text }) => text.length > 300) ? { notesTruncated: 'Call notes for the full text.' } : {}),
+        }
+      : {};
+  }
+
+  changesTool(client: McpClientContext, args: Record<string, unknown>) {
+    if (!args.revert) return { changes: this.changes.list(this.allowedProfiles(client), Number(args.limit) || 20) };
+    return this.revertChange(client, String(args.revert), Boolean(args.force), args);
+  }
+
+  getProfile(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (!profileKey) {
+      const profiles = this.profiles.list(this.allowedProfiles(client));
+      // App-wide settings only for clients with access to every profile.
+      return client.permissions.profiles === '*' ? { profiles, appSettings: this.profiles.globalAppSettings() } : { profiles };
+    }
+    this.assertProfile(client, profileKey);
+    return this.profiles.view(profileKey);
+  }
+
+  saveProfile(client: McpClientContext, args: Record<string, unknown>) {
+    const { detect, ...input } = args as ProfileInput & { detect?: { account?: string } };
+    if (input.profileKey) this.assertProfile(client, input.profileKey);
+    if (input.copyFrom) this.assertProfile(client, input.copyFrom);
+    const creating = !input.profileKey;
+    const device = creating && client.permissions.profiles !== '*' ? this.deviceById(client.id) : undefined;
+    if (creating && client.permissions.profiles !== '*' && !device)
+      throw new Error('permission_denied: this assistant can only use its own profile.');
+    const summary = `${detect ? 'Set up' : creating ? (input.copyFrom ? 'Copied' : 'Created') : 'Edited'} profile ${input.name ?? input.profileKey ?? input.host ?? ''}`.trim();
+    const target = input.profileKey ? { profileKey: input.profileKey, account: 'profile' } : undefined;
+    const store = (profile: ProfileInput) => profile.dryRun
+      ? this.profiles.save(profile)
+      : this.changes.track({ clientName: client.name, summary, profileKey: profile.profileKey, snapshot: 'profile' }, async () => {
+        const result = this.profiles.save(creating && !profile.copyFrom ? await withServerIcon(profile) : profile);
+        // A client limited to some profiles gets the one it created. Read the grant again:
+        // it may have changed while the change waited for approval.
+        const current = device && this.deviceById(device.id);
+        const granted = current?.permissions.profiles;
+        if (current && Array.isArray(granted) && result.profileKey && !granted.includes(result.profileKey))
+          this.scriptHandler.deviceHandler.updateDevice(current.id, {
+            permissions: { ...current.permissions, profiles: [...granted, result.profileKey] },
+          });
+        return result;
+      });
+    if (!detect) return input.dryRun ? store(input) : this.submit(client, 'save_profile', 'profiles', target, args, async () => store(input), { summary });
+    // Detecting joins the server with a bot, so it always runs as a change.
+    return this.submit(client, 'save_profile', 'profiles', target, args, async () => {
+      const detection = await detectServer(
+        { host: input.host!, port: input.port ?? 25565, account: detect.account },
+        this.scriptHandler.settings.JNdata.versions,
+      );
+      if (detection.needsAccount) return { saved: false, detection };
+      // What the caller gave wins over what was found.
+      const profile = applyServerDetection(
+        { ...(creating && !input.copyFrom && { name: input.host }), onlineMode: detection.onlineMode, ...input } as ServerDetectionDraft & ProfileInput,
+        detection,
+      );
+      return { detection: detection.summary, ...(await store({ ...profile, joinBehaviours: { ...profile.joinBehaviours, ...input.joinBehaviours } })) };
+    }, { summary });
+  }
+
+  saveAppSettings(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    const values = (args.values ?? {}) as Record<string, unknown>;
+    const reset = (args.reset ?? []) as string[];
+    const summary = `Changed ${[...Object.keys(values), ...reset].join(', ')} in ${profileKey}`;
+    return this.submit(client, 'save_app_settings', 'profiles', { profileKey, account: 'settings' }, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey, snapshot: 'appSettings' }, async () =>
+        this.profiles.saveAppSettings(profileKey, values, reset)));
+  }
+
+  getMarketplace(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (profileKey) this.assertProfile(client, profileKey);
+    if (typeof args.id === 'string') return this.marketplace.view(args.id, profileKey, args.pluginId as string | undefined);
+    return this.marketplace.search(args as MarketSearchArgs);
+  }
+
+  async installMarketplaceItem(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = args.profileKey as string | undefined;
+    if (profileKey) this.assertProfile(client, profileKey);
+    const prepared = await this.marketplace.prepare(String(args.id), profileKey);
+    // A new profile is outside a limited grant, like creating one with save_profile.
+    if (prepared.kind === 'profile' && client.permissions.profiles !== '*')
+      throw new Error('permission_denied: this assistant cannot install profiles.');
+    const pack = prepared.kind === 'profile' ? 'profiles' : 'plugins';
+    const target = prepared.input.profileKey ? { profileKey: prepared.input.profileKey, account: 'automations' } : undefined;
+    // The approval shows what gets installed; anything the user should check first always asks.
+    return this.submit(
+      client,
+      'install_marketplace_item',
+      pack,
+      target,
+      { ...args, kind: prepared.kind, title: prepared.title },
+      prepared.install,
+      { summary: `Install ${prepared.kind} ${prepared.title} from the marketplace`, requireApproval: prepared.needsReview },
     );
+  }
+
+  getAlts(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    return this.profiles.alts(profileKey, args.query as string | undefined, Number(args.limit) || 100);
+  }
+
+  saveAlts(client: McpClientContext, args: Record<string, unknown>) {
+    const profileKey = String(args.profileKey);
+    this.assertProfile(client, profileKey);
+    const input = args as AltsInput;
+    const parts = [
+      input.upsert?.length && `saved ${input.upsert.length} alt${input.upsert.length === 1 ? '' : 's'}`,
+      input.remove?.length && `removed ${input.remove.length} alt${input.remove.length === 1 ? '' : 's'}`,
+      input.tags?.length && `changed tag${input.tags.length === 1 ? '' : 's'} ${input.tags.map(({ name }) => name).join(', ')}`,
+    ].filter(Boolean);
+    const summary = `${parts.join(', ')} in ${profileKey}`.replace(/^./, (c) => c.toUpperCase());
+    return this.submit(client, 'save_alts', 'profiles', { profileKey, account: 'alts' }, args, () =>
+      this.changes.track({ clientName: client.name, summary, profileKey, snapshot: 'alts' }, async () =>
+        this.profiles.saveAlts(profileKey, input)));
+  }
+
+  private revertChange(client: McpClientContext, changeId: string, force: boolean, args: Record<string, unknown>) {
+    const profileKey = this.changes.profileOf(changeId);
+    const target = profileKey ? { profileKey, account: 'changes' } : undefined;
+    const pack = this.changes.isProfileChange(changeId) ? 'profiles' : 'plugins';
+    return this.submit(client, 'changes', pack, target, args, async () =>
+      this.changes.revert(changeId, force), { summary: 'Undo a change' });
+  }
+
+  diagnose(client: McpClientContext, args: Record<string, unknown>) {
+    const runtime = this.runtimeFor(client, String(args.profileKey));
+    return diagnoseRun(this.scriptHandler, this.botBridge, this.plugins, runtime, {
+      runId: args.runId as number | undefined,
+      pluginId: args.pluginId as string | undefined,
+      account: args.account as string | undefined,
+    }).then((result) => this.publicValue(result));
   }
 
   private pluginPreview(args: Record<string, unknown>) {
@@ -903,10 +1442,12 @@ export class McpManager {
   }
 
   /** Check AI-written plugin source against the authoring contract. */
-  async validatePlugin(draft: { source: string; scriptType?: 'script' | 'action'; optionSchema?: unknown }) {
+  async validatePlugin(draft: { source: string; scriptType?: 'script' | 'action' | 'profileUi'; optionSchema?: unknown }) {
     try {
       const optionSchema = validatePluginOptionSchema(draft.optionSchema ?? []);
-      return await this.pluginInstaller.validate({ source: draft.source, scriptType: draft.scriptType, optionSchema }, false);
+      // TSX also accepts plain JSX; phone and browser backends only compile JavaScript.
+      const language = draft.scriptType === 'profileUi' && process.env.JNBOT_MOBILE_RUNTIME !== 'true' ? 'ts' : undefined;
+      return await this.pluginInstaller.validate({ source: draft.source, language, scriptType: draft.scriptType, optionSchema }, false);
     } catch (error) {
       return { valid: false, errors: [sanitizeError(error)] };
     }
@@ -921,59 +1462,371 @@ export class McpManager {
     return typeof code === 'string' ? code : undefined;
   }
 
-  getRun(client: McpClientContext, args: Record<string, unknown>) {
-    const runtime = this.runtimeFor(client, String(args.profileKey));
-    const run = runtime.activeScripts.toObject()[Number(args.runId)] ?? null;
-    return args.logs
-      ? { run, logs: serializeMcpRunLogs(runtime.consoleHandler.getAllLogs(), Number(args.limit) || 200) }
-      : run;
+  /** Show a build in the Builder page; kept until the page picks it up (it may not be open yet). */
+  openBuild(spec: BuildSpec) {
+    this.setCurrentBuild(spec);
+    this.pendingBuild = spec;
+    this.scriptHandler.windowHandler.sendToAll('BUILDER_SPEC', spec);
   }
 
-  stopRun(client: McpClientContext, args: Record<string, unknown>) {
-    const runtime = this.runtimeFor(client, String(args.profileKey));
+  /** Also saves it (debounced: the Builder page syncs on every edit). */
+  setCurrentBuild(spec: BuildSpec) {
+    this.currentBuild = spec;
+    clearTimeout(this.saveBuildTimer);
+    this.saveBuildTimer = setTimeout(() => {
+      try {
+        saveBuild(spec);
+      } catch (error) {
+        console.error('[MCP] Could not save build:', error);
+      }
+    }, 1_000);
+  }
+
+  takePendingBuild() {
+    const spec = this.pendingBuild;
+    this.pendingBuild = undefined;
+    return spec;
+  }
+
+  async buildTool(client: McpClientContext, args: Record<string, unknown>) {
+    return buildStructure(args as BuildToolArgs, {
+      // After a restart nothing is open until the Builder page syncs: use the last saved build.
+      getCurrent: () => this.currentBuild ?? listBuilds()[0]?.spec,
+      setCurrent: (spec) => this.setCurrentBuild(spec),
+      open: (spec) => this.openBuild(spec),
+      readInventory: async ({ profileKey, account, clientId }) => {
+        if (clientId) return this.mcClient.readInventoryCounts(clientId);
+        if (profileKey && account) {
+          this.assertProfile(client, profileKey);
+          const inv = await this.withReadTimeout(this.botBridge.inventory({ profileKey, account })) as {
+            items?: Array<{ name?: string; count?: number }>;
+            slots?: Array<{ name?: string; count?: number } | null>;
+          };
+          const counts = new Map<string, number>();
+          for (const item of inv?.items ?? inv?.slots ?? []) {
+            if (!item?.name || !item.count) continue;
+            const name = item.name.replace(/^minecraft:/, '');
+            counts.set(name, (counts.get(name) ?? 0) + item.count);
+          }
+          return counts;
+        }
+        return undefined;
+      },
+    });
+  }
+
+  navigate(args: Record<string, unknown>) {
+    return this.appServices.navigate(args.page as AppPage, args.id as string | undefined);
+  }
+
+  private assertObserve(client: McpClientContext) {
+    if (client.permissions.mcp.observe !== 'allow') {
+      throw new Error('This client is not permitted to view JNbot data.');
+    }
+  }
+
+  appServicesTool(client: McpClientContext, args: Record<string, unknown>) {
+    const service = String(args.service) as 'proxy' | 'discord';
+    const action = String(args.action) as 'status' | 'start' | 'stop' | 'set_roles';
+    const profileKey = String(args.profileKey);
+    const runtime = this.runtimeFor(client, profileKey);
+
+    if (action === 'status') {
+      this.assertObserve(client);
+      return service === 'proxy'
+        ? this.appServices.proxyStatus(runtime.profileId, profileKey)
+        : this.appServices.discordStatus(runtime.profileId, profileKey);
+    }
+
+    const label = service === 'proxy' ? 'JNbot Proxy' : 'Discord bot';
+    const summary = action === 'set_roles'
+      ? `Update Discord bot roles on ${profileKey}`
+      : `${action === 'start' ? 'Start' : 'Stop'} ${label} on ${profileKey}`;
     return this.submit(
       client,
-      'stop_run',
+      'app_services',
       'plugins',
-      { profileKey: String(args.profileKey), account: `run:${args.runId}` },
+      undefined,
       args,
       async () => {
-        await runtime.activeScripts.getScript(Number(args.runId))?.stop();
-        return { stopped: true };
+        if (service === 'proxy') {
+          return action === 'start'
+            ? this.appServices.startProxy(runtime.profileId, profileKey)
+            : this.appServices.stopProxy(runtime.profileId, profileKey);
+        }
+        if (action === 'start') return this.appServices.startDiscord(runtime.profileId, profileKey);
+        if (action === 'stop') return this.appServices.stopDiscord(runtime.profileId, profileKey);
+        return this.appServices.setDiscordRoles(
+          runtime.profileId,
+          profileKey,
+          args.roles as string[] | undefined,
+          args.blockedRoles as string[] | undefined,
+        );
       },
+      { summary },
     );
   }
 
-  getReference(section: string) {
-    if (section === 'authoring') return { section, content: PLUGIN_AUTHORING_GUIDE };
-    if (section === 'examples') return { section, content: PLUGIN_FULL_EXAMPLES };
+  async minecraftClientTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    const clientId = args.clientId as string | undefined;
+
+    if (mode === 'list') {
+      this.assertObserve(client);
+      return this.mcClient.list();
+    }
+    if (mode === 'state') {
+      this.assertObserve(client);
+      return this.withReadTimeout(this.mcClient.state(clientId, (args.include as string[] | undefined) ?? []));
+    }
+    if (mode === 'brain_status') {
+      this.assertObserve(client);
+      return this.mcClient.brainStatus(String(args.pluginId));
+    }
+    if (mode === 'brain_train') {
+      return this.submit(
+        client,
+        'minecraft_client',
+        'plugins',
+        undefined,
+        args,
+        () => this.mcClient.brainTrain(String(args.pluginId)),
+        { summary: `Train AI brain for recording ${args.pluginId}` },
+      );
+    }
+
+    // All live Minecraft client control, recording, and replay actions require explicit `client` permission.
+    const action = args.action as ClientControlAction | undefined;
+    const summary = mode === 'control'
+      ? `Control Minecraft client: ${String(action ?? 'action').replace(/_/g, ' ')}`
+      : mode === 'replay_start'
+        ? `Replay recording ${args.pluginId} on Minecraft client`
+        : mode === 'session_control'
+          ? `${String(args.sessionAction)} automation session ${args.sessionId}`
+          : `${mode.replace(/_/g, ' ')} on Minecraft client`;
+
+    return this.submit(
+      client,
+      'minecraft_client',
+      'client',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'control') {
+          return this.mcClient.runAction(clientId, action!, (args.input as Record<string, unknown> | undefined) ?? {});
+        }
+        if (mode === 'record_start') return this.mcClient.startRecording(clientId, args.pluginId as string | undefined, args.name as string | undefined);
+        if (mode === 'record_pause') return this.mcClient.pauseRecording(clientId);
+        if (mode === 'record_resume') return this.mcClient.resumeRecording(clientId);
+        if (mode === 'record_stop') return this.mcClient.stopRecording(clientId);
+        if (mode === 'replay_start') {
+          return this.mcClient.startReplay(
+            clientId,
+            String(args.pluginId),
+            (args.spatialMode as 'absolute' | 'relative' | undefined) ?? 'absolute',
+          );
+        }
+        return this.mcClient.controlSession(
+          String(args.sessionId),
+          args.sessionAction as 'pause' | 'resume' | 'stop',
+        );
+      },
+      { summary },
+    );
+  }
+
+  async minecraftLauncherTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    if (mode === 'status') {
+      this.assertObserve(client);
+      return this.mcLauncher.status();
+    }
+    if (mode === 'versions') {
+      this.assertObserve(client);
+      return this.mcLauncher.versions();
+    }
+    if (mode === 'mods') {
+      this.assertObserve(client);
+      return this.mcLauncher.mods(args.version as string | undefined);
+    }
+    if (mode === 'search_mods') {
+      this.assertObserve(client);
+      return this.mcLauncher.searchMods({
+        query: String(args.query),
+        version: args.version as string | undefined,
+        type: args.type as 'mod' | 'modpack' | undefined,
+        limit: args.limit as number | undefined,
+      });
+    }
+    if (mode === 'crash_report') {
+      this.assertObserve(client);
+      return this.mcLauncher.crashReport(args.instanceId as string | undefined, args.limit as number | undefined);
+    }
+
+    const profileKey = args.profileKey as string | undefined;
+    const runtime = profileKey ? this.runtimeFor(client, profileKey) : undefined;
+    const summary = mode === 'launch'
+      ? `Launch Minecraft ${args.version ?? ''} as ${args.username ?? 'saved alt'}`.trim()
+      : mode === 'stop'
+        ? `Stop Minecraft instance ${args.instanceId}`
+        : mode === 'install_mod'
+          ? `Install ${args.type ?? 'mod'} ${args.modId} for MC ${args.version}`
+          : mode === 'remove_mod'
+            ? `Remove ${args.type ?? 'mod'} ${args.modId} from MC ${args.version}`
+            : 'Update Minecraft launcher settings';
+
+    return this.submit(
+      client,
+      'minecraft_launcher',
+      'control',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'configure') {
+          return this.mcLauncher.configure({
+            ...(args.version !== undefined ? { version: String(args.version) } : {}),
+            ...(args.username !== undefined ? { username: String(args.username) } : {}),
+            ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
+            ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
+            ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+          });
+        }
+        if (mode === 'install_mod') {
+          return this.mcLauncher.installMod({
+            modId: String(args.modId),
+            version: String(args.version),
+            type: args.type as 'mod' | 'modpack' | undefined,
+            isProject: args.isProject as boolean | undefined,
+            loader: args.loader as string | undefined,
+          });
+        }
+        if (mode === 'remove_mod') {
+          return this.mcLauncher.removeMod({
+            modId: String(args.modId),
+            version: String(args.version),
+            type: args.type as 'mod' | 'modpack' | undefined,
+            isProject: args.isProject as boolean | undefined,
+            loader: args.loader as string | undefined,
+          });
+        }
+        if (mode === 'launch') {
+          return this.mcLauncher.launch(
+            {
+              ...(args.version !== undefined ? { version: String(args.version) } : {}),
+              ...(args.username !== undefined ? { username: String(args.username) } : {}),
+              ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
+              ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
+              ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+            },
+            runtime ? { profileId: runtime.profileId, profileKey: runtime.profileKey } : undefined,
+          );
+        }
+        const stopProfileId = runtime?.profileId
+          ?? this.scriptHandler.minecraftManager.profileIdForInstance(String(args.instanceId))
+          ?? 0;
+        return this.mcLauncher.stop(String(args.instanceId), stopProfileId);
+      },
+      { summary },
+    );
+  }
+
+  async minecraftServerTool(client: McpClientContext, args: Record<string, unknown>) {
+    const mode = String(args.mode);
+    const serverId = args.serverId as string | undefined;
+
+    if (mode === 'list') {
+      this.assertObserve(client);
+      return this.mcServer.list();
+    }
+    if (mode === 'detail') {
+      this.assertObserve(client);
+      return this.mcServer.detail(String(serverId));
+    }
+    if (mode === 'logs') {
+      this.assertObserve(client);
+      return this.mcServer.logs(String(serverId), args.limit as number | undefined);
+    }
+    if (mode === 'plugins') {
+      this.assertObserve(client);
+      return this.mcServer.plugins(String(serverId));
+    }
+    if (mode === 'search_plugins') {
+      this.assertObserve(client);
+      return this.mcServer.searchPlugins(String(serverId), String(args.query), args.limit as number | undefined);
+    }
+    if (mode === 'invite') {
+      this.assertObserve(client);
+      return this.mcServer.invite(String(serverId));
+    }
+
+    const summary = mode === 'create'
+      ? `Create Minecraft server "${args.name}" (${args.version})`
+      : mode === 'command'
+        ? `Run server command "${String(args.command).slice(0, 80)}"`
+        : mode === 'delete'
+          ? `Delete Minecraft server ${serverId}`
+          : `${mode.replace(/_/g, ' ')} Minecraft server ${serverId ?? ''}`.trim();
+
+    return this.submit(
+      client,
+      'minecraft_server',
+      'control',
+      undefined,
+      args,
+      async () => {
+        if (mode === 'create') {
+          return this.mcServer.create({
+            name: String(args.name),
+            version: String(args.version),
+            memoryMB: args.memoryMB as number | undefined,
+            onlineMode: args.onlineMode as boolean | undefined,
+            eulaAccepted: Boolean(args.eulaAccepted),
+          });
+        }
+        if (mode === 'start') return this.mcServer.start(String(serverId));
+        if (mode === 'stop') return this.mcServer.stop(String(serverId));
+        if (mode === 'restart') return this.mcServer.restart(String(serverId));
+        if (mode === 'delete') return this.mcServer.remove(String(serverId), Boolean(args.deleteFiles));
+        if (mode === 'command') return this.mcServer.command(String(serverId), String(args.command));
+        if (mode === 'install_plugin') return this.mcServer.installPlugin(String(serverId), String(args.projectId), args.versionId as string | undefined);
+        if (mode === 'remove_plugin') return this.mcServer.removePlugin(String(serverId), String(args.projectId));
+        return this.mcServer.joinInvite(String(args.invite));
+      },
+      { summary },
+    );
+  }
+
+  /** Plain text, sent to clients as-is (not JSON-wrapped). */
+  getReference(section: string): string {
+    if (section === 'guide') return MCP_GUIDE;
+    if (section === 'recordings') return MCP_RECORDINGS_GUIDE;
+    if (section === 'authoring') return JNBOT_MCP_CONTEXT;
+    if (section === 'aiApi') return PLUGIN_AI_GUIDE;
+    if (section === 'builder') return builderGuide();
+    if (section === 'profileUi') return `${MCP_PROFILE_UI_GUIDE}${PROFILE_UI_TYPES}`;
+    if (section === 'examples') return PLUGIN_FULL_EXAMPLES;
 
     if (!Object.prototype.hasOwnProperty.call(JNBOT_REFERENCE_SECTION_MARKERS, section)) {
       throw new Error(`Unknown JNbot reference section: ${section}`);
     }
 
-    const referenceSection = section as JnbotReferenceSection;
-    const marker = JNBOT_REFERENCE_SECTION_MARKERS[referenceSection as keyof typeof JNBOT_REFERENCE_SECTION_MARKERS];
+    const marker = JNBOT_REFERENCE_SECTION_MARKERS[section as keyof typeof JNBOT_REFERENCE_SECTION_MARKERS];
     const start = PLUGIN_API_TYPES.indexOf(marker);
     if (start < 0) throw new Error(`Reference section is unavailable: ${section}`);
 
-    const nextMarker = '\n// ─── ';
-    const end = PLUGIN_API_TYPES.indexOf(nextMarker, start + marker.length);
-    return {
-      section: referenceSection,
-      content: PLUGIN_API_TYPES.slice(start, end < 0 ? undefined : end).trim(),
-    };
+    const end = PLUGIN_API_TYPES.indexOf('\n// ─── ', start + marker.length);
+    return PLUGIN_API_TYPES.slice(start, end < 0 ? undefined : end).trim();
   }
 
   // ===========================================================================
   // Profile, Client & Device Helpers
   // ===========================================================================
 
+  /** Every installed profile the client may use, whether or not the app has it open. */
   allowedProfiles(client: McpClientContext): string[] {
-    const all = this.scriptHandler.getRuntimeSummaries().map(({ profileKey }) => profileKey);
-    return client.permissions.profiles === '*'
-      ? all
-      : all.filter((key) => client.permissions.profiles.includes(key));
+    const all = this.scriptHandler.settings.JNdata.serverList ?? [];
+    const granted = client.permissions.profiles;
+    return granted === '*' ? all : all.filter((key) => granted.includes(key));
   }
 
   assertProfile(client: McpClientContext, profileKey?: string): void {
@@ -982,10 +1835,14 @@ export class McpManager {
     }
   }
 
+  /** The profile's runtime, opened like the app opens it when it is not open yet. */
   runtimeFor(client: McpClientContext, profileKey: string) {
     this.assertProfile(client, profileKey);
-    const runtime = this.scriptHandler.getRuntimeByKey(profileKey);
-    if (!runtime) throw new Error('Profile is not currently available.');
+    const open = this.scriptHandler.getRuntimeByKey(profileKey);
+    if (open) return open;
+    const runtime = this.scriptHandler.enableProfile(profileKey);
+    void this.scriptHandler.updateActiveIps(runtime.profileId).catch((error) =>
+      console.warn('[MCP] Failed to refresh active IPs', error));
     return runtime;
   }
 
@@ -1016,7 +1873,7 @@ export class McpManager {
       permissions: normalizePermissions({
         profiles: [profileKey],
         permissionMask: DEFAULT_REMOTE_PERMISSIONS,
-        mcp: { enabled: true, observe: 'allow', control: 'allow', code: 'deny', plugins: 'allow' },
+        mcp: { enabled: true, observe: 'allow', control: 'allow', client: 'ask', code: 'deny', plugins: 'allow', profiles: 'allow' },
       } as ClientPermissions),
     };
     this.internalClients.set(id, client);
@@ -1135,20 +1992,27 @@ export class McpManager {
         };
       });
 
-    const pairingApprovals: McpApprovalRequest[] = [...this.relayPairings.entries()].map(([id, pairing]) => ({
-      id,
-      clientId: '',
-      clientName: pairing.clientName,
-      tool: 'pair_mcp_client',
-      capability: 'bot_status' as const,
-      arguments: { requestedScopes: pairing.requestedScopes },
-      argumentHash: id,
-      summary: `Allow ${pairing.clientName} to connect to JNbot`,
-      risk: 'medium' as const,
-      status: 'pending' as const,
-      createdAt: Date.now(),
-      expiresAt: pairing.expiresAt,
-    }));
+    const clients = this.clients();
+    const pairingApprovals: McpApprovalRequest[] = [...this.relayPairings.entries()].map(([id, pairing]) => {
+      const existing = clients.find(({ name }) => name === pairing.clientName);
+      return {
+        id,
+        clientId: existing?.id ?? '',
+        clientName: pairing.clientName,
+        tool: 'pair_mcp_client',
+        capability: 'bot_status' as const,
+        arguments: {
+          requestedScopes: pairing.requestedScopes,
+          ...(existing && { profileKeys: this.publicClient(existing).profileKeys }),
+        },
+        argumentHash: id,
+        summary: `Allow ${pairing.clientName} to ${existing ? 'reconnect' : 'connect'} to JNbot`,
+        risk: 'medium' as const,
+        status: 'pending' as const,
+        createdAt: Date.now(),
+        expiresAt: pairing.expiresAt,
+      };
+    });
 
     return [...operationApprovals, ...pairingApprovals];
   }
@@ -1259,6 +2123,8 @@ export class McpManager {
       command: process.execPath,
       args: [path.join(app.getAppPath(), 'dist', 'main', 'mcp-stdio.js')],
       env: {
+        // Runs the bridge with JNbot's bundled Node instead of opening another JNbot window.
+        ELECTRON_RUN_AS_NODE: '1',
         JNBOT_MCP_RUNTIME: this.runtimePath(),
         JNBOT_MCP_TOKEN: token,
       },
@@ -1266,8 +2132,20 @@ export class McpManager {
   }
 
   private emitActivity() {
-    this.scriptHandler.windowHandler.sendToAll('MCP_ACTIVITY', this.snapshot());
+    const snapshot = this.snapshot();
+    this.scriptHandler.windowHandler.sendToAll('MCP_ACTIVITY', snapshot);
+    // Phones (paired or running this backend) manage AI access too.
+    backendMessaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, snapshot);
   }
 }
 
 export default McpManager;
+
+/** Like the profile wizard: a new profile without an icon gets the server's, and its colour. */
+async function withServerIcon(profile: ProfileInput): Promise<ProfileInput> {
+  if (profile.icon !== undefined || !profile.host) return profile;
+  const { favicon } = await getServerStatus(profile.host.trim(), profile.port ?? 25565).catch(() => ({ favicon: undefined }));
+  if (!favicon) return profile;
+  const color = profile.color ?? saturatedColor(nativeImage.createFromDataURL(favicon).resize({ width: 16, height: 16 }).toBitmap(), true);
+  return { ...profile, icon: favicon, ...(color && { color }) };
+}

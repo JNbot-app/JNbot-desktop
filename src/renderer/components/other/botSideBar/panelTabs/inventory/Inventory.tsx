@@ -7,11 +7,12 @@ import AnvilWindow from './AnvilWindow';
 import PromptScreen from './PromptScreen';
 import botEvents from '../../../../../utils/botEvents';
 import { McAnsiText } from './Mc';
-import textures from './textures.json';
+import ItemIcon from './ItemIcon';
 import type { ScreenPrompt } from '../../../../../../main/src/workers/workerTypes';
 
 interface InventoryProps {
   botId: number;
+  username?: string;
 }
 
 export type WindowItem = {
@@ -36,7 +37,7 @@ export type InventoryData = {
   map: string | null;
 };
 
-const Inventory: React.FC<InventoryProps> = ({ botId }) => {
+const Inventory: React.FC<InventoryProps> = ({ botId, username }) => {
   const [inventory, setInventory] = useState<InventoryData | null>(null);
   const { token } = theme.useToken();
   const hoveredSlotRef = useRef<number | null>(null);
@@ -191,7 +192,7 @@ const Inventory: React.FC<InventoryProps> = ({ botId }) => {
 
             <div style={{ padding: '0.5rem' }}>
               {inventory.isInventory ? (
-                <PlayerInventory items={inventory.items} botId={botId} />
+                <PlayerInventory items={inventory.items} botId={botId} username={username} />
               ) : inventory.type === 'minecraft:anvil' ? (
                 <AnvilWindow
                   items={inventory.items}
@@ -249,14 +250,9 @@ const Inventory: React.FC<InventoryProps> = ({ botId }) => {
               zIndex: 100,
             }}
           >
-            <img
-              width={45}
-              height={45}
-              src={
-                (textures as Record<string, string>)[
-                  inventory.selectedItem.name
-                ]
-              }
+            <ItemIcon
+              name={inventory.selectedItem.name}
+              size={45}
               alt={inventory.selectedItem.displayName}
             />
             {inventory.selectedItem.count > 1 && (

@@ -67,7 +67,7 @@ async function main(bot, settings, args = []) {
 ## Rich option schema
 
 ```json
-[{"name":"Settings","options":[{"id":"mode","label":"Mode","type":"select","options":[{"label":"Safe","value":"safe"},{"label":"Fast","value":"fast"}],"defaultValue":"safe"},{"id":"apiToken","label":"API token","type":"input","inputType":"password"},{"id":"targets","label":"Targets","type":"list","fields":[{"key":"name","label":"Name","type":"input"},{"key":"enabled","label":"Enabled","type":"switch","defaultValue":true}]},{"id":"home","label":"Home","type":"coordinate","withDimension":true}]}]
+[{"name":"Settings","options":[{"id":"mode","label":"Mode","type":"select","options":[{"label":"Safe","value":"safe"},{"label":"Fast","value":"fast"}],"defaultValue":"safe"},{"id":"apiToken","label":"API token","type":"input","inputType":"password","required":true},{"id":"targets","label":"Targets","type":"list","fields":[{"key":"name","label":"Name","type":"input"},{"key":"enabled","label":"Enabled","type":"switch","defaultValue":true}]},{"id":"home","label":"Home","type":"coordinate","withDimension":true}]}]
 ```
 
 ## Learned mob fighter (Brain)

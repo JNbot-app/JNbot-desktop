@@ -20,6 +20,7 @@ import { MacroInfo } from '../macros/types';
 import SettingsBuilder from '../general/scriptSettings/SettingsBuilder';
 import type { ScriptSettingsSection } from '../general/scriptSettings/ScriptSettingsProps.d';
 import { useNavigate } from 'react-router-dom';
+import { PLUGIN_DESCRIPTION_MAX, PLUGIN_NAME_MAX } from '../../../common/pluginInfoLimits';
 
 const { TextArea } = Input;
 const { Text, Title } = Typography;
@@ -44,6 +45,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
     macroData.config || [],
   );
   const navigate = useNavigate();
+  const scriptType = Form.useWatch('scriptType', form);
 
   // Sync the form/config from `macroData` only when the modal opens. Re-running
   // this on every `macroData` identity change (the parent recreates the object
@@ -56,6 +58,7 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
       description: macroData.description,
       scriptType: macroData.scriptType,
       banner: macroData.banner || '',
+      network: macroData.network ?? [],
     });
     setBannerUrl(macroData.banner || '');
     setConfigSections(macroData.config || []);
@@ -66,14 +69,18 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
     form.validateFields().then((values) => {
       const updatedMacro: MacroInfo = {
         ...macroData,
-        name: values.name,
+        name: values.name.trim(),
         description: values.description,
         scriptType: values.scriptType,
         banner: values.banner || undefined,
         config: configSections.length > 0 ? configSections : undefined,
+        network: values.scriptType === 'profileUi' && values.network?.length ? values.network : undefined,
       };
       onSave(updatedMacro);
       onClose();
+    }, () => {
+      // Invalid fields already show their error; jump to the tab holding them.
+      setActiveTab('general');
     });
   };
 
@@ -129,25 +136,25 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
                     label="Plugin Name"
                     rules={[
                       { required: true, message: 'Please enter a plugin name' },
-                      { max: 60, message: 'Name must be 60 characters or fewer' },
+                      { max: PLUGIN_NAME_MAX, message: `Name must be ${PLUGIN_NAME_MAX} characters or fewer` },
                       { whitespace: true, message: 'Name cannot be blank' },
                     ]}
                   >
-                    <Input placeholder="Enter plugin name" showCount maxLength={60} />
+                    <Input placeholder="Enter plugin name" showCount maxLength={PLUGIN_NAME_MAX} />
                   </Form.Item>
 
                   <Form.Item
                     name="description"
                     label="Description"
                     rules={[
-                      { max: 300, message: 'Description must be 300 characters or fewer' },
+                      { max: PLUGIN_DESCRIPTION_MAX, message: `Description must be ${PLUGIN_DESCRIPTION_MAX} characters or fewer` },
                     ]}
                   >
                     <TextArea
                       rows={4}
                       placeholder="Describe what your plugin does..."
                       showCount
-                      maxLength={300}
+                      maxLength={PLUGIN_DESCRIPTION_MAX}
                     />
                   </Form.Item>
 
@@ -159,6 +166,24 @@ const PluginSettingsModal: React.FC<PluginSettingsModalProps> = ({
                       <Select.Option value="botExtension" disabled>Bot extension (deprecated)</Select.Option>
                     </Select>
                   </Form.Item>
+
+                  {scriptType === 'profileUi' && (
+                    <Form.Item
+                      name="network"
+                      label="Allowed sites"
+                      tooltip="The only sites this extension may fetch from. Use *.example.com to include subdomains."
+                      rules={[
+                        {
+                          validator: (_, hosts: string[] = []) =>
+                            hosts.every((host) => /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host))
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Enter host names like api.example.com')),
+                        },
+                      ]}
+                    >
+                      <Select mode="tags" placeholder="api.example.com" tokenSeparators={[',', ' ']} open={false} />
+                    </Form.Item>
+                  )}
                 </div>
               ),
             },

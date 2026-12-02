@@ -1,7 +1,6 @@
 import React from 'react';
 import InventoryRow from './InventoryRow';
-import inventory_text from '../../../../../assets/inventory_text.png';
-import { Image } from 'antd';
+import { Typography } from 'antd';
 import { WindowItem } from './Inventory';
 
 interface ChestWindowProps {
@@ -16,12 +15,9 @@ const ChestWindow: React.FC<ChestWindowProps> = ({ endIndex, items, botId }) => 
       {new Array(Math.ceil(endIndex / 9)).fill(0).map((_, i) => (
         <InventoryRow key={i} items={items} startIndex={i * 9} botId={botId} />
       ))}
-      <Image
-        width={150}
-        style={{ position: 'relative', top: '0.5rem' }}
-        src={inventory_text}
-        preview={false}
-      />
+      <Typography.Text type="secondary" className="mc-font" style={{ display: 'block', marginTop: '0.5rem' }}>
+        Inventory
+      </Typography.Text>
     </>
   );
 };

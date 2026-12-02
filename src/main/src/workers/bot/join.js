@@ -20,9 +20,11 @@ const {
 const resourceFixPlugin = require('./extensions/resourceFixExtension.js');
 const installProxyKeepAlive = require('./proxyKeepAlive.js');
 const chunkCacheExtension = require('./extensions/chunkCacheExtension.js');
+const createJavaPhysics = require('./physics/javaPhysics');
 const realisticMotionExtension = require('./extensions/realisticMotionExtension.js');
 const mouseExtension = require('./extensions/mouseExtension.js');
 const abilitiesExtension = require('./extensions/abilitiesExtension.js');
+const worldExtension = require('./extensions/worldExtension.js');
 const packetThreadExtension = require('./extensions/packetThreadExtension.js');
 
 /** Built-in plugins applied to every bot. Built once so we don't recreate it
@@ -31,7 +33,7 @@ const packetThreadExtension = require('./extensions/packetThreadExtension.js');
  *  plugins installed.
  */
 // chunkCacheExtension must precede packetThreadExtension (see its header).
-const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension];
+const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension, worldExtension];
 
 function nextBotId() {
   if (!workerData?.sharedArray) return 1;
@@ -391,6 +393,7 @@ function joinWithBot(botOptions, alt, joinOptions, botId) {
       if (typeof botOptions.port === 'string') {
         botOptions.port = parseInt(botOptions.port);
       }
+      botOptions.physicsFactory = createJavaPhysics;
       bot = mineflayer.createBot(botOptions);
       if (botOptions.__viaProxy) installProxyKeepAlive(bot._client);
       if (reducedEvents) {
@@ -587,7 +590,7 @@ function joinWithBot(botOptions, alt, joinOptions, botId) {
 
       bot.on('error', (err) => {
         global.log(
-          `[${botOptions.username} error]: ${err?.stack || err?.toString()}`,
+          `[${botOptions.username} error${status === 0 ? ' while connecting' : ''}]: ${err?.stack || err?.toString()}`,
           'error',
         );
         if (status === 0) {

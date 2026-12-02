@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import vm from 'vm';
 
 jest.mock('../../src/main/src/workers/bot/extensions/itemInfo', () => ({
@@ -33,8 +34,10 @@ jest.mock('../../src/main/src/workers/bot/statemachines/BotMachine', () => {
   return { __esModule: true, default: FakeMachine };
 });
 
-const { ItemQuery } = require('../../src/main/src/workers/bot/usserPlugin');
+const injectBotHelpers = require('../../src/main/src/workers/bot/usserPlugin');
+const { ItemQuery } = injectBotHelpers;
 const injectTransfer = require('../../src/main/src/workers/bot/itemTransferV2');
+const createGiftBehaviour = require('../../src/main/src/workers/bot/statemachines/transferItems/giftBehaviour');
 const { textMatches } = require('../../src/main/src/workers/bot/statemachines/transferItems/transferUtil');
 const { cloneConfig, mergeConfig } = require('../../src/main/src/workers/bot/statemachines/transferItems/transferConfig');
 
@@ -76,6 +79,13 @@ describe('bot.items', () => {
   it('falls back to the vanilla name for items that are not renamed', () => {
     expect(bot.items('golden apple').first()?.name).toBe('golden_apple');
     expect(bot.items('tripwire').has()).toBe(false); // renamed: only its custom name counts
+  });
+
+  it('scope methods return a copy, so a stored query can be reused', () => {
+    const apples = bot.items({ type: 'golden_apple' });
+    expect(apples.container().has()).toBe(false);
+    expect(apples.has()).toBe(true);
+    expect(apples.inventory().count()).toBe(1);
   });
 });
 
@@ -129,4 +139,81 @@ describe('transfer config', () => {
     expect(keysOwnedLore.exec('keys owned: 5')?.[1]).toBe('5');
     expect(keysOwnedLore.exec('keys own: 3')?.[1]).toBe('3');
   });
+});
+
+function createTickBot() {
+  const bot = Object.assign(new EventEmitter(), {
+    version: '1.20.4',
+    registry: { blocksByName: {} },
+    loadPlugin: jest.fn(),
+    waitForTicks: (_ticks: number): Promise<void> => Promise.resolve(),
+  });
+  injectBotHelpers(bot);
+  return bot;
+}
+
+it.each([70, 300])('resolves a tick wait when the final physics tick arrives at %i ms', async (lastTickAt) => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const bot = createTickBot();
+    const done = bot.waitForTicks(2).then(() => Date.now());
+    setTimeout(() => bot.emit('physicsTick'), 20);
+    setTimeout(() => bot.emit('physicsTick'), lastTickAt);
+
+    await jest.runAllTimersAsync();
+    await expect(done).resolves.toBe(lastTickAt);
+    expect(bot.listenerCount('physicsTick')).toBe(0);
+    expect(Date.now()).toBe(lastTickAt);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('falls back after 500 ms per requested tick if physics ticks stop', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const bot = createTickBot();
+    const done = bot.waitForTicks(2).then(() => Date.now());
+    setTimeout(() => bot.emit('physicsTick'), 20);
+
+    await jest.runAllTimersAsync();
+    await expect(done).resolves.toBe(1000);
+    expect(bot.listenerCount('physicsTick')).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('deposits gift items at 500 ms intervals without physics ticks', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const bot = Object.assign(createTickBot(), {
+      currentWindow: {
+        title: 'Select Items To Send',
+        inventoryStart: 18,
+        inventoryEnd: 21,
+        slots: [...Array(17).fill(null), clock, apple, apple, apple],
+      },
+      transfer: { config: cloneConfig() },
+    });
+    const clickTimes: number[] = [];
+    const clickWindow = jest.fn(async (slot: number) => {
+      clickTimes.push(Date.now());
+      bot.currentWindow.slots[slot - 18] = bot.currentWindow.slots[slot];
+      bot.currentWindow.slots[slot] = null;
+    });
+    const deposit = createGiftBehaviour().find(({ name }: { name: string }) => name === 'Depositing items');
+    const done = deposit.run({
+      bot: Object.assign(bot, { clickWindow }),
+      state: { itemFilter: (item: typeof apple) => item.name === apple.name },
+    });
+
+    await jest.runAllTimersAsync();
+    await done;
+    expect(clickTimes).toEqual([0, 500, 1000]);
+    expect(clickWindow.mock.calls.map(([slot]) => slot)).toEqual([18, 19, 20]);
+    expect(Date.now()).toBe(1500);
+  } finally {
+    jest.useRealTimers();
+  }
 });

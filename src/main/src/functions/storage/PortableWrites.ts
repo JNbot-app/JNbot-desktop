@@ -35,13 +35,20 @@ export class PortableWrites {
   private readonly failures = new Map<string, string>();
   private uploadChain: Promise<void> = Promise.resolve();
   private state: WriteStatus = { saving: false };
+  /** Files Dropbox has, when known: deleting anything else is skipped. */
+  private readonly remoteFiles?: Set<string>;
 
   constructor(
     private readonly remote: Remote,
     private readonly token: () => Promise<string>,
     private readonly delay = 5000,
     private readonly onStatus?: (status: WriteStatus) => void,
-  ) {}
+    remoteFiles?: Iterable<string>,
+  ) {
+    // A delete of a file Dropbox lacks fails with 409, which browsers cannot
+    // read (no CORS headers), and is a no-op anyway.
+    if (remoteFiles) this.remoteFiles = new Set(remoteFiles);
+  }
 
   status(): WriteStatus {
     return { ...this.state };
@@ -87,7 +94,11 @@ export class PortableWrites {
         if (fs.lstatSync(file).isSymbolicLink())
           throw new Error('Portable file is a symbolic link.');
         await this.remote.upload(token, relative, Buffer.from(fs.readFileSync(file)));
-      } else await this.remote.delete(token, relative);
+        this.remoteFiles?.add(relative);
+      } else if (!this.remoteFiles || this.remoteFiles.has(relative)) {
+        await this.remote.delete(token, relative);
+        this.remoteFiles?.delete(relative);
+      }
       this.failures.delete(relative);
       this.emit({
         lastSavedAt: Date.now(),

@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import {
   previewNeedsCheck,
+  shareInstallProfile,
   type MarketEntry,
   type ShareInstallInput,
   type ShareKind,
@@ -61,9 +62,7 @@ export const useQuickInstall = () => {
           action: 'replace',
           acceptUnverified: true,
         })),
-        ...(preview.kind === 'chain' || preview.kind === 'trigger'
-          ? { profileKey }
-          : {}),
+        ...shareInstallProfile(preview.kind, profileKey),
       } satisfies ShareInstallInput,
     );
     if (!result) return true;

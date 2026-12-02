@@ -1,32 +1,27 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useMemo } from 'react';
 import { Button, Flex, Popconfirm, Typography } from 'antd';
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons';
-import type { ProfileUiRunResponse } from 'main/src/functions/ProfileUiRunner';
-import type { ProfileUiJson } from 'common/profileUiSchema';
 import {
   deleteAlt,
   selectAlts,
-  selectAppSettings,
-  selectJNdata,
   useSettingsStore,
 } from 'renderer/redux/settings';
 import { ALT_EDITOR_TAB } from 'renderer/components/other/botSideBar/panelTabs';
+import ExtensionOptionsButton from 'renderer/components/uiExtension/ExtensionOptionsButton';
+import ExtensionSurface from 'renderer/components/uiExtension/ExtensionSurface';
+import { useSurfaceExtensions } from 'renderer/components/uiExtension/useExtensions';
 import { usePanelContext } from '../SidePanelContextProvider';
-import AccountProfileView from './AccountProfileView';
-import {
-  ACCOUNT_PROFILE_TAB,
-  AccountProfilePanelData,
-} from './accountProfileTab';
-import { buildFallbackProfile } from './fallbackProfile';
+import type { AccountProfilePanelData } from './accountProfileTab';
+import DefaultPlayerView from './DefaultPlayerView';
 
 const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
   data,
 }) => {
   const { setPanel } = usePanelContext();
   const alts = useSettingsStore(selectAlts);
-  const settings = useSettingsStore(selectAppSettings);
-  const jndata = useSettingsStore(selectJNdata);
-  const server = settings.server || jndata?.serverList?.[0] || '';
+  const { profileKey, extensions } = useSurfaceExtensions('player');
+  // One extension's options sit in the header; several each get a titled section.
+  const single = extensions?.length === 1 ? extensions[0] : undefined;
   const alt = useMemo(
     () =>
       alts.find(
@@ -35,54 +30,7 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
       ),
     [alts, data.username],
   );
-  const [profile, setProfile] = useState<{
-    json: ProfileUiJson | null;
-    loading: boolean;
-  }>({ json: null, loading: true });
-
-  useEffect(() => {
-    let current = true;
-    setProfile({ json: null, loading: true });
-
-    window.ipcRenderer
-      .invoke<ProfileUiRunResponse>('profile-ui-run', {
-        server,
-        username: data.username,
-      })
-      .then((response) => {
-        if (!current) return;
-        const json = response?.ok
-          ? (response.json as ProfileUiJson)
-          : buildFallbackProfile({
-              username: data.username,
-              server,
-              alt,
-            });
-        setProfile({
-          json,
-          loading: false,
-        });
-      })
-      .catch(() => {
-        if (!current) return;
-        setProfile({
-          json: buildFallbackProfile({
-            username: data.username,
-            server,
-            alt,
-          }),
-          loading: false,
-        });
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [alt, data.username, server]);
-
-  const showProfile = (username: string) => {
-    setPanel({ active: true, tab: ACCOUNT_PROFILE_TAB, data: { username } });
-  };
+  const props = useMemo(() => ({ username: data.username }), [data.username]);
 
   const editAlt = () => {
     setPanel({
@@ -108,33 +56,56 @@ const AccountProfilePanel: FC<{ data: AccountProfilePanelData }> = ({
         <Typography.Text strong ellipsis>
           {data.username}
         </Typography.Text>
-        {alt && (
-          <Flex gap={4}>
-            <Button variant='filled' icon={<EditOutlined />} onClick={editAlt}>
-              Edit
-            </Button>
-            <Popconfirm
-              title={`Delete ${data.username}?`}
-              description="This account will be removed from the profile."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={removeAlt}
-            >
-              <Button
-                type="text"
-                danger
-                aria-label={`Delete ${data.username}`}
-                icon={<DeleteOutlined />}
-              />
-            </Popconfirm>
-          </Flex>
-        )}
+        <Flex gap={4} align="center">
+          {single && <ExtensionOptionsButton extension={single} />}
+          {alt && (
+            <>
+              <Button variant="filled" icon={<EditOutlined />} onClick={editAlt}>
+                Edit
+              </Button>
+              <Popconfirm
+                title={`Delete ${data.username}?`}
+                description="This account will be removed from the profile."
+                okText="Delete"
+                okButtonProps={{ danger: true }}
+                onConfirm={removeAlt}
+              >
+                <Button
+                  type="text"
+                  danger
+                  aria-label={`Delete ${data.username}`}
+                  icon={<DeleteOutlined />}
+                />
+              </Popconfirm>
+            </>
+          )}
+        </Flex>
       </Flex>
-      <AccountProfileView
-        json={profile.json}
-        loading={profile.loading}
-        onSelectUser={showProfile}
-      />
+      {extensions?.length ? (
+        <Flex vertical gap={16}>
+          {extensions.map((extension) => (
+            <div key={extension.pluginId}>
+              {!single && (
+                <Flex align="center" justify="space-between">
+                  <Typography.Title level={5} style={{ margin: 0 }}>
+                    {extension.title}
+                  </Typography.Title>
+                  <ExtensionOptionsButton extension={extension} />
+                </Flex>
+              )}
+              <ExtensionSurface
+                profileKey={profileKey}
+                pluginId={extension.pluginId}
+                surface="player"
+                props={props}
+                fallback={single && <DefaultPlayerView username={data.username} alt={alt} />}
+              />
+            </div>
+          ))}
+        </Flex>
+      ) : extensions ? (
+        <DefaultPlayerView username={data.username} alt={alt} />
+      ) : null}
     </div>
   );
 };

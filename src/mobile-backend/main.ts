@@ -98,9 +98,19 @@ function reportNodeError(details: NodeErrorDetails) {
 process.on('uncaughtException', (error) =>
   reportNodeError(errorDetails('backend:uncaughtException', error)),
 );
-process.on('unhandledRejection', (reason) =>
-  reportNodeError(errorDetails('backend:unhandledRejection', reason)),
-);
+/**
+ * iOS runs Node without WebAssembly. Touching a web global such as Request or
+ * FormData loads Node's built-in undici, whose HTTP parser then fails in the
+ * background. Those classes still work and requests go through mobileHttp.
+ */
+function isUndiciWasmRejection(reason: unknown) {
+  return reason instanceof ReferenceError && reason.message === 'WebAssembly is not defined';
+}
+
+process.on('unhandledRejection', (reason) => {
+  if (isUndiciWasmRejection(reason)) return;
+  reportNodeError(errorDetails('backend:unhandledRejection', reason));
+});
 process.on('jnbot-mobile-error', (details: NodeErrorDetails) =>
   reportNodeError(details),
 );

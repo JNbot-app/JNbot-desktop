@@ -1,4 +1,4 @@
-import React, { FC, ReactNode } from 'react';
+import { FC, ReactNode } from 'react';
 import { Card, Col, Typography } from 'antd';
 
 const { Text } = Typography;

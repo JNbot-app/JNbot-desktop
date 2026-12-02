@@ -82,6 +82,9 @@ function realisticMotionExtension(bot) {
     } catch {}
   }
 
+  bot.on('physicsTickStart', () => {
+    if (bot.vehicle) sendPlayerInputIfNeeded();
+  });
   bot.on('physicsTick', sendPlayerInputIfNeeded);
   bot.on('physicsTickEnd', () => {
     lastPhysicsTickTime = Date.now();
@@ -103,7 +106,7 @@ function realisticMotionExtension(bot) {
     lastInputMask = null;
     lastTickEndTime = Date.now();
     lastPhysicsTickTime = lastTickEndTime;
-    clockStart = lastTickEndTime;
+    clockStart = lastTickEndTime - TICK_MS; // the tick that handles the login ends too
     ticksSent = 0;
     startFallbackTickEnd();
   });

@@ -22,6 +22,7 @@ import type {
 import type { ProfilePublication } from '../common/messaging';
 import { PROFILE_ACTIONS } from '../common/profileActions';
 import { llmRequestOptions } from '../common/llm';
+import { DESKTOP_REMOTE_KEY } from '../common/desktopRemote';
 
 type Event = (event: IpcRendererEvent, ...args: any[]) => void;
 
@@ -330,7 +331,12 @@ const messengerBridge = {
   ) => rendererMessenger.profileRequest<T>(profileId, event, data),
 };
 
-contextBridge.exposeInMainWorld('ipcRenderer', ipcBridge);
-contextBridge.exposeInMainWorld('messenger', messengerBridge);
+if (localStorage.getItem(DESKTOP_REMOTE_KEY)) {
+  // Controlling a remote JNbot: the renderer connects with PeerSocket instead.
+  contextBridge.exposeInMainWorld('desktopRemote', true);
+} else {
+  contextBridge.exposeInMainWorld('ipcRenderer', ipcBridge);
+  contextBridge.exposeInMainWorld('messenger', messengerBridge);
+}
 
 contextBridge.exposeInMainWorld('platform', process.platform);

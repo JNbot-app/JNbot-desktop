@@ -27,8 +27,8 @@ import type Settings_ from '../Settings';
 import type { ProfileScript } from '../../../../common/profileScripts';
 import generateUID from '../../../UID';
 import { getPlatform } from '../../platform';
-import { deobfuscateCodeFromBase64 } from '../scriptObfuscate';
-import { pluginContentDigest, pluginSecurity, publisherFingerprint } from '../signing';
+import { checksumOfCode, deobfuscateCodeFromBase64 } from '../scriptObfuscate';
+import { pluginContentDigest, pluginSecurity, publisherFingerprint, type PluginProvenance } from '../signing';
 
 export interface ShareContext {
   settings: Settings_;
@@ -85,10 +85,12 @@ const pluginItem = (info: MacroInfo): ShareItemSummary => ({
   ...(info.description ? { description: info.description.slice(0, 300) } : {}),
 });
 
-/** Profile-UI and bot-extension plugins only run on desktop. */
-export const pluginOptions = () => ({ allowDesktopTypes: getPlatform().platform !== 'mobile' });
+/** Bot-extension plugins only run on desktop. */
+const pluginOptions = () => ({ allowDesktopTypes: getPlatform().platform !== 'mobile' });
 
-export function previewRow(preview: PortablePluginPreview): SharePluginPreview {
+const networkOf = (info: MacroInfo) => (info.network?.length ? { network: info.network.slice(0, 50) } : {});
+
+function previewRow(preview: PortablePluginPreview): SharePluginPreview {
   const { package: item } = preview;
   return {
     ownerId: item.source.ownerId,
@@ -97,6 +99,7 @@ export function previewRow(preview: PortablePluginPreview): SharePluginPreview {
     name: item.bundle.info.name,
     description: item.bundle.info.description,
     scriptType: item.bundle.info.scriptType,
+    ...networkOf(item.bundle.info),
     state: preview.state,
     verification: preview.verification,
     publisherName: preview.publisherName,
@@ -145,61 +148,150 @@ async function exportPlugins(
   return plugins.filter((item): item is PortablePlugin => !!item);
 }
 
-/** A different version of a plugin you imported from this same publisher. */
-function isPluginUpdate({ source, revision, bundle }: PortablePlugin): boolean {
-  const publicKey = bundle.signature?.publicKey;
-  const provenance = pluginSecurity().getProvenance(source.pluginId);
-  return (
-    !!publicKey &&
-    !!provenance?.importSource &&
-    provenance.importSource.revision !== revision &&
-    provenance.fingerprint === publisherFingerprint(publicKey)
-  );
+/** The version of a bundled plugin you already have, and how it compares. */
+interface LocalPlugin {
+  pluginId: string;
+  state: 'identical' | 'update' | 'conflict';
+  inProfile?: boolean;
 }
 
+const localDigest = (ctx: ShareContext, pluginId: string) => {
+  const info = ctx.macros.findPlugin(pluginId);
+  const code = info && ctx.macros.readPlugin(pluginId);
+  return code ? pluginContentDigest(info, code) : undefined;
+};
+
+/** Still exactly what an import wrote (older records only know whether it was edited). */
+const unedited = (ctx: ShareContext, pluginId: string, provenance: PluginProvenance) =>
+  provenance.importSource?.contentDigest
+    ? localDigest(ctx, pluginId) === provenance.importSource.contentDigest
+    : provenance.status !== 'modified';
+
 /**
- * Bundled plugins a chain or trigger installs: only what neither the profiles
- * nor the plugin library have. Plugin updates are offered, never assumed (see
- * {@link defaultPluginAction}); anything else you already have stays as it is.
+ * Finds your version of a bundled plugin: a script of one of `profileKeys`,
+ * a copy an earlier install made of it, or the plugin with the same id. A copy
+ * from this publisher wins over the same id, so updates follow the copy.
  */
-function wantedPlugins(envelope: Envelope, ctx: ShareContext, profileKeys: string[]): PortablePlugin[] {
-  const inProfiles = new Set(profileKeys.flatMap((key) => profileScripts(ctx, key).map((script) => script.pluginId)));
-  return envelope.plugins.filter(
-    (item) =>
-      !inProfiles.has(item.source.pluginId) && (!ctx.macros.findPlugin(item.source.pluginId) || isPluginUpdate(item)),
+function localPlugin(
+  item: PortablePlugin,
+  ctx: ShareContext,
+  profileKeys: string[],
+  provenance: Record<string, PluginProvenance>,
+): LocalPlugin | undefined {
+  const { pluginId } = item.source;
+  // Scripts linked to the library are compared as library plugins below.
+  const script = profileKeys
+    .flatMap((key) => profileScripts(ctx, key))
+    .find((entry) => entry.pluginId === pluginId && entry.source.kind !== 'plugin');
+  if (script) {
+    // Without a checksum the profile's version cannot be compared; it wins, as it always did.
+    const same = !script.checksum || script.checksum === checksumOfCode(item.bundle.code);
+    return { pluginId, state: same ? 'identical' : 'conflict', inProfile: true };
+  }
+  if (localDigest(ctx, pluginId) === item.revision) return { pluginId, state: 'identical' };
+
+  const publicKey = item.bundle.signature?.publicKey;
+  const fingerprint = publicKey ? publisherFingerprint(publicKey) : undefined;
+  const fromPublisher = (record?: PluginProvenance) => !!fingerprint && record?.fingerprint === fingerprint;
+  const copies = Object.entries(provenance).filter(
+    ([id, record]) =>
+      id !== pluginId &&
+      record.importSource?.pluginId === pluginId &&
+      (fromPublisher(record) || record.importSource.revision === item.revision) &&
+      !!ctx.macros.findPlugin(id),
   );
+  const same = copies.find(([id, record]) => record.importSource!.revision === item.revision && unedited(ctx, id, record));
+  if (same) return { pluginId: same[0], state: 'identical' };
+
+  const [targetId, target] = copies[0] ?? (ctx.macros.findPlugin(pluginId) ? [pluginId, provenance[pluginId]] : []);
+  if (!targetId) return undefined;
+  const update = !!target?.importSource && fromPublisher(target) && unedited(ctx, targetId, target);
+  return { pluginId: targetId, state: update ? 'update' : 'conflict' };
 }
 
-/** Review rows for the plugins a chain or trigger would add to `profileKey`. */
-const previewWanted = (envelope: Envelope, ctx: ShareContext, profileKey?: string): SharePluginPreview[] =>
-  ctx.macros
-    .previewPortablePlugins(
-      wantedPlugins(envelope, ctx, profileKey ? [profileKey] : envelope.meta.servers),
-      pluginOptions(),
-    )
-    .map(previewRow)
-    .filter((row) => row.state !== 'identical')
-    .map((row) => (row.state === 'conflict' ? { ...row, state: 'update' as const } : row));
+/**
+ * Review rows for the bundled plugins, compared with what you have (scripts of
+ * `profileKeys` included). Invalid and unsupported plugins keep their state.
+ */
+export function previewPlugins(envelope: Envelope, ctx: ShareContext, profileKeys: string[] = []): SharePluginPreview[] {
+  const provenance = pluginSecurity().listProvenance();
+  return ctx.macros.previewPortablePlugins(envelope.plugins, pluginOptions()).map((preview, index) => {
+    const row = previewRow(preview);
+    if (row.state === 'invalid' || row.state === 'unsupported') return row;
+    const local = localPlugin(envelope.plugins[index], ctx, profileKeys, provenance);
+    return { ...row, state: local?.state ?? 'new', ...(local?.inProfile ? { inProfile: true } : {}) };
+  });
+}
+
+/** Rows for a chain or trigger: plugins you already have exactly are not worth a row. */
+const previewForProfile = (envelope: Envelope, ctx: ShareContext, profileKey?: string) =>
+  previewPlugins(envelope, ctx, profileKey ? [profileKey] : envelope.meta.servers).filter(
+    (row) => row.state !== 'identical',
+  );
 
 /**
- * Install the given plugins (all bundled ones by default); maps shared plugin
- * ids to local ids. Plugins of `plugins` that were skipped are left out.
+ * Applies the user's decisions to the bundled plugins. `ids` maps every shared
+ * plugin id to the local one the share should use (your version when you kept
+ * it, the copy when one was installed); `added` holds the library plugins that
+ * now are the shared version.
  */
 async function installPlugins(
   envelope: Envelope,
   input: ShareInstallInput,
   ctx: ShareContext,
-  plugins = envelope.plugins,
-): Promise<Map<string, string>> {
-  const ids = new Map(envelope.plugins.map((item) => [item.source.pluginId, item.source.pluginId]));
-  if (!plugins.length) return ids;
-  const result = await ctx.macros.importPortablePlugins(plugins, input.decisions, pluginOptions());
+  profileKeys: string[] = [],
+): Promise<{ ids: Map<string, string>; added: Set<string> }> {
+  const provenance = pluginSecurity().listProvenance();
+  const ids = new Map<string, string>();
+  const added = new Set<string>();
+  const packages: PortablePlugin[] = [];
+  const decisions: Parameters<ShareContext['macros']['importPortablePlugins']>[1] = [];
+  for (const item of envelope.plugins) {
+    const { ownerId, pluginId } = item.source;
+    const local = localPlugin(item, ctx, profileKeys, provenance);
+    if (local?.state === 'identical') {
+      ids.set(pluginId, local.pluginId);
+      if (!local.inProfile) added.add(local.pluginId);
+      continue;
+    }
+    const decision = input.decisions.find(
+      (entry) => entry.ownerId === ownerId && entry.pluginId === pluginId && entry.revision === item.revision,
+    );
+    let action = decision?.action ?? 'skip';
+    // A profile's script is never overwritten, and a copy of nothing is just an install.
+    if (action === 'replace' && local?.inProfile) action = 'keep-both';
+    if (action === 'keep-both' && !local) action = 'replace';
+    if (action === 'skip') {
+      if (local) ids.set(pluginId, local.pluginId);
+      continue;
+    }
+    packages.push(item);
+    decisions.push({ ...decision!, action, ...(action === 'replace' && local ? { targetPluginId: local.pluginId } : {}) });
+  }
+  if (!packages.length) return { ids, added };
+  const result = await ctx.macros.importPortablePlugins(packages, decisions, pluginOptions());
   if (result.failed.length) {
     throw new Error(result.failed.map((item) => item.error).join('\n'));
   }
-  for (const item of result.installed) ids.set(item.sourcePluginId, item.installedPluginId);
-  for (const item of result.skipped) if (!item.upToDate) ids.delete(item.pluginId);
-  return ids;
+  for (const item of result.installed) {
+    ids.set(item.sourcePluginId, item.installedPluginId);
+    added.add(item.installedPluginId);
+  }
+  for (const item of result.skipped) {
+    if (!item.upToDate) continue;
+    ids.set(item.pluginId, item.pluginId);
+    added.add(item.pluginId);
+  }
+  return { ids, added };
+}
+
+/** Turn newly installed UI extensions on for the profile they were installed from. */
+function enableExtensions(ctx: ShareContext, pluginIds: Iterable<string>, profileKey?: string) {
+  if (!profileKey) return;
+  const patches = [...pluginIds]
+    .filter((pluginId) => ctx.macros.readPluginInfo(pluginId)?.scriptType === 'profileUi')
+    .map((pluginId) => ({ path: ['pluginData', pluginId, 'extension'], value: true }));
+  if (patches.length) ctx.settings.updateProfileSettings(profileKey, patches);
 }
 
 function profileSettings(ctx: ShareContext, profileKey?: string) {
@@ -231,9 +323,11 @@ const plugin: ShareKindHandler = {
   },
   async install(envelope, input, ctx) {
     if (envelope.plugins.length !== 1) throw new Error('Invalid plugin share.');
-    const ids = await installPlugins(envelope, input, ctx);
-    if (!ids.size) throw new Error(NOTHING_INSTALLED);
-    return ids.get(envelope.plugins[0].source.pluginId)!;
+    const { ids, added } = await installPlugins(envelope, input, ctx);
+    const localId = ids.get(envelope.plugins[0].source.pluginId);
+    if (!localId || !added.has(localId)) throw new Error(NOTHING_INSTALLED);
+    enableExtensions(ctx, [localId], input.profileKey);
+    return localId;
   },
 };
 
@@ -269,12 +363,11 @@ const bundle: ShareKindHandler = {
   },
   async install(envelope, input, ctx) {
     const folder = input.existingRef ?? envelope.meta.title.trim().slice(0, 100);
-    const ids = await installPlugins(envelope, input, ctx);
-    if (!ids.size) throw new Error(NOTHING_INSTALLED);
+    const { added } = await installPlugins(envelope, input, ctx);
+    if (!added.size) throw new Error(NOTHING_INSTALLED);
+    enableExtensions(ctx, added, input.profileKey);
     const pluginMetadata = { ...ctx.settings.shared.pluginMetadata };
-    for (const pluginId of ids.values()) {
-      if (ctx.macros.findPlugin(pluginId)) pluginMetadata[pluginId] = { ...pluginMetadata[pluginId], folder };
-    }
+    for (const pluginId of added) pluginMetadata[pluginId] = { ...pluginMetadata[pluginId], folder };
     ctx.settings.updateShared({ pluginMetadata }, true);
     return folder;
   },
@@ -327,6 +420,7 @@ const profile: ShareKindHandler = {
       name: info.name,
       description: info.description,
       scriptType: info.scriptType,
+      ...networkOf(info),
       state: verification.status === 'invalid' || verification.status === 'unsupported' ? 'invalid' : 'new',
       verification: verification.status === 'unsupported' ? 'invalid' : verification.status,
       publisherName: verification.publisherName,
@@ -414,7 +508,7 @@ const chain: ShareKindHandler = {
       plugins: await exportPlugins(source.chains.map((step) => step.scriptId), ctx, profileKey),
     };
   },
-  preview: previewWanted,
+  preview: previewForProfile,
   describe(envelope) {
     const payload = envelope.payload as Partial<SharedChain> | undefined;
     const steps = Array.isArray(payload?.steps) ? payload.steps : [];
@@ -454,7 +548,7 @@ const chain: ShareKindHandler = {
       throw new Error('Invalid chain share.');
     }
     const scripts = profileSettings(ctx, input.profileKey).scripts ?? {};
-    const ids = await installPlugins(envelope, input, ctx, wantedPlugins(envelope, ctx, [input.profileKey!]));
+    const { ids } = await installPlugins(envelope, input, ctx, [input.profileKey!]);
     const id = input.existingRef ?? randomUUID();
     const chainSteps = (steps as ChainStep[]).map((step) => ({
       ...normalizeChainStep(step),
@@ -555,7 +649,7 @@ const trigger: ShareKindHandler = {
       ),
     };
   },
-  preview: previewWanted,
+  preview: previewForProfile,
   describe(envelope) {
     const incoming = (envelope.payload as { triggers?: Trigger[] })?.triggers;
     return (Array.isArray(incoming) ? incoming : []).map((item) => {
@@ -584,7 +678,7 @@ const trigger: ShareKindHandler = {
     }
     const current: Trigger[] = profileSettings(ctx, input.profileKey).triggers ?? [];
     const previous = current.find((existing) => existing.id === input.existingRef);
-    const ids = await installPlugins(envelope, input, ctx, wantedPlugins(envelope, ctx, [input.profileKey!]));
+    const { ids } = await installPlugins(envelope, input, ctx, [input.profileKey!]);
     // An update keeps your own state, alts, tags, webhooks and log folders.
     const next: Trigger = {
       id: previous?.id ?? randomUUID(),

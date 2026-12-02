@@ -1,12 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card, Flex, Space, Tabs, theme } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
-import type {
-  McpActivitySnapshot,
-  McpApprovalRequest,
-  McpClientGrant,
-} from '../../common/mcp';
+import { Badge, Button, Card, Flex, Space, Tabs, Typography, theme } from 'antd';
+import type { McpApprovalRequest, McpClientGrant } from '../../common/mcp';
 import useAppApi from '../hooks/useAppApi';
+import useMcp, { refreshMcp } from '../hooks/useMcp';
 import { usePanelContext } from '../components/other/botSideBar/SidePanelContextProvider';
 import McpHeader from '../components/mcp/McpHeader';
 import McpClientsTab from '../components/mcp/McpClientsTab';
@@ -16,32 +12,26 @@ import McpActivityTab from '../components/mcp/McpActivityTab';
 import McpConnectModal from '../components/mcp/McpConnectModal';
 import McpAccessKeyModal from '../components/mcp/McpAccessKeyModal';
 import McpClientPermissionsContent from '../components/mcp/McpClientPermissionsContent';
+import McpWelcome from '../components/mcp/McpWelcome';
+import McpConnectOptions from '../components/mcp/McpConnectOptions';
 import type { PairingResult } from '../components/mcp/types';
-
-const emptySnapshot: McpActivitySnapshot = {
-  status: {
-    enabled: false,
-    mode: 'off',
-    connectedClients: 0,
-  },
-  clients: [],
-  approvals: [],
-  audit: [],
-};
 
 const AIControl: React.FC = () => {
   const { message, modal } = useAppApi();
   const { panel, setPanel } = usePanelContext();
   const { token } = theme.useToken();
 
-  const [snapshot, setSnapshot] = useState<McpActivitySnapshot>(emptySnapshot);
-  const [loading, setLoading] = useState(true);
+  const { snapshot, loaded } = useMcp();
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<'local' | 'remote'>('remote');
 
   const [connectOpen, setConnectOpen] = useState(false);
   const [pairingResult, setPairingResult] = useState<PairingResult>();
   const [permissionsClient, setPermissionsClient] = useState<McpClientGrant>();
+  /** Ids of the clients that existed when the setup guide opened; undefined while it is closed. */
+  const [guideFrom, setGuideFrom] = useState<string[]>();
+  /** First run: the welcome preview stays up until "Get started". */
+  const [started, setStarted] = useState(false);
 
   const [activeTab, setActiveTab] = useState(() =>
     new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('tab') ===
@@ -52,41 +42,50 @@ const AIControl: React.FC = () => {
 
   const refresh = useCallback(async () => {
     try {
-      const next = await window.ipcRenderer.get<McpActivitySnapshot>('MCP_STATUS');
-      setSnapshot(next);
-      if (next.status.mode !== 'off') {
-        setMode(next.status.mode);
-      }
+      await refreshMcp();
     } catch (error) {
       message.error(
-        error instanceof Error ? error.message : 'Could not load MCP status',
+        error instanceof Error ? error.message : 'Could not load AI access status',
       );
-    } finally {
-      setLoading(false);
     }
   }, [message]);
 
   useEffect(() => {
     void refresh();
-    const dispose = window.ipcRenderer.on(
-      'MCP_ACTIVITY',
-      (next: McpActivitySnapshot) => setSnapshot(next),
-    );
-    return () => dispose?.();
   }, [refresh]);
+
+  const statusMode = snapshot.status.mode;
+  useEffect(() => {
+    if (statusMode !== 'off') setMode(statusMode);
+  }, [statusMode]);
+
+  // Nothing connected yet: the setup guide is the page.
+  const noClients = loaded && snapshot.clients.length === 0;
+  useEffect(() => {
+    if (noClients) setGuideFrom((current) => current ?? []);
+  }, [noClients]);
+
+  const guideClient = guideFrom
+    ? snapshot.clients.find(({ id }) => !guideFrom.includes(id))
+    : undefined;
 
   const pendingApprovals = useMemo(
     () => snapshot.approvals.filter(({ status }) => status === 'pending'),
     [snapshot.approvals],
   );
+  const pairings = useMemo(
+    () => pendingApprovals.filter(({ tool }) => tool === 'pair_mcp_client'),
+    [pendingApprovals],
+  );
 
-  const toggleEnabled = async (enabled: boolean) => {
+  const toggleEnabled = async (enabled: boolean, nextMode = mode) => {
     setBusy(true);
     try {
-      if (enabled) {
-        await window.ipcRenderer.get('MCP_ENABLE', { mode });
-      } else {
+      if (snapshot.status.enabled) {
         await window.ipcRenderer.get('MCP_DISABLE');
+      }
+      if (enabled) {
+        await window.ipcRenderer.get('MCP_ENABLE', { mode: nextMode });
       }
       await refresh();
     } catch (error) {
@@ -253,6 +252,24 @@ const AIControl: React.FC = () => {
     });
   };
 
+  const handleResetLink = () => {
+    modal.confirm({
+      title: 'Reset your JNbot link?',
+      content: 'The old link stops working. Add the new link to your AI apps again.',
+      okText: 'Reset',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await window.ipcRenderer.get('MCP_RESET_LINK');
+          message.success('New link created');
+          await refresh();
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : 'Could not reset link');
+        }
+      },
+    });
+  };
+
   const handleCopy = async (value: string, label = 'Copied') => {
     await navigator.clipboard.writeText(value);
     message.success(label);
@@ -302,16 +319,73 @@ const AIControl: React.FC = () => {
   const connectionEndpoint =
     snapshot.status.remoteEndpoint ?? snapshot.status.endpoint;
 
+  const modals = (
+    <>
+      <McpConnectModal
+        open={connectOpen}
+        busy={busy}
+        onCancel={() => setConnectOpen(false)}
+        onConnect={handleConnectClient}
+      />
+      <McpAccessKeyModal
+        pairingResult={pairingResult}
+        connectionEndpoint={connectionEndpoint}
+        onClose={() => setPairingResult(undefined)}
+        onCopy={handleCopy}
+      />
+    </>
+  );
+
+  if (noClients && !started) {
+    return <McpWelcome onStart={() => setStarted(true)} />;
+  }
+
+  if (guideFrom) {
+    return (
+      <Flex vertical gap={token.marginLG} style={{ width: '100%', maxWidth: 760, margin: '0 auto' }}>
+        <Flex justify="space-between" align="center" gap={token.marginMD}>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            Connect an AI assistant
+          </Typography.Title>
+          <Button onClick={() => (noClients ? setStarted(false) : setGuideFrom(undefined))}>Back</Button>
+        </Flex>
+        <McpApprovalQueue
+          approvals={pendingApprovals.filter(({ tool }) => tool !== 'pair_mcp_client')}
+          onDecide={handleDecideApproval}
+        />
+        <McpConnectOptions
+          status={snapshot.status}
+          pairings={pairings}
+          connected={guideClient}
+          busy={busy}
+          onEnableRemote={() => void toggleEnabled(true, 'remote')}
+          onDecide={handleDecideApproval}
+          onCreateAccessKey={() => setConnectOpen(true)}
+          onDone={() => setGuideFrom(undefined)}
+        />
+        {modals}
+      </Flex>
+    );
+  }
+
+  const localOnly = mode === 'local';
+
   return (
     <div style={{ width: '100%' }}>
       <Flex vertical gap={token.marginLG}>
-        {/* Header */}
         <McpHeader
           status={snapshot.status}
-          mode={mode}
-          busy={busy || loading}
-          onModeChange={setMode}
-          onToggleEnabled={toggleEnabled}
+          localOnly={localOnly}
+          busy={busy || !loaded}
+          onConnect={() => setGuideFrom(snapshot.clients.map(({ id }) => id))}
+          onToggleEnabled={(enabled) => void toggleEnabled(enabled)}
+          onToggleLocalOnly={() => {
+            const next = localOnly ? 'remote' : 'local';
+            if (snapshot.status.enabled) void toggleEnabled(true, next);
+            else setMode(next);
+          }}
+          onCopy={handleCopy}
+          onResetLink={handleResetLink}
         />
 
         <McpApprovalQueue
@@ -323,17 +397,6 @@ const AIControl: React.FC = () => {
           <Tabs
             activeKey={activeTab}
             onChange={setActiveTab}
-            tabBarExtraContent={
-              activeTab === 'connections' && snapshot.clients.length > 0 ? (
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setConnectOpen(true)}
-                >
-                  Connect client
-                </Button>
-              ) : null
-            }
             items={[
               {
                 key: 'connections',
@@ -350,7 +413,6 @@ const AIControl: React.FC = () => {
                 children: (
                   <McpClientsTab
                     clients={snapshot.clients}
-                    onOpenConnectModal={() => setConnectOpen(true)}
                     onOpenPermissions={handleOpenPermissions}
                     onTestConnection={handleTestConnection}
                     onRotateToken={handleRotateToken}
@@ -374,21 +436,7 @@ const AIControl: React.FC = () => {
         </Card>
       </Flex>
 
-      {/* Connect client modal */}
-      <McpConnectModal
-        open={connectOpen}
-        busy={busy}
-        onCancel={() => setConnectOpen(false)}
-        onConnect={handleConnectClient}
-      />
-
-      {/* Access key display modal */}
-      <McpAccessKeyModal
-        pairingResult={pairingResult}
-        connectionEndpoint={connectionEndpoint}
-        onClose={() => setPairingResult(undefined)}
-        onCopy={handleCopy}
-      />
+      {modals}
     </div>
   );
 };

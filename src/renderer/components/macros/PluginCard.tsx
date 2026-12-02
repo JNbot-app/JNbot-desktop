@@ -20,6 +20,7 @@ import {
 import { usePluginActions } from './usePluginActions';
 import BannerHero from './BannerHero';
 import RunningControls from './RunningControls';
+import ExtensionToggle from '../uiExtension/ExtensionToggle';
 
 const iconFor = (p: MacroInfo) =>
   p.scriptType === 'action' ? (
@@ -72,7 +73,9 @@ const PluginCard: React.FC<Props> = ({ plugin, viewMode, updateAvailable }) => {
       }}
       onClick={stop}
     >
-      {running ? (
+      {plugin.scriptType === 'profileUi' ? (
+        <ExtensionToggle pluginId={plugin.pluginId} compact size="small" type="text" />
+      ) : running ? (
         <RunningControls
           pluginId={plugin.pluginId}
           name={plugin.name}

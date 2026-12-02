@@ -1,3 +1,4 @@
+import type { Item } from 'prismarine-item';
 import workerScript from 'main/src/workers/lib/workerScript';
 import {
   applyCommandTemplate,
@@ -15,7 +16,7 @@ import {
 } from '../../gamemode';
 import type { JoinHandler, Task } from 'common/types/pluginApi';
 import BotMachine from '../BotMachine';
-import { BotEvents } from 'common/types/botApi';
+import type { BotEvents } from 'mineflayer';
 
 /**
  * Generic gamemode-join behaviour. Reads the per-gamemode rule from the active
@@ -46,7 +47,6 @@ interface JoinData {
   behaviour: GamemodeJoinBehaviour;
   targetKey: string;
   in_queue: boolean;
-  cmdSent: boolean;
   autoToggle: number;
   attempts: number;
   lastActionAt: number;
@@ -149,7 +149,6 @@ function buildJoinTasks(): Task<JoinTargets>[] {
           behaviour,
           targetKey,
           in_queue: false,
-          cmdSent: false,
           autoToggle: 0,
           attempts: 0,
           lastActionAt: 0,
@@ -192,7 +191,8 @@ function buildJoinTasks(): Task<JoinTargets>[] {
           if (!m || !state.__join_data) return;
 
           const queueMatch = QUEUE_POSITION_RE.exec(m);
-          if (queueMatch && state.__join_data.cmdSent) {
+          // Any attempt can queue us: a command or a selector click.
+          if (queueMatch && state.__join_data.attempts > 0) {
             global.log(
               `[State] ${bot.username} is in ${state.joinOptions.gamemode} queue: ${queueMatch[1]}/${queueMatch[2]}`,
             );
@@ -269,16 +269,20 @@ function buildJoinTasks(): Task<JoinTargets>[] {
         state.__join_stuck_counter = (state.__join_stuck_counter ?? 0) + 1;
 
         const kind = data.behaviour.kind;
-        const useCommand =
-          kind === 'command' || (kind === 'auto' && data.autoToggle % 2 === 0);
+        // Auto starts with the hotbar's selector when there is one, like a
+        // player; '/server <gamemode>' can skip a server's queue and be refused.
+        const selectorFirst =
+          kind === 'auto' && findSelectorHotbarSlot(bot) !== undefined;
         const useSelector =
-          kind === 'selector' || (kind === 'auto' && data.autoToggle % 2 === 1);
+          kind === 'selector' ||
+          (kind === 'auto' && data.autoToggle % 2 === (selectorFirst ? 0 : 1));
+        const useCommand = kind === 'command' || (kind === 'auto' && !useSelector);
         data.autoToggle++;
 
         if (useCommand) {
           await runCommand(bot, state, data.behaviour);
         } else if (useSelector) {
-          await openSelector(bot, state, data.behaviour);
+          await openSelector(bot, data.behaviour);
           if (bot.currentWindow) return;
         }
 
@@ -306,10 +310,9 @@ function buildJoinTasks(): Task<JoinTargets>[] {
       when: ({ bot }) => !!bot?.currentWindow,
       run: async ({ bot, state, machine }) => {
         const data = state.__join_data!;
-        state.__join_stuck_counter = 0;
-
         const slot = pickSelectorSlot(bot, data.behaviour, data.targetKey);
         if (slot === undefined || slot === null) {
+          // Not reset here: a menu without the gamemode must count towards bailing out.
           global.log(
             `[State] ${bot.username} could not locate ${state.joinOptions.gamemode} inside the selector — closing and retrying.`,
             'warning',
@@ -319,6 +322,7 @@ function buildJoinTasks(): Task<JoinTargets>[] {
           return;
         }
 
+        state.__join_stuck_counter = 0;
         bot.clickWindow?.(slot, 0, 0);
         await bot.waitForTicks?.(10);
 
@@ -338,7 +342,6 @@ function buildJoinTasks(): Task<JoinTargets>[] {
 function runJoinCleanup(bot: Bot | null, state: JoinTargets): void {
   if (state.__join_data) {
     state.__join_data.in_queue = false;
-    state.__join_data.cmdSent = false;
   }
   state.__join_stuck_counter = 0;
 
@@ -434,18 +437,18 @@ async function runCommand(
   bot.chat?.('/queue leave'); // bail out of any prior queue first
   await sleep(150);
   bot.chat?.(cmd);
-  if (state.__join_data) state.__join_data.cmdSent = true;
 }
 
 async function openSelector(
   bot: Bot,
-  state: JoinTargets,
   behaviour: GamemodeJoinBehaviour,
 ) {
-  bot.chat('/server');
-
-  // Default to the last hotbar slot if no selector config exists yet (auto mode).
-  const slot = behaviour.kind === 'selector' ? behaviour.hotbarSlot : 9;
+  const slot =
+    behaviour.kind === 'selector'
+      ? behaviour.hotbarSlot
+      : findSelectorHotbarSlot(bot);
+  // Without a selector item, some servers open their menu with /server.
+  if (slot === undefined) bot.chat('/server');
 
   const quickBarSlot = Math.max(0, Math.min(8, (slot ?? 9) - 1));
   if (bot.quickBarSlot !== quickBarSlot ) {
@@ -454,7 +457,28 @@ async function openSelector(
   await sleep(50);
   if(bot.currentWindow) return
   bot.activateItem?.();
-  if (state.__join_data) state.__join_data.cmdSent = false;
+}
+
+/** An item's display name, lowercased letters only (`§eServer Selector` → `serverselector`). */
+function itemName(bot: Bot, item: Item): string {
+  return (
+    bot.itemInfo?.(item)?.name?.toLowerCase?.().replace(/(§.|[^a-z])/g, '') ??
+    ''
+  );
+}
+
+/**
+ * The 1-based hotbar slot of the server selector, for `auto` mode: the item
+ * named like one (`Server Selector`, `Game Menu`, `Navigator`), else a
+ * compass. Other hotbar menus (lobby selectors) are skipped.
+ */
+function findSelectorHotbarSlot(bot: Bot): number | undefined {
+  const hotbar = bot.inventory?.slots.slice(36, 45) ?? [];
+  let index = hotbar.findIndex(
+    (item) => item && /server|game|navigat/.test(itemName(bot, item)),
+  );
+  if (index < 0) index = hotbar.findIndex((item) => item?.name === 'compass');
+  return index < 0 ? undefined : index + 1;
 }
 
 function pickSelectorSlot(
@@ -478,11 +502,7 @@ function pickSelectorSlot(
   for (let i = 0; i < win.inventoryStart; i++) {
     const item = win.slots[i];
     if (!item) continue;
-    const info = bot.itemInfo?.(item);
-    const name = info?.name?.toLowerCase?.().replace(/(§.|[^a-z])/g, '');
-
-    if (!name) continue;
-    if (name.includes(targetKey)) return item.slot;
+    if (itemName(bot, item).includes(targetKey)) return item.slot;
   }
 
   // Last-resort fallback for `auto`: use the configured static slot if any.

@@ -111,7 +111,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     [setTheme, setLanguage],
   );
 
-  // Sidebar pages in display order; Profiles/Storage only exist on desktop.
+  // Sidebar pages in display order; Profiles only exists on desktop, and
+  // Storage wherever the backend runs on this device (desktop or the web version).
   const pages: Page[] = useMemo(() => {
     const list: Page[] = settingsSchema.map((t) => ({
       key: t.key,
@@ -119,12 +120,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       group: t.group,
       icon: t.icon,
     }));
-    if (!window.web) {
-      list.push(
-        { key: 'profiles', name: 'Profiles', group: 'Manage', icon: MdDns },
-        { key: 'storage', name: 'Storage & backup', group: 'Manage', icon: MdStorage },
-      );
-    }
+    if (!window.web)
+      list.push({ key: 'profiles', name: 'Profiles', group: 'Manage', icon: MdDns });
+    if (!window.web || window.localBackend)
+      list.push({ key: 'storage', name: 'Storage & backup', group: 'Manage', icon: MdStorage });
     return list;
   }, [settingsSchema]);
 
@@ -249,6 +248,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               options={pages.map((p) => ({ value: p.key, label: p.name }))}
             />
           )}
+          <Typography.Text type="secondary" className="settings-disclaimer">
+            Not an official Minecraft product. Not approved by or associated
+            with Mojang or Microsoft. Textures from{' '}
+            <Typography.Link href="https://faithfulpack.net" target="_blank">
+              Faithful 32x
+            </Typography.Link>
+            .
+          </Typography.Text>
         </nav>
         <main className="settings-content">
           {(needle || page?.key !== 'profiles') && (

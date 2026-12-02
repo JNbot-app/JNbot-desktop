@@ -320,6 +320,43 @@ describe('share worker', () => {
     expect((await record(created.id)).ownerName).toBe('JNbot Team');
   });
 
+  it('keeps one approved fallback for apps too old for the live revision', async () => {
+    const carol = await newPublisher();
+    const created = await create(carol, listing('Fallback'), 'public');
+    await approve(reviewer, created.id, created.revision);
+    const publish = async (title: string, minAppVersion: string) => {
+      const { revision } = (await (await put(carol, `/api/s/${created.id}`, { ...listing(title), minAppVersion }, 'public')).json()) as {
+        revision: string;
+      };
+      await approve(reviewer, created.id, revision);
+      return revision;
+    };
+    const revisions = async () =>
+      (await env.DB.prepare('SELECT revision FROM share_revisions WHERE share_id = ? ORDER BY revision').bind(created.id).all<{ revision: string }>())
+        .results.map((row) => row.revision);
+
+    // Same minimum: replaced, nothing kept.
+    const sameMin = await publish('Fallback v2', '3.3.1');
+    expect((await record(created.id)).fallback).toBeUndefined();
+    expect(await revisions()).toEqual([sameMin]);
+
+    // Higher minimum: the old one stays for older apps, and survives further updates at that minimum.
+    await publish('Fallback v3', '3.4.0');
+    const latest = await publish('Fallback v4', '3.4.0');
+    const served = await record(created.id);
+    expect(served.revision).toBe(latest);
+    expect(served.fallback).toMatchObject({ revision: sameMin });
+    expect(served.fallback!.approval).toBeTruthy();
+    expect(await revisions()).toEqual([latest, sameMin].sort());
+    const lookup = await SELF.fetch(`${ORIGIN}/api/revisions`, { method: 'POST', body: JSON.stringify({ ids: [created.id] }) });
+    expect(await lookup.json()).toMatchObject({ [created.id]: { revision: latest, fallback: { revision: sameMin, minAppVersion: '3.3.1' } } });
+
+    // Unlisting drops it.
+    await signedFetch(carol, 'POST', `/api/s/${created.id}/unlist`);
+    expect((await record(created.id)).fallback).toBeUndefined();
+    expect(await revisions()).toEqual([latest]);
+  });
+
   it('renames links and unreviewed submissions at once', async () => {
     const link = await create(alice, listing('Link rename'));
     await put(alice, `/api/s/${link.id}`, listing('Link rename', 'Alice 2'));

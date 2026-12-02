@@ -105,7 +105,7 @@ export class DropboxHttp {
         'Content-Type': 'application/octet-stream',
         'Dropbox-API-Arg': JSON.stringify({ path: `${ROOT}/${relativePath}`, mode: 'overwrite', autorename: false, mute: true }),
       },
-      body: bytes,
+      body: new Uint8Array(bytes),
     };
     let response = await this.request(`${CONTENT}/files/upload`, options);
     if (response.status === 409 && (await response.text()).includes('not_found')) {

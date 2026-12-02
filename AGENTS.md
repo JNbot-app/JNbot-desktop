@@ -23,6 +23,7 @@ Guidelines for AI coding agents (and humans) working in this repository.
 - Keep the UI consistent with the rest of the app.
 - Avoid unnecessary re-renders. Only use `memo` when it is really needed.
 - Do not use the `Drawer` component; use the side panel (`src/renderer/components/other/botSideBar/SidePanel.tsx`).
+- Do not add useless text, subtitles, titles, tags, descriptions or labels to the UI. Only add them if it's really needed.
 
 ## Mobile app
 The mobile app ([JNbot-mobile](https://github.com/usserwout/JNbot-mobile)) shares this backend; only the React layer differs. When changing the React UI here, make the same change in the mobile app. Mobile supports a subset of the desktop features, but shared features must behave the same.

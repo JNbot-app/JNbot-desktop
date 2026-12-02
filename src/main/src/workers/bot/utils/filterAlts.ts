@@ -19,30 +19,21 @@ import { Alt, AltWithData } from "main/src/types";
  * every alt" and show a popup.
  *
  */
-function filterAlts( allAlts: AltWithData[], opts: {gamemode?:string,alts?:string[] | string, altRange?: [string|null, string|null]; ignoreAlts?: string[]; withTags?: string[]; withoutTags?: string[]; altFilter?: (alt: Alt) => boolean; withRanks?: boolean | string[]; withGkits?: boolean | string[]; }) {
-  const {
-    gamemode,
-    alts,
-    altRange: [startWith, endsWith] = [null, null],
-    ignoreAlts = [],
-    withTags = [],
-    withoutTags = [],
-    withRanks = false,
-    withGkits = false,
-    altFilter,
-  } = opts;
+function filterAlts( allAlts: AltWithData[], opts: {gamemode?:string,alts?:string[] | string, altRange?: [string|null, string|null] | null; ignoreAlts?: string[] | null; withTags?: string[] | null; withoutTags?: string[] | null; altFilter?: (alt: Alt) => boolean; withRanks?: boolean | string[]; withGkits?: boolean | string[]; }) {
+  // Options come from saved plugin settings, so a cleared option can be null.
+  const { gamemode, alts, withRanks, withGkits, altFilter } = opts;
+  const [startWith, endsWith] = opts.altRange ?? [];
+  const ignoreAlts = opts.ignoreAlts ?? [];
+  const withTags = opts.withTags ?? [];
+  const withoutTags = opts.withoutTags ?? [];
 
   const canonicalGamemode = typeof gamemode === 'string' ? gamemode.toLowerCase(): "";
 
   let selectedAlts: AltWithData[];
 
   if (alts) {
-    if (typeof alts === 'string') {
-      return allAlts.filter((a) => a.username === alts);
-    } else {
-      const altsSet = new Set(alts.map((s) => s.toLowerCase()));
-      return allAlts.filter((a) => altsSet.has(a.username.toLowerCase()));
-    }
+    const altsSet = new Set((typeof alts === 'string' ? [alts] : alts).map((s) => s.toLowerCase()));
+    return allAlts.filter((a) => altsSet.has(a.username.toLowerCase()));
   }
 
   if (withTags && withTags.length > 0) {

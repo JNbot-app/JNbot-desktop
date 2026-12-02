@@ -62,8 +62,8 @@ async function runRecording(args: RunnerArgs, callOptions?: JSCallOptions) {
     scriptOptions.spatialMode ||
     'absolute';
   const inputs = {
-    ...scriptOptions,
     ...withPreset(args.optionOverrides ?? {}),
+    ...scriptOptions,
     ...(callOptions?.args?.[1] && typeof callOptions.args[1] === 'object'
       ? callOptions.args[1]
       : {}),

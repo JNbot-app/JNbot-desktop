@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import fs from 'fs';
 import { Box, Text, useInput } from 'ink';
 import {

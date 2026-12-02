@@ -1,17 +1,17 @@
 import React from 'react';
-import { Row, Col } from 'antd';
+import { Row, Col, Typography } from 'antd';
+import { MdArrowForward } from 'react-icons/md';
+import { playerSkinUrl } from 'common/uiExtension';
 import ItemSlot from './ItemSlot';
-import steve from '../../../../../assets/steve.png';
-import arrow from '../../../../../assets/craft_arrow.png';
-import crafting from '../../../../../assets/crafting_text.png';
 import { WindowItem } from './Inventory';
 
 interface PlayerInventoryProps {
   items: WindowItem[];
   botId: number;
+  username?: string;
 }
 
-const PlayerInventory: React.FC<PlayerInventoryProps> = ({ items, botId }) => {
+const PlayerInventory: React.FC<PlayerInventoryProps> = ({ items, botId, username }) => {
   return (
     <Row gutter={16}>
       <div style={{marginLeft:"0.5rem"}}>
@@ -38,12 +38,15 @@ const PlayerInventory: React.FC<PlayerInventoryProps> = ({ items, botId }) => {
             borderColor: '#373737 #fff #fff #373737',
           }}
         >
-          <img
-            width="110px"
-            style={{ position: 'relative', top: '1rem', left: '1rem' }}
-            src={steve}
-            alt="Steve"
-          />
+          {username && (
+            <img
+              height="200px"
+              style={{ display: 'block', margin: '12px auto 0', imageRendering: 'pixelated' }}
+              src={playerSkinUrl(username)}
+              referrerPolicy="no-referrer"
+              alt={username}
+            />
+          )}
         </div>
       </div>
       <div>
@@ -53,12 +56,9 @@ const PlayerInventory: React.FC<PlayerInventoryProps> = ({ items, botId }) => {
       </div>
       <Col md={6}>
         <div style={{ position: 'relative', marginLeft: '2px' }}>
-          <img
-            width="140px"
-            style={{ position: 'absolute', marginTop: '0.5rem' }}
-            src={crafting}
-            alt="Crafting"
-          />
+          <Typography.Text type="secondary" className="mc-font" style={{ position: 'absolute', marginTop: '0.5rem' }}>
+            Crafting
+          </Typography.Text>
           <Row gutter={[8, 8]} style={{ position: 'relative', top: '2.7rem',left:"0.5rem" }}>
             <div>
               <ItemSlot slot={items[1]} index={1} botId={botId} />
@@ -72,12 +72,9 @@ const PlayerInventory: React.FC<PlayerInventoryProps> = ({ items, botId }) => {
         </div>
       </Col>
       <Col md={1}>
-        <img
-          width="40px"
-          style={{ position: 'relative', top: '5rem',left:"-1.2rem" }}
-          src={arrow}
-          alt="Arrow"
-        />
+        <Typography.Text type="secondary" style={{ position: 'relative', top: '5rem', left: '-1.2rem', fontSize: 40 }}>
+          <MdArrowForward aria-hidden />
+        </Typography.Text>
       </Col>
          <div style={{ position: 'relative', left: '5px', top: '4.5rem' }}>
           <ItemSlot slot={items[0]} index={0} botId={botId} />

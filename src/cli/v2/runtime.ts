@@ -6,7 +6,6 @@ import ScriptHandler from '../../main/src/functions/ScriptHandler';
 import ErrorHandler from '../../main/src/functions/ErrorHandler';
 import Macros, { type MacroDatabase } from '../../main/src/functions/Macros';
 import ProfileScripts from '../../main/src/functions/ProfileScripts';
-import ProfileUiRunner from '../../main/src/functions/ProfileUiRunner';
 import WebRTC_nodejs from '../../common/WebRTC_nodejs';
 import generateUID from '../../main/UID';
 import { bindClientEventMessaging } from '../../main/src/messaging';
@@ -83,7 +82,6 @@ export async function createCliRuntime(host: RuntimeHost = {}): Promise<CliRunti
   const settings = new Settings();
   const macros = new Macros(db, settings);
   settings.profiles.scripts = new ProfileScripts(macros);
-  new ProfileUiRunner(settings, settings.profiles.scripts);
 
   const webRTCHandler = WebRTC_nodejs.getInstance(uid, settings.shared.devices);
   const window = new electron.BrowserWindow();

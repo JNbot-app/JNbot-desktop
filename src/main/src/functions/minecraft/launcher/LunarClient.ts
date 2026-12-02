@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import AdmZip from 'adm-zip';
+
 import { MinecraftLauncherTypes } from '../../../../../common/CommonEnums';
 import type { VersionInfo } from './MinecraftLauncherTypes';
 import {
@@ -65,6 +67,26 @@ const findJava = () => {
     .find((p) => fs.existsSync(p));
   if (!java) throw new Error(`No java binary in ${home}`);
   return java;
+};
+
+/**
+ * The official launcher unzips the launched version's natives into the shared
+ * natives dir, so that dir only fits the last version it ran (LWJGL 2 vs 3).
+ * Unzip ours into a per-version dir, re-extracting when the zip is updated.
+ * Falls back to the closest parent version (1.21.11 → 1.21) and returns null
+ * when there is no zip at all, leaving only the shared dir as before.
+ */
+const extractNatives = (version: string) => {
+  const zips = fs.readdirSync(multiverDir).filter((f) => f.startsWith('client-natives-'));
+  let zip: string | undefined;
+  for (let parts = version.split('.'); parts.length && !zip; parts = parts.slice(0, -1))
+    zip = zips.find((f) => f.endsWith(`-v${parts.join('_')}.zip`));
+  if (!zip) return null;
+  const zipPath = path.join(multiverDir, zip);
+  const dir = path.join(multiverDir, 'jnbot-natives', version);
+  if (!fs.existsSync(dir) || fs.statSync(zipPath).mtimeMs > fs.statSync(dir).mtimeMs)
+    new AdmZip(zipPath).extractAllTo(dir, true);
+  return dir;
 };
 
 /** Minecraft access tokens are JWTs; Lunar refreshes once `exp` has passed. */
@@ -181,6 +203,7 @@ export async function launchLunarClient(options: {
   const uiDir = path.join(lunarDir, 'ui', firstDir(path.join(lunarDir, 'ui')) ?? '');
   const modsDir = path.join(lunarDir, 'profiles', version.split('.')[0], 'mods');
   const natives = path.join(multiverDir, 'natives');
+  const versionNatives = extractNatives(version);
 
   // Keyed by account id; the launched alt wins over a profile alt with the same name.
   const accounts = new Map<string, LunarAccount>();
@@ -218,7 +241,8 @@ export async function launchLunarClient(options: {
     '-Dlog4j2.formatMsgNoLookups=true',
     '-XX:+UseZGC',
     `-Xmx${options.maxMemoryMB ?? 3072}m`,
-    `-Djava.library.path=${natives}`,
+    // Version natives first; the shared dir still holds the UI/webosr libs.
+    `-Djava.library.path=${[versionNatives, natives].filter(Boolean).join(path.delimiter)}`,
     `-Dichor.fabric.localModPath=${modsDir}`,
     '-Dichor.fabricLoaderVersion=0.19.5',
     `-Dichor.logsFile=${path.join(gameDir, 'ichor-boot.log')}`,

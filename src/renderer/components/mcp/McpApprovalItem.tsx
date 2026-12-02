@@ -19,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import type { McpApprovalRequest } from '../../../common/mcp';
 import ProfileSelector from '../ProfileSelector';
+import { selectActiveServerId, useSettingsStore } from '../../redux/settings';
 import McpCodeViewer from './McpCodeViewer';
 
 const { Text } = Typography;
@@ -43,7 +44,13 @@ const riskStyle = {
 const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide }) => {
   const { token } = theme.useToken();
   const [remember, setRemember] = useState(false);
-  const [profileKeys, setProfileKeys] = useState<string[]>([]);
+  const activeProfileId = useSettingsStore(selectActiveServerId);
+  // A reconnecting client starts from the profiles it already had.
+  const [profileKeys, setProfileKeys] = useState<string[]>(() =>
+    Array.isArray(approval.arguments.profileKeys)
+      ? (approval.arguments.profileKeys as string[])
+      : activeProfileId ? [activeProfileId] : [],
+  );
   const [deciding, setDeciding] = useState<'approve' | 'deny'>();
 
   const risk = riskStyle[approval.risk];
@@ -91,8 +98,14 @@ const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide })
                 <Text strong type="secondary" style={{ fontSize: token.fontSizeSM }}>
                   {approval.clientName}
                 </Text>{' '}
-                wants to use <Text code>{approval.tool}</Text>
-                {target && ` on ${target}`}
+                {isPairing ? (
+                  'wants to connect to JNbot'
+                ) : (
+                  <>
+                    wants to use <Text code>{approval.tool}</Text>
+                    {target && ` on ${target}`}
+                  </>
+                )}
               </Text>
             </div>
           </Flex>
@@ -171,7 +184,7 @@ const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide })
             paddingTop: token.paddingSM,
           }}
         >
-          {!approval.codeHash && !approval.pluginDiff ? (
+          {!isPairing && !approval.codeHash && !approval.pluginDiff ? (
             <Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
               Don&apos;t ask again for 15 minutes
             </Checkbox>

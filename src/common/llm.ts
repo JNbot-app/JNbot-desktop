@@ -97,11 +97,19 @@ export type LlmRequest = {
   maxTokens?: number;
 };
 
+/** Tokens one request used, when the provider reports them. */
+export type LlmUsage = { input: number; output: number; cached?: number };
+
 export type LlmResponse = {
   text: string;
   toolCalls: LlmToolCall[];
   raw?: unknown;
+  usage?: LlmUsage;
 };
+
+/** Sum of two usages (either may be missing). */
+export const addUsage = (a?: LlmUsage, b?: LlmUsage): LlmUsage | undefined =>
+  a && b ? { input: a.input + b.input, output: a.output + b.output, cached: (a.cached ?? 0) + (b.cached ?? 0) } : a ?? b;
 
 /**
  * Live progress of one AI request, so the UI can show what it is doing
@@ -163,7 +171,8 @@ export async function runLlmAgent(
       call.onEvent?.({ type: 'status', text: describeTool?.(toolCall) ?? `Using ${toolCall.name}` });
       let content: string;
       try {
-        content = JSON.stringify((await runTool(toolCall)) ?? null);
+        const result = await runTool(toolCall);
+        content = typeof result === 'string' ? result : JSON.stringify(result ?? null);
       } catch (error) {
         content = JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
       }
@@ -192,7 +201,7 @@ export function codeBlock(text: string, languages: RegExp, partial = false): str
   return undefined;
 }
 
-export const JS_BLOCK = /^(js|javascript|ts|typescript)$/i;
+export const JS_BLOCK = /^(js|javascript|ts|typescript|jsx|tsx)$/i;
 
 /**
  * The editor's AI reply: a plugin (a ```js block plus a ```json block with
@@ -203,12 +212,15 @@ export type LlmPluginDraft = {
   answer?: string;
   name?: string;
   description?: string;
-  scriptType?: 'script' | 'action';
+  scriptType?: 'script' | 'action' | 'profileUi';
   optionSchema?: unknown;
+  /** Profile UI plugins: the sites it fetches. */
+  network?: string[];
 };
 
 /** Whether code is a whole plugin rather than an example snippet. */
-export const isWholePlugin = (source: string) => /\bfunction\s+main\s*\(|require\(\s*['"]jnbot['"]\s*\)/.test(source);
+export const isWholePlugin = (source: string) =>
+  /\bfunction\s+main\s*\(|require\(\s*['"]jnbot['"]\s*\)|\bdefineExtension\s*\(/.test(source);
 
 /**
  * A reply as the user reads it: without the drafts the app uses itself
@@ -244,7 +256,7 @@ export function parseLlmJson<T = unknown>(text: string): T {
 }
 
 /** AI calls can take minutes; requests for these use {@link LLM_TIMEOUT_MS}. */
-export const LLM_SLOW_ACTIONS = new Set(['LLM_TEST', 'LLM_GENERATE', 'LLM_WRITE_PLUGIN', 'LLM_EXPLAIN_ERROR', 'LLM_ASK_SHARE']);
+export const LLM_SLOW_ACTIONS = new Set(['LLM_TEST', 'LLM_GENERATE', 'LLM_WRITE_PLUGIN', 'LLM_EXPLAIN_ERROR', 'LLM_ASK_SHARE', 'LLM_BUILD']);
 /** Stops the request streaming under `streamId`. */
 export type LlmCancelInput = { streamId: string };
 
@@ -269,9 +281,11 @@ export type LlmGenerateInput = LlmStreamInput & {
 export type LlmWritePluginInput = LlmStreamInput & {
   description: string;
   source?: string;
-  scriptType?: 'script' | 'action';
+  scriptType?: 'script' | 'action' | 'profileUi';
   /** The plugin's current options, kept when changing it. */
   optionSchema?: unknown;
+  /** Profile UI plugins: the current allowed sites. */
+  network?: string[];
 };
 
 /** "Describe the settings": the grounded changes, for the user to review. */

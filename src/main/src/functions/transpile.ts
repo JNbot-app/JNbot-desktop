@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { pathToFileURL } from 'url';
 import type { MacroLanguage } from '../types';
 
 /**
@@ -37,7 +36,12 @@ type EsbuildWasm = {
   }): Promise<void>;
   transform(
     code: string,
-    opts: { loader: 'ts'; format?: 'cjs' | 'esm' | 'iife' },
+    opts: {
+      loader: 'ts' | 'tsx' | 'jsx';
+      format?: 'cjs' | 'esm' | 'iife';
+      jsxFactory?: string;
+      jsxFragment?: string;
+    },
   ): Promise<{ code: string }>;
 };
 
@@ -58,11 +62,15 @@ function init(): Promise<void> {
   ready = (async () => {
     const dir = assetDir();
 
-    // Load the in-process browser build by absolute file URL (the files live on
-    // disk, never inside the asar, so this works in both dev and packed).
-    const mod = (await import(
-      pathToFileURL(path.join(dir, 'browser.js')).href
-    )) as unknown as EsbuildWasm;
+    // Evaluate the in-process browser build (CommonJS; the files live on disk,
+    // never inside the asar). Its Go runtime reads the browser global `self`,
+    // which Node lacks: pass one in scope rather than defining a global that
+    // would make other libraries think they run in a browser.
+    const source = await fs.promises.readFile(path.join(dir, 'browser.js'), 'utf8');
+    const module = { exports: {} as EsbuildWasm };
+    // eslint-disable-next-line no-new-func
+    new Function('module', 'exports', 'self', source)(module, module.exports, globalThis);
+    const mod = module.exports;
 
     // Hand esbuild the compiled wasm ourselves so it never has to discover the
     // file on disk. `worker: false` keeps everything on this thread (no web
@@ -126,6 +134,38 @@ export async function toRunnableJs(
     }
     throw err;
   }
+}
+
+/**
+ * Compile a Profile UI extension: TypeScript and JSX (`<Card>` → `h(Card)`)
+ * down to CommonJS for the extension sandbox. Both languages may use JSX.
+ */
+export async function toExtensionJs(
+  code: string,
+  language: 'js' | 'ts',
+): Promise<string> {
+  if (process.env.JNBOT_MOBILE_RUNTIME === 'true') {
+    const { default: ts } = await import('typescript');
+    return ts.transpileModule(code, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        jsx: ts.JsxEmit.React,
+        jsxFactory: 'h',
+        jsxFragmentFactory: 'Fragment',
+        allowJs: true,
+      },
+      fileName: language === 'ts' ? 'extension.tsx' : 'extension.jsx',
+    }).outputText;
+  }
+  await init();
+  const result = await esbuild!.transform(code, {
+    loader: language === 'ts' ? 'tsx' : 'jsx',
+    format: 'cjs',
+    jsxFactory: 'h',
+    jsxFragment: 'Fragment',
+  });
+  return result.code;
 }
 
 export default toRunnableJs;

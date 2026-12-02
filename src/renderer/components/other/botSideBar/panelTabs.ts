@@ -1,7 +1,8 @@
 import type { ScriptSchedule } from 'common/cooldowns';
 import type { MarketEntry } from 'common/share';
 import type { Trigger } from 'common/triggers';
-import type { Chain, ChainOptions, ModInfo, ModpackInfo } from 'main/src/types';
+import type { MacroInfo, ModInfo, ModpackInfo } from 'main/src/types';
+import type { PluginOptionSchema } from 'common/types/pluginOptions';
 
 export const ALT_EDITOR_TAB = 'alt-editor';
 export type AltEditorPanelData = {
@@ -30,12 +31,17 @@ export type TriggerPanelData = { trigger?: Trigger };
 export const CHAIN_OPTIONS_TAB = 'chain-options';
 export type ChainOptionsPanelData = {
   id: string;
-  options: ChainOptions;
-  /** The chain's own options, shown below its run settings. */
-  config?: Chain['config'];
-  creating: boolean;
-  onSave: (options: ChainOptions) => void;
+  /** A new chain: only its name and description until it is created. */
+  creating?: boolean;
+  /** `step`: the option overrides of step `stepId`, whose action is `plugin`. */
+  view?: 'settings' | 'options' | 'step';
+  stepId?: string;
+  plugin?: MacroInfo;
+  onCreated?: (id: string) => void;
 };
+
+/** Option errors of a chain step are stored under this key. */
+export const chainStepErrorKey = (chainId: string, stepId: string) => `${chainId}/${stepId}`;
 
 export const MINECRAFT_PROJECT_TAB = 'minecraft-project';
 export type MinecraftProjectPanelData =
@@ -59,3 +65,11 @@ export type MinecraftProjectPanelData =
     };
 
 export const CHANGELOG_TAB = 'changelog';
+
+/** Options of the profile's UI extension, opened by `app.openOptions()`. */
+export const EXTENSION_OPTIONS_TAB = 'extension-options';
+export type ExtensionOptionsPanelData = {
+  pluginId: string;
+  name: string;
+  config: PluginOptionSchema;
+};

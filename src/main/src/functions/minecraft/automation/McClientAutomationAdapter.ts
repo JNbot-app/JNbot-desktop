@@ -93,7 +93,7 @@ export default class McClientAutomationAdapter implements AutomationTargetAdapte
       case 'useBlock': {
         await this.waitFor(() => this.client.getBlockAt(position(step.position)).then((block) => !block.empty), context);
         const result = await this.client.activateBlock({ ...position(step.position), face: step.face, hand: step.hand });
-        if (!result.ok) throw new Error(result.reason ?? 'Could not use block');
+        if (!result.ok) throw new Error('Could not use block');
         return;
       }
       case 'useItem': {

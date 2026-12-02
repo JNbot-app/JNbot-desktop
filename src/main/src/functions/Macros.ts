@@ -10,6 +10,7 @@ import { isPortableMemoryActive } from './storage/portableFs';
 import { shell } from 'electron';
 import { devicePath, portablePath } from './storage/portablePaths';
 import { recordingBrainName } from '../../../common/brainSpec';
+import { pluginDataFolder } from '../../../common/pluginData';
 import { brainDir } from '../workers/brain/recorder';
 import { portableFileChanged } from './storage/PortableWrites';
 import { getPlatform } from '../platform';
@@ -438,7 +439,8 @@ class Macros_ {
       .filter((file) => file.startsWith('_') && file.endsWith('.json'))
       .map((file) => file.slice(1, -'.json'.length));
 
-    pluginIds.forEach((pluginId) => this.delete(pluginId));
+    // A restore re-adds these plugins, so keep their data.
+    pluginIds.forEach((pluginId) => this.delete(pluginId, { keepData: true }));
     localMacroCache = null;
   }
 
@@ -531,7 +533,8 @@ class Macros_ {
     }
   }
 
-  delete(pluginId: string) {
+  /** Removes a plugin and, unless `keepData`, its Brain and `script.files` data. */
+  delete(pluginId: string, { keepData = false } = {}) {
     if (!pluginId) return;
     for (const ext of Macros_.CODE_EXTS) {
       const p = path.join(this.macros_path, pluginId + ext);
@@ -539,10 +542,12 @@ class Macros_ {
     }
     const infoPath = path.join(this.macros_path, '_' + pluginId + '.json');
     if (fs.existsSync(infoPath)) fs.unlinkSync(infoPath);
-    fs.rmSync(brainDir(devicePath('ai'), recordingBrainName(pluginId)), {
-      recursive: true,
-      force: true,
-    });
+    if (!keepData)
+      for (const dir of [
+        brainDir(devicePath('ai'), recordingBrainName(pluginId)),
+        devicePath('plugin-data', pluginDataFolder(pluginId)),
+      ])
+        fs.rmSync(dir, { recursive: true, force: true });
     pluginSecurity().deleteProvenance(pluginId);
     localMacroCache = null;
   }
@@ -668,6 +673,7 @@ class Macros_ {
         theme: info.theme,
         banner: info.banner,
         config: info.config,
+        network: info.network,
       }),
     };
     this.writeMacroToFile(copy, code);
@@ -952,7 +958,8 @@ class Macros_ {
 
   async importPortablePlugins(
     packages: (PortablePlugin | string | Record<string, unknown>)[],
-    decisions: PluginImportDecision[],
+    /** `targetPluginId`: replace that plugin (e.g. a copy) instead of the one with the shared id. */
+    decisions: Array<PluginImportDecision & { targetPluginId?: string }>,
     options: PortablePluginOptions = {},
   ): Promise<PluginImportResult> {
     const normalizedPackages = packages
@@ -996,12 +1003,20 @@ class Macros_ {
           result.skipped.push({ pluginId: item.source.pluginId, reason: 'Unverified plugin was not confirmed.' });
           continue;
         }
-        const mode = decision.action === 'keep-both' ? 'Keep both' : 'Overwrite';
+        const copy = decision.action === 'keep-both';
         const incomingInfo = structuredClone(item.bundle.info);
+        const target = !copy && decision.targetPluginId ? this.findPlugin(decision.targetPluginId) : undefined;
+        if (copy) {
+          incomingInfo.name = `${incomingInfo.name} (${preview.publisherName ?? 'copy'})`;
+        } else if (target) {
+          // Updating a copy keeps it a copy: same id, and the name you know it by.
+          incomingInfo.pluginId = target.pluginId;
+          incomingInfo.name = target.name;
+        }
         const imported = await this._importPlugin(
           incomingInfo,
           item.bundle.code,
-          mode,
+          copy ? 'Copy' : 'Overwrite',
           item.bundle.signature,
           'allow-unverified',
         );
@@ -1014,22 +1029,22 @@ class Macros_ {
         if (provenance) {
           pluginSecurity().setProvenance(installedPluginId, {
             ...provenance,
+            // A copy no longer carries a valid signature, but it is still this publisher's plugin.
+            fingerprint: provenance.fingerprint ?? preview.fingerprint,
+            publisherName: provenance.publisherName ?? preview.publisherName,
             importSource: {
               ownerId: item.source.ownerId,
               pluginId: item.source.pluginId,
               revision: item.revision,
               importedAt: Date.now(),
+              contentDigest: provenance.contentDigest,
             },
           });
         }
         result.installed.push({
           sourcePluginId: item.source.pluginId,
           installedPluginId,
-          outcome: decision.action === 'keep-both'
-            ? 'duplicated'
-            : preview.state === 'conflict'
-              ? 'replaced'
-              : 'installed',
+          outcome: copy ? 'duplicated' : target || preview.state === 'conflict' ? 'replaced' : 'installed',
         });
       } catch (error) {
         result.failed.push({
@@ -1065,10 +1080,7 @@ class Macros_ {
       return invalid('Plugin contents do not match the declared revision.');
     if (info.pluginId !== item.source.pluginId)
       return invalid('Plugin identity does not match the package source.');
-    if (
-      !allowDesktopTypes &&
-      (info.scriptType === 'profileUi' || info.scriptType === 'botExtension')
-    ) {
+    if (!allowDesktopTypes && info.scriptType === 'botExtension') {
       return {
         package: item,
         state: 'unsupported',
@@ -1152,6 +1164,7 @@ class Macros_ {
           theme: macroInfo.theme,
           config: macroInfo.config,
           banner: macroInfo.banner,
+          network: macroInfo.network,
           createdAt: macroInfo.createdAt,
           editedAt: null,
           public: false,
@@ -1214,7 +1227,8 @@ class Macros_ {
   async _importPlugin(
     pluginInfo: MacroInfo,
     code: MacroCode,
-    mode: 'auto' | 'Overwrite' | 'Keep both' = 'auto',
+    /** `Copy` always installs under a new id, also when the id is free. */
+    mode: 'auto' | 'Overwrite' | 'Keep both' | 'Copy' = 'auto',
     signature?: string | PluginSignatureV2,
     trustPolicy: PluginTrustPolicy = 'prompt',
   ) {
@@ -1261,7 +1275,9 @@ class Macros_ {
 
     // See if plugin already exists in your list
     const macro = this.findPlugin(pluginInfo.pluginId);
-    if (macro) {
+    if (mode === 'Copy') {
+      pluginInfo.pluginId = this.generatePluginId();
+    } else if (macro) {
       if (mode === 'auto') {
         const response = await showDialog({
           title: macro.name + ' already exists',
@@ -1441,6 +1457,7 @@ class Macros_ {
       },
       banner: pluginInfo.banner || undefined,
       config: pluginInfo.config || (isRecording ? defaultRecordingConfig() : undefined),
+      network: pluginInfo.network,
       pluginId: pluginInfo.pluginId || this.generatePluginId(),
     };
   }
@@ -1585,84 +1602,54 @@ async function main(bot, options) {
       };
     else if (scriptType === 'profileUi')
       return {
-        code: `// Profile-UI action — runs in a sandbox and returns a description of
-// the player drawer. Compose the page with the \`ProfileBuilder\` API
-// (autocomplete will hint the available methods). \`args\` carries the
-// alt, serverAltInfo, stats, fetch helper, etc.
-async function main(args) {
-  const { username, alt, serverAltInfo, stats } = args;
+        code: `// A Profile UI extension: this profile's own views, written with JSX.
+// Hover a component or hook to see what it does.
 
-  // --- derive a few values from the local alt data ----------------------
+function Player({ username }) {
+  const alts = useAlts();
+  const alt = alts.find((a) => a.username.toLowerCase() === username.toLowerCase());
+  // Stats from a web API (add its host under "Allowed sites" in the plugin settings):
+  // const { data, loading } = useFetch('https://api.example.com/player/' + username);
 
-  const ranks = Object.entries(serverAltInfo?.ranks ?? {})
-    .filter(([, name]) => !!name);                              // [server, rank][]
-  const gkitGroups = Object.entries(serverAltInfo?.gkits ?? {})
-    .filter(([, items]) => items.length);                        // [gm, items][]
-  const totalGkits = gkitGroups.reduce((n, [, items]) => n + items.length, 0);
-
-  // --- optional: enrich from an external API ----------------------------
-  //
-  // \`args.fetch\` is a sandboxed http/https client. It returns
-  // { status, ok, text, json } and is rate-limited to 1 MiB + 6 s.
-  //
-  // const res = await args.fetch(
-  //   "https://stats.example.com/api/profile/" + username,
-  // );
-  // const remote = res.ok ? res.json : null;
-
-  // --- compose the page -------------------------------------------------
-
-  const profile = new ProfileBuilder().player({
-    username,
-    displayName: username,
-    // displayRank: 'Warrior',
-  });
-
-  // Identity card — skin, badges, headline counts.
-  const id = profile.identity('left');
-  if (serverAltInfo?.premium) id.badge('premium', 'emerald');
-  id.count('ranks', ranks.length)
-    .count('gkits', totalGkits);
-
-  // KPI strip — three small tiles in the right column.
-  profile.kpis('right')
-    .item('times joined', String(stats?.joinCount ?? 0), { icon: 'hash',  tone: 'emerald' })
-    .item('play time',    formatDuration(stats?.playTime ?? 0), { icon: 'clock', tone: 'rose' });
-
-  // Ranks grid.
-  if (ranks.length) {
-    const r = profile.ranks('right');
-    ranks.forEach(([server, name]) => r.add(name, server, 'emerald'));
-  }
-
-  // Stats card — clicking a gamemode tile swaps its breakdown.
-  // const s = profile.stats('right');
-  // s.gamemode('skyblockdream', 'Skyblock Dream', { icon: '🏝️' })
-  //   .add('Coins',  '128k', { rank: '#142', delta: '+5k' })
-  //   .add('Island', 'Lv 42');
-  // s.gamemode('kitpvp', 'KitPvP', { icon: '🛡️' })
-  //   .add('Kills',  '12,847', { rank: '#142', delta: '+318' })
-  //   .add('Deaths', '4,210',  { rank: '#1,902', delta: '+87' });
-  // s.selected('kitpvp');
-
-  // Gkits, grouped by gamemode.
-  if (gkitGroups.length) {
-    const g = profile.gkits('left');
-    gkitGroups.forEach(([gamemode, items]) => g.group(gamemode, items));
-  }
-
-  return profile.build();
+  return (
+    <Stack gap="middle">
+      <Stack direction="horizontal" gap="middle" align="center">
+        <PlayerHead name={username} size={48} />
+        <Stack gap="none">
+          <Title level={4}>{username}</Title>
+          <Text type="secondary">{alt ? 'One of your accounts' : 'Player'}</Text>
+        </Stack>
+      </Stack>
+      {alt && Object.keys(alt.ranks).length > 0 && (
+        <Card title="Ranks">
+          <Details
+            items={Object.entries(alt.ranks).map(([gamemode, rank]) => ({ label: gamemode, value: rank }))}
+          />
+        </Card>
+      )}
+    </Stack>
+  );
 }
 
-function formatDuration(ms) {
-  if (!ms || ms < 0) return '0m';
-  const m = Math.floor(ms / 60000);
-  const h = Math.floor(m / 60);
-  const d = Math.floor(h / 24);
-  if (d > 0) return d + 'd ' + (h % 24) + 'h';
-  if (h > 0) return h + 'h ' + (m % 60) + 'm';
-  return m + 'm';
+function Dashboard() {
+  const bots = useBots();
+  const plugins = usePlugins();
+  const online = bots.filter((bot) => bot.status === 'connected').length;
+  const running = plugins.filter((plugin) => plugin.running).length;
+
+  return (
+    <Grid minWidth={180}>
+      <Card><Stat label="Online bots" value={online} icon="user" tone="green" /></Card>
+      <Card><Stat label="Running plugins" value={running} icon="play" tone="blue" /></Card>
+    </Grid>
+  );
 }
+
+export default defineExtension({
+  // title: 'Stats', // name of the dashboard section and bot tab; default: the plugin name
+  player: Player,
+  dashboard: Dashboard,
+});
 `,
       };
     else if (scriptType === 'botExtension')

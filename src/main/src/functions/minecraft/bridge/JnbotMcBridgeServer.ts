@@ -149,7 +149,7 @@ export default class JnbotMcBridgeServer extends EventEmitter {
       perMessageDeflate: false,
       // Browsers always send Origin; the mod and managed servers never do.
       // Refusing it stops any website from reaching this localhost socket.
-      verifyClient: ({ origin }) => !origin,
+      verifyClient: ({ origin }: { origin?: string }) => !origin,
     });
 
     this.wss.on('connection', (socket) => this.onConnection(socket));

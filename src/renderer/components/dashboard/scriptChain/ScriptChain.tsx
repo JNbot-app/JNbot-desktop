@@ -11,6 +11,7 @@ import {
   MoreOutlined,
   CodeOutlined,
   InfoCircleOutlined,
+  SlidersOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -40,7 +41,8 @@ const ScriptChain: FC<{
   setSelectedChain: (c: string) => void;
   onSaveChain: (chain: Chain) => void;
   onEditSettings: () => void;
-}> = ({ selectedChainId, setSelectedChain, onSaveChain, onEditSettings }) => {
+  onEditOptions: () => void;
+}> = ({ selectedChainId, setSelectedChain, onSaveChain, onEditSettings, onEditOptions }) => {
   const { token } = theme.useToken();
   const [loading, setLoading] = useState(false);
   const { modal } = useAppApi();
@@ -110,13 +112,14 @@ const ScriptChain: FC<{
       end={
         <Flex gap={8} style={{ transform: 'translateY(-8px)' }}>
           <ChainStatus chain={chain} />
-          <Tooltip title="Chain settings">
-            <Button onClick={onEditSettings} icon={<SettingOutlined />} type="text" aria-label="Chain settings" />
+          <Tooltip title="Chain options">
+            <Button onClick={onEditOptions} icon={<SlidersOutlined />} type="text" aria-label="Chain options" />
           </Tooltip>
           <Dropdown
             trigger={['click']}
             menu={{
               items: [
+                { key: 'settings', label: 'Settings', icon: <SettingOutlined />, onClick: onEditSettings },
                 {
                   key: 'share',
                   label: 'Share',

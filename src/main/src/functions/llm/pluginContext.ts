@@ -2,6 +2,7 @@ import * as z from 'zod/v4';
 import type { LlmToolCall, LlmToolSpec } from '../../../../common/llm';
 import { PLUGIN_AUTHORING_GUIDE, PLUGIN_FULL_EXAMPLES } from '../../../../common/pluginAuthoringGuideSource';
 import { JNBOT_MCP_CONTEXT, JNBOT_REFERENCE_SECTION_IDS } from '../../../../common/pluginMcpReferenceSource';
+import { PROFILE_UI_TYPES } from '../../../../common/profileUiTypesSource';
 
 type Section = (typeof JNBOT_REFERENCE_SECTION_IDS)[number];
 
@@ -72,6 +73,32 @@ export function pluginSystemPrompt(
 ${reference}
 
 ${OUTPUT_FORMAT}`;
+}
+
+/** The system prompt for writing a Profile UI extension; its whole API fits in the prompt. */
+export function profileUiSystemPrompt() {
+  return `You are an expert JNbot developer writing a Profile UI extension: views that give one Minecraft server profile its own look in the JNbot app (the player profile, a dashboard section and a bot panel tab). It is JSX with the built-in components and hooks below; there is no HTML, no DOM and no imports.
+
+\`\`\`ts
+${PROFILE_UI_TYPES}
+\`\`\`
+
+## How to answer
+
+The app shows your reply live and saves the plugin itself.
+
+If the user asks a question, just answer it in short markdown without the \`\`\`json block. Otherwise, reply in exactly this shape:
+
+1. One or two short sentences on what the views show (or what you changed).
+2. One \`\`\`jsx block with the complete source (never a diff), ending with \`export default defineExtension({ ... })\`.
+3. One \`\`\`json block: {"name": string, "description": string, "optionSchema": [...], "network": ["api.example.com"]}. \`network\` lists every host the code fetches. Keep existing option ids when changing it.
+
+## Rules
+
+- Only use the components, hooks and \`app\` members above. If something is not possible, say so and do the closest thing.
+- Put API keys and choices in options (an api key option with "secret": true). When a required option is empty, show a short message with a Button that calls app.openOptions().
+- Give useFetch a staleTime that fits the data (minutes for stats) so it does not spend the API's rate limit. Show <Loading /> while loading and the error when a request fails.
+- Use usePlatform() to keep layouts narrow on mobile. Keep code short and readable.`;
 }
 
 /** Tools for looking up what is not in the prompt. */

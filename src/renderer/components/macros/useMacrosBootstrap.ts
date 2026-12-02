@@ -25,7 +25,8 @@ export const useMacrosBootstrap = () => {
 
     const off = window.ipcRenderer.on('MACROS', (d) => {
       if (!Array.isArray(d)) return;
-      d.forEach((p: MacroInfo) => (p.pluginId ??= p.publicKey ?? p.name));
+      // publicKey: plugin id of legacy cached macros.
+      d.forEach((p: MacroInfo & { publicKey?: string }) => (p.pluginId ??= p.publicKey ?? p.name));
       try {
         window.localStorage.setItem('macros_cache', JSON.stringify(d));
       } catch {}

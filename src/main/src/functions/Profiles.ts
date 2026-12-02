@@ -382,8 +382,8 @@ class Profiles_ {
           `Publisher fingerprint: ${formatFingerprint(publisher.fingerprint ?? '')}.`,
         buttons: [
           { label: 'Trust publisher and import', type: 'primary' },
-          { label: 'Import this profile once', type: 'warning' },
-          { label: 'Cancel', type: 'secondary' },
+          { label: 'Import this profile once', danger: true },
+          { label: 'Cancel' },
         ],
       });
       if (response === 'Trust publisher and import') pluginSecurity().trustPublisher(publisher);
@@ -403,8 +403,8 @@ class Profiles_ {
         `arbitrary code on your machine. Only import profiles from ` +
         `sources you trust.`,
       buttons: [
-        { label: 'Import anyway', type: 'warning' },
-        { label: 'Cancel', type: 'secondary' },
+        { label: 'Import anyway', danger: true },
+        { label: 'Cancel' },
       ],
     });
     return !!response && response !== 'Cancel';

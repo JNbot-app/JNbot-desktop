@@ -50,7 +50,9 @@ export function resolveValue(value: RuntimeValue, scope: ValueScope): any {
           typeof part === 'string' ? part : resolveValue(part, scope),
         )
         .map((part) =>
-          typeof part === 'object' ? JSON.stringify(part) : String(part ?? ''),
+          part !== null && typeof part === 'object'
+            ? JSON.stringify(part)
+            : String(part ?? ''),
         )
         .join('');
     case 'expression': {
@@ -63,16 +65,20 @@ export function resolveValue(value: RuntimeValue, scope: ValueScope): any {
       return left % right;
     }
     case 'formula': {
-      const variables = Object.fromEntries(
-        Object.entries(value.references).map(([name, reference]) => [
-          name,
-          resolveValue(reference, scope),
-        ]),
+      // The evaluator only knows variables registered as global lexer tokens,
+      // so substitute each @reference with its number instead.
+      const expression = value.expression.replace(
+        /@([a-zA-Z_][a-zA-Z0-9_]*)/g,
+        (_, name: string) => {
+          const reference = value.references[name];
+          if (!reference) throw new Error(`Unknown formula reference: @${name}`);
+          const number = Number(resolveValue(reference, scope));
+          if (!Number.isFinite(number))
+            throw new Error(`@${name} is not a number in formula: ${value.expression}`);
+          return `(${number})`;
+        },
       );
-      return math.eval(
-        value.expression.replace(/@([a-zA-Z_][a-zA-Z0-9_]*)/g, '$1'),
-        variables,
-      );
+      return math.eval(expression);
     }
     default:
       throw new Error('Unsupported recipe value.');

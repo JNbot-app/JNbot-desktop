@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Typography, theme as antTheme } from 'antd';
 import {
   ArrowDownOutlined,

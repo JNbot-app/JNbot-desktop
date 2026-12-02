@@ -273,17 +273,25 @@ class BotEvents_ {
     if (!this.script) return console.error('Script not found');
 
     const macroInfo = this.script.scriptSettings.arguments?.macroInfo;
+    let line: number | undefined;
     if (macroInfo?.language === 'js') {
       // Plugin code is evaluated with the script name as its filename, so the
       // first `<name>:<line>:<col>` stack frame points into the user's code.
       const name = this.script.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const line = Number(err.stack?.match(new RegExp(`(?:\\(|at )${name}:(\\d+):\\d+`))?.[1]);
+      line = Number(err.stack?.match(new RegExp(`(?:\\(|at )${name}:(\\d+):\\d+`))?.[1]) || undefined;
       this.publish('CODE_MACRO_ERROR', {
         ...err,
         pluginId: macroInfo.pluginId,
-        line: line || undefined,
+        line,
       });
     }
+    this.script.profile.consoleHandler.recordError({
+      pluginId: this.script.pluginId,
+      script: this.script.name,
+      message: String(err?.message ?? err),
+      stack: typeof err?.stack === 'string' ? err.stack : undefined,
+      line,
+    });
 
     const isProfileScript =
       !!this.script?.scriptHandler.profileScriptByPluginId(

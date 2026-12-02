@@ -1,5 +1,6 @@
 import type { ScriptSettingsSection } from '../../general/scriptSettings/ScriptSettingsProps.d';
 import type { Chain, ChainOptions } from '../../../../main/src/types';
+import { chainConfig } from '../../../../common/chains';
 
 /** Run settings a freshly created chain starts with. */
 export const DEFAULT_CHAIN_OPTIONS: ChainOptions = {
@@ -38,54 +39,6 @@ export function toChainOptions(chain: Chain): ChainOptions {
   };
 }
 
-/**
- * Option schema for a chain's run settings, rendered by <ScriptSettings>.
- * The ids line up 1:1 with the shared alt-filter pipeline (`filterAlts`), so
- * the chain runner hands them straight to `iterateAlts` with no translation.
- * `name` is the only non-filter field here; the description is a plain
- * form field in <ChainOptions>.
- */
-export const CHAIN_OPTIONS_SCHEME: ScriptSettingsSection[] = [
-  {
-    name: 'General',
-    options: [
-      {
-        id: 'name',
-        type: 'input',
-        label: 'Chain name',
-        placeholder: 'e.g. Daily rewards',
-      },
-      { id: 'gamemode', type: 'gamemodeSelect', label: 'Gamemode' },
-    ],
-  },
-  {
-    name: 'Alt selection',
-    options: [
-      { id: 'altRange', type: 'altRange', label: 'Alt range' },
-      {
-        id: 'withTags',
-        type: 'tagsSelect',
-        label: 'Only these tags',
-        defaultValue: [],
-      },
-      {
-        id: 'ignoreAlts',
-        type: 'altsSelect',
-        label: 'Skip alts',
-        defaultValue: [],
-      },
-      {
-        id: 'withRanks',
-        type: 'switch',
-        label: 'Only alts with a rank',
-        defaultValue: false,
-      },
-      {
-        id: 'withGkits',
-        type: 'switch',
-        label: 'Only alts with a gkit',
-        defaultValue: false,
-      },
-    ],
-  },
-];
+/** A chain's options, rendered by <ScriptSettings> like a plugin's. */
+export const chainOptionSections = (chain?: Chain) =>
+  chainConfig(chain) as ScriptSettingsSection[];

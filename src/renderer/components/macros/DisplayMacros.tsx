@@ -6,7 +6,9 @@ import {
   LoadingOutlined,
   PlusOutlined,
   SearchOutlined,
+  ShopOutlined,
 } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import {
   useSettingsStore,
   selectMacros,
@@ -198,6 +200,7 @@ const MinePlugins: React.FC = () => {
   const pluginMetadata = useSettingsStore(selectPluginMetadata);
   const ui = useSettingsStore(selectPluginsUi);
   const actions = usePluginActions();
+  const navigate = useNavigate();
 
   const updateAvailable = new Set(
     Object.values(installedShares)
@@ -287,7 +290,21 @@ const MinePlugins: React.FC = () => {
           </span>
         </div>
       </div>
-      {visible.length === 0 ? (
+      {list.length === 0 ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="No plugins installed yet"
+          style={{ marginTop: 48 }}
+        >
+          <Button
+            type="primary"
+            icon={<ShopOutlined />}
+            onClick={() => navigate('/marketplace?kind=plugin')}
+          >
+            Browse marketplace
+          </Button>
+        </Empty>
+      ) : visible.length === 0 ? (
         <Empty description="No plugins found" />
       ) : (
         <VirtualizedPluginCards

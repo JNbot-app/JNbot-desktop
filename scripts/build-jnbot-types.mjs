@@ -66,9 +66,12 @@ const APP_CONST = path.join(appRoot, 'src/common/pluginApiTypesSource.ts');
 const GUIDE_CONST = path.join(appRoot, 'src/common/pluginAuthoringGuideSource.ts');
 const MCP_REFERENCE_CONST = path.join(appRoot, 'src/common/pluginMcpReferenceSource.ts');
 const GUIDE_SRC = path.join(appRoot, 'src/common/types/plugin-authoring.md');
+const AI_GUIDE_SRC = path.join(appRoot, 'src/common/types/plugin-ai.md');
 const EXAMPLES_SRC = path.join(appRoot, 'src/common/types/plugin-examples.md');
 const FULL_EXAMPLES_SRC = path.join(appRoot, 'src/common/types/plugin-full-examples.md');
 const LLM_OUT = path.join(appRoot, 'assets/llm-all.txt');
+const PROFILE_UI_SRC = path.join(typeRoot, 'profileUi.txt');
+const PROFILE_UI_CONST = path.join(appRoot, 'src/common/profileUiTypesSource.ts');
 const WEBSITE_LLM_DIR = path.resolve(appRoot, '../websitev3/public/llm');
 const WEBSITE_URL = 'https://jnbot.netlify.app';
 const INDEX_START = '<!-- jnbot-context-files:start -->';
@@ -226,10 +229,11 @@ const sources = TYPE_SOURCES.map(({ label, file }) => prepareSource(label, file)
 const types = `${sources.join('\n\n')}\n`;
 const readMarkdown = (file) => fs.readFileSync(file, 'utf8').replace(/[ \t]+$/gm, '').trim();
 const guide = readMarkdown(GUIDE_SRC);
+const aiGuide = readMarkdown(AI_GUIDE_SRC);
 const examples = readMarkdown(EXAMPLES_SRC);
 const fullExamples = readMarkdown(FULL_EXAMPLES_SRC);
 const authoringContext = [guide, examples].filter(Boolean).join('\n\n');
-const reference = `# JNbot Plugin Authoring Reference\n\n${authoringContext}\n\n${fullExamples}\n\n# Full Plugin API Types\n\n\`\`\`ts\n${types}\`\`\`\n`;
+const reference = `# JNbot Plugin Authoring Reference\n\n${authoringContext}\n\n${aiGuide}\n\n${fullExamples}\n\n# Full Plugin API Types\n\n\`\`\`ts\n${types}\`\`\`\n`;
 const compactGuide = guide.replace(/```[\s\S]*?```/g, '').replace(/\n{3,}/g, '\n\n').trim();
 const compactApi = MCP_CONTEXT_DECLARATIONS.map(({ id, name, file, members }) => {
   const declaration = compactInterface(fs.readFileSync(file, 'utf8'), name, members);
@@ -261,6 +265,7 @@ writeGenerated(
   GUIDE_CONST,
   BANNER +
     'export const PLUGIN_AUTHORING_GUIDE = ' + JSON.stringify(authoringContext) + ';\n' +
+    'export const PLUGIN_AI_GUIDE = ' + JSON.stringify(aiGuide) + ';\n' +
     'export const PLUGIN_FULL_EXAMPLES = ' + JSON.stringify(fullExamples) + ';\n',
 );
 writeGenerated(
@@ -272,6 +277,12 @@ writeGenerated(
     'export const JNBOT_REFERENCE_SECTION_MARKERS = ' + JSON.stringify(referenceSectionMarkers, null, 2) + ' as const;\n',
 );
 writeGenerated(LLM_OUT, reference);
+// Profile UI extensions have their own globals, so they are not part of the plugin API.
+writeGenerated(
+  PROFILE_UI_CONST,
+  BANNER.replace('*.d.ts', 'profileUi.txt') +
+    'export const PROFILE_UI_TYPES = ' + JSON.stringify(fs.readFileSync(PROFILE_UI_SRC, 'utf8')) + ';\n',
+);
 
 // Website context: llm-all.txt (everything, kept for existing links) plus one
 // file per topic so agents can fetch only what a task needs.

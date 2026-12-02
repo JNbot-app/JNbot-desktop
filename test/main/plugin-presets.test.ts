@@ -150,6 +150,46 @@ describe('resolvePluginOptions', () => {
   });
 });
 
+describe('options that depend on another option', () => {
+  test('a dependent override is resolved to the value for the run', async () => {
+    useStored({ receiver: 'me', warp: { skyblock: 'saved-warp' } });
+    const optionOverrides = { gamemode: 'prison', warp: { prison: 'prison-warp' } };
+    expect(resolvePluginOptions(plugin, optionOverrides).warp).toBe('prison-warp');
+    // A script action gets the resolved value, not the stored per-gamemode object.
+    await scriptActionRunner({ id: 'gifter', optionOverrides });
+    expect(runJS.mock.calls[0][0].scriptOptions.warp).toBe('prison-warp');
+  });
+
+  test('overriding the controlling option uses the saved value for that value', () => {
+    useStored({ receiver: 'me', warp: { skyblock: 'saved-warp', prison: 'prison-warp' } });
+    expect(resolvePluginOptions(plugin, { gamemode: 'prison' }).warp).toBe('prison-warp');
+  });
+
+  test('a value stored without a controlling value applies to every value', () => {
+    useStored({ receiver: 'me', warp: 'any-warp' });
+    expect(resolvePluginOptions(plugin, { gamemode: 'prison' }).warp).toBe('any-warp');
+  });
+
+  test('a missing value caused by a chain step override is reported to that step', () => {
+    const required = {
+      ...plugin,
+      config: [{ name: 'General', options: [
+        { id: 'gamemode', label: 'Mode', type: 'gamemodeSelect' },
+        { id: 'warp', label: 'Warp', type: 'input', valueByFieldId: 'gamemode', required: true },
+      ] }],
+    } as unknown as MacroInfo;
+    useStored({ gamemode: 'skyblock', warp: { skyblock: 'saved-warp' } });
+    const report = jest.fn();
+    resolvePluginOptions(required, { gamemode: 'prison' }, report);
+    expect(report).toHaveBeenCalledWith('warp', expect.any(String));
+    expect(optionError).not.toHaveBeenCalled();
+    // Without overrides the plugin's own settings can fix it.
+    useStored({ gamemode: 'prison' });
+    resolvePluginOptions(required, {}, report);
+    expect(optionError).toHaveBeenCalledWith(expect.objectContaining({ field: 'warp' }), required);
+  });
+});
+
 describe('what a plugin receives', () => {
   const runWith = (optionOverrides?: Record<string, unknown>) =>
     runner({

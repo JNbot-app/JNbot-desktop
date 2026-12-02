@@ -1,8 +1,9 @@
-import { FC } from 'react';
-import { Button, Dropdown, Flex, Select, Tag, theme } from 'antd';
+import { FC, useState } from 'react';
+import { Button, Dropdown, Flex, Input, Select, Tag, Typography, theme } from 'antd';
 import {
   DeleteOutlined,
   DownOutlined,
+  EditOutlined,
   HolderOutlined,
   MoreOutlined,
   VerticalAlignBottomOutlined,
@@ -57,6 +58,14 @@ const ChainStepRow: FC<Props> = ({
   const sortable = useSortable({ id: step.id });
   const dragging = sortable.isDragging;
   const tags = expanded ? [] : changes(step, steps);
+  const [renaming, setRenaming] = useState(false);
+  // Shown when it differs from the action's name; lets setup code tell steps of one action apart.
+  const customName = step.name && step.name !== action?.name ? step.name : undefined;
+
+  const commitName = (value: string) => {
+    setRenaming(false);
+    onChange({ ...step, name: value.trim() || action?.name || step.scriptId });
+  };
 
   return (
     <div
@@ -98,17 +107,36 @@ const ChainStepRow: FC<Props> = ({
         >
           {index + 1}
         </span>
-        <Select
-          value={step.scriptId || undefined}
-          onChange={onSelectAction}
-          placeholder="Choose an action"
-          options={actionOptions}
-          notFoundContent="No actions found"
-          showSearch={{ optionFilterProp: 'label' }}
-          variant="borderless"
-          popupMatchSelectWidth={false}
-          style={{ flex: 1, minWidth: 160, fontWeight: 500 }}
-        />
+        {renaming ? (
+          <Input
+            autoFocus
+            size="small"
+            defaultValue={step.name}
+            placeholder={action?.name}
+            onFocus={(e) => e.target.select()}
+            onBlur={(e) => commitName(e.target.value)}
+            onPressEnter={(e) => e.currentTarget.blur()}
+            onKeyDown={(e) => e.key === 'Escape' && setRenaming(false)}
+            style={{ flex: 1, minWidth: 160 }}
+          />
+        ) : (
+          <Select
+            value={step.scriptId || undefined}
+            onChange={onSelectAction}
+            placeholder="Choose an action"
+            options={actionOptions}
+            notFoundContent="No actions found"
+            showSearch={{ optionFilterProp: 'label' }}
+            variant="borderless"
+            popupMatchSelectWidth={false}
+            style={{ flex: 1, minWidth: 160, fontWeight: 500 }}
+          />
+        )}
+        {customName && !renaming && (
+          <Typography.Text type="secondary" ellipsis style={{ maxWidth: 160 }}>
+            “{customName}”
+          </Typography.Text>
+        )}
         {tags.map((tag) => (
           <Tag key={tag} variant="filled" onClick={onToggle} style={{ cursor: 'pointer', marginInlineEnd: 0 }}>
             {tag}
@@ -134,6 +162,7 @@ const ChainStepRow: FC<Props> = ({
               { key: 'up', label: 'Move up', icon: <VerticalAlignTopOutlined />, disabled: index === 0, onClick: () => onMove(-1) },
               { key: 'down', label: 'Move down', icon: <VerticalAlignBottomOutlined />, disabled: index === steps.length - 1, onClick: () => onMove(1) },
               { type: 'divider' },
+              { key: 'rename', label: 'Rename step', icon: <EditOutlined />, disabled: !step.scriptId, onClick: () => setRenaming(true) },
               { key: 'remove', label: 'Remove step', icon: <DeleteOutlined />, danger: true, onClick: onRemove },
             ],
           }}

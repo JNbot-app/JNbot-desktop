@@ -13,7 +13,7 @@ const pageNames: Partial<Record<NavigationKey, string>> = {
   'mc-server': 'Minecraft Server',
   jnbotserver: 'Remote Access',
   jnbotproxy: 'Proxy',
-  mcp: 'MCP',
+  mcp: 'AI Assistants',
   settings: 'Settings',
 };
 

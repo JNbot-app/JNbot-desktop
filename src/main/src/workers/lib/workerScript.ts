@@ -328,7 +328,8 @@ export class WorkerScript {
     return this.onMessage('SCRIPT_CONTROL', handler);
   }
 
-  optionError({ field, message }: OptionErrorOptions, scriptInfo?: MacroInfo) {
+  /** `stepId`: the error is about that chain step's option overrides. */
+  optionError({ field, message }: OptionErrorOptions, scriptInfo?: MacroInfo, stepId?: string) {
     if (!field || typeof field !== 'string') {
       throw new Error('optionError: field is required');
     }
@@ -344,6 +345,7 @@ export class WorkerScript {
       scriptName: scriptInfo?.name,
       field,
       message,
+      stepId,
     });
   }
 }

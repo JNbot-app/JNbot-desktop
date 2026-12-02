@@ -1,12 +1,19 @@
 import EventEmitter from 'node:events';
 import AccessControl from '../../src/main/src/functions/AccessControl';
-import { remoteRestriction } from '../../src/main/src/functions/RemotePermissionPolicy';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  frameRestriction,
+  permitsRestriction,
+  remoteRestriction,
+} from '../../src/common/remotePermissionPolicy';
 import {
   CUSTOM_DEFAULT_REMOTE_PERMISSIONS,
   DEFAULT_REMOTE_PERMISSIONS,
   FULL_REMOTE_PERMISSIONS,
   MANAGE_ACCESS,
   MANAGE_PLUGINS,
+  MANAGE_PROFILES,
   REMOTE_CAPABILITIES,
   STANDARD_REMOTE_PERMISSIONS,
   USE_ACCOUNTS,
@@ -20,6 +27,7 @@ import {
 } from '../../src/common/clientPermissions';
 import {
   workerBotAddress,
+  workerScriptAddress,
   type TransportFrame,
 } from '../../src/common/messaging';
 import { BackendMessagingSystem } from '../../src/main/src/messaging/BackendMessaging';
@@ -182,8 +190,45 @@ describe('remote active-bot access', () => {
       'future-invoke',
       { value: 1 },
       harness.remote.address,
+      [{ value: 1 }],
     );
     expect(harness.received[0]?.envelope.data).toEqual({ invoked: true });
+    harness.dispose();
+  });
+
+  test('passes every argument of a multi-argument invoke', async () => {
+    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
+    harness.receive(
+      'request',
+      'client:invoke',
+      0,
+      { channel: 'future-invoke', data: 'code', args: ['code', 'verifier'] },
+      'future-invoke',
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(harness.invoke).toHaveBeenCalledWith(
+      'future-invoke',
+      'code',
+      harness.remote.address,
+      ['code', 'verifier'],
+    );
+    harness.dispose();
+  });
+
+  test('keeps storage channels away from remote clients', async () => {
+    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
+    harness.receive(
+      'request',
+      'client:invoke',
+      0,
+      { channel: 'storage:select', data: 'local' },
+      'storage:select',
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(harness.invoke).not.toHaveBeenCalled();
+    expect(harness.received[0]?.envelope.error).toBeDefined();
     harness.dispose();
   });
 
@@ -401,6 +446,36 @@ describe('remote active-bot access', () => {
     harness.dispose();
   });
 
+  test('publishes AI access activity only while the device may manage access', () => {
+    const harness = createHarness(MANAGE_ACCESS);
+    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
+      target: { broadcast: 'clients' },
+    });
+    const publish = () =>
+      harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
+
+    publish();
+    expect(harness.received.map(({ envelope }) => envelope.event)).toEqual(['MCP_ACTIVITY']);
+
+    harness.settings.shared.devices[0].permissions = normalizePermissions({
+      profiles: ['jartexnetwork'],
+      permissionMask: 0,
+    });
+    publish();
+    expect(harness.received).toHaveLength(1);
+    harness.dispose();
+  });
+
+  test('does not publish AI access activity to devices without access management', () => {
+    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
+    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
+      target: { broadcast: 'clients' },
+    });
+    harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
+    expect(harness.received.some(({ envelope }) => envelope.type === 'publish')).toBe(false);
+    harness.dispose();
+  });
+
   test('migrates the previous standard mask and exposes client capabilities', () => {
     const permissions = normalizePermissions({ permissionMask: 1 });
 
@@ -615,3 +690,83 @@ describe('remote active-bot access', () => {
   });
 });
 
+
+describe('remote permission policy', () => {
+  const source = (file: string) => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+  const quoted = (text: string) => [...new Set(text.match(/'[A-Za-z][\w:-]*'/g)?.map((item) => item.slice(1, -1)))];
+  const policySource = source('common/remotePermissionPolicy.ts');
+  const section = (start: string, end: string) =>
+    policySource.slice(policySource.indexOf(start), policySource.indexOf(end));
+
+  test('lists every client action handler, so none is denied by omission', () => {
+    const handlers = [
+      ...source('main/src/functions/ClientEvents.ts').matchAll(/^ {2}(?:async )?([A-Z][A-Z0-9_]+)\(/gm),
+    ].map((match) => match[1]);
+    expect(handlers.length).toBeGreaterThan(50);
+    // Profile-only handlers (they throw without a profileId) are listed as profile actions.
+    const unlisted = handlers.filter(
+      (event) =>
+        remoteRestriction.clientAction(event) === 'not-listed' &&
+        remoteRestriction.profileAction(event) === 'not-listed',
+    );
+    expect(unlisted).toEqual([]);
+  });
+
+  test('a standard QR device may make every request the mobile app makes on connect', () => {
+    const mask = DEFAULT_REMOTE_PERMISSIONS;
+    for (const event of ['GET_BOOTSTRAP', 'GET_MACROS', 'LLM_STATUS', 'PING']) {
+      expect(permitsRestriction(mask, remoteRestriction.clientAction(event))).toBe(true);
+    }
+    for (const event of ['profile:enable', 'profile:snapshot', 'profiles:runtime-summaries']) {
+      expect(permitsRestriction(mask, frameRestriction({ type: 'request', event, to: 0 as never, data: {} }))).toBe(true);
+    }
+  });
+
+  // Clients gate with frameRestriction + permitsRestriction; the desktop must agree exactly.
+  test('the shared client check matches what the desktop accepts', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const envelopes: { type: 'request' | 'send' | 'subscribe'; event: string; to: number; data?: unknown }[] = [
+      ...quoted(section('const clientActions', 'const profileActions')).map((event) => ({
+        type: 'request' as const, event: 'client:action', to: 0, data: { event },
+      })),
+      ...quoted(section('const profileActions', 'const clientSubscriptions')).map((event) => ({
+        type: 'request' as const, event: 'client:profile-action', to: 0, data: { profileId, event },
+      })),
+      ...quoted(section('const invokes', 'const sends')).map((channel) => ({
+        type: 'request' as const, event: 'client:invoke', to: 0, data: { channel, data: {} },
+      })),
+      ...[...quoted(section('const sends', 'export const remoteRestriction')), 'shared-update'].map((channel) => ({
+        type: 'send' as const, event: 'client:send', to: 0, data: { channel, data: {} },
+      })),
+      { type: 'send', event: 'client:send', to: 0, data: { channel: 'shared-update', data: { pluginMetadata: {} } } },
+      ...['devices', 'MCP_ACTIVITY', 'RECORDINGS', 'macros'].map((event) => ({
+        type: 'subscribe' as const, event, to: 0, data: { target: { broadcast: 'clients' } },
+      })),
+      { type: 'request', event: 'BOT_ACTION', to: botAddress, data: {} },
+      { type: 'request', event: 'SCRIPT_CONTROL', to: workerScriptAddress(profileId, scriptId), data: {} },
+    ];
+    const masks = [
+      0,
+      DEFAULT_REMOTE_PERMISSIONS,
+      CUSTOM_DEFAULT_REMOTE_PERMISSIONS,
+      STANDARD_REMOTE_PERMISSIONS | MANAGE_PLUGINS | MANAGE_PROFILES,
+      USE_HOST_TOOLS | MANAGE_ACCESS,
+      FULL_REMOTE_PERMISSIONS,
+    ];
+    const mismatches: string[] = [];
+    for (const mask of masks) {
+      const harness = createHarness(mask);
+      envelopes.forEach((envelope, index) => {
+        warn.mockClear();
+        harness.receive(envelope.type, envelope.event, envelope.to, envelope.data, `parity-${index}`);
+        const rejected = warn.mock.calls.some(([message]) => String(message).includes('rejected remote frame'));
+        const allowed = permitsRestriction(mask, frameRestriction({ ...envelope, to: envelope.to as never }));
+        if (allowed === rejected) mismatches.push(`${mask}: ${JSON.stringify(envelope)}`);
+      });
+      harness.dispose();
+    }
+    warn.mockRestore();
+    expect(envelopes.length).toBeGreaterThan(200);
+    expect(mismatches).toEqual([]);
+  });
+});

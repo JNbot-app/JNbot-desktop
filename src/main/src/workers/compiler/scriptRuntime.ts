@@ -2,7 +2,7 @@ import type { MacroInfo } from '../../types';
 import type { AltUpdateRequest, ChainAPI, ScriptAPI } from 'common/types/pluginApi';
 import * as scriptApi from './scriptApi';
 import workerScript from '../lib/workerScript';
-import { patchedBotMachine, type MachinePatch } from '../bot/statemachines/BotMachine';
+import BotMachine, { type MachinePatch } from '../bot/statemachines/BotMachine';
 import Bot from '../bot/Bot';
 import Brain from '../brain/Brain';
 import * as proxyV3 from '../bot/proxyV3';
@@ -10,11 +10,13 @@ import { ScriptControl } from 'common/CommonEnums';
 import WorkerAutomationApi from '../lib/WorkerAutomationApi';
 import AiClient from '../../ai/AiClient';
 import { createLlmApi } from '../lib/LlmApi';
+import { createPluginFiles } from '../lib/PluginFiles';
+import { pluginNetworkAllowed } from '../../ai/pluginNetwork';
 
 /** What a run gets beyond its plugin: the chain it runs in and patches for its machines. */
 export type RunContext = {
   chain?: ChainAPI;
-  /** Applied to every BotMachine the run starts; may still grow until then. */
+  /** Applied to the machines the run starts; may still grow until then. */
   patches?: readonly MachinePatch[];
 };
 
@@ -31,8 +33,7 @@ function buildScript(scriptInfo: MacroInfo, options: Record<string, any> = {}) {
       `AI-authored plugins are not allowed to use ${capability}.`,
     );
   };
-  const ai = scriptInfo.security?.ai;
-  const networkAllowed = !ai || ai.networkAllowed;
+  const networkAllowed = pluginNetworkAllowed(scriptInfo);
   return {
     stop: scriptApi.stop,
     restart: scriptApi.restart,
@@ -56,7 +57,7 @@ function buildScript(scriptInfo: MacroInfo, options: Record<string, any> = {}) {
     runAction: scriptApi.runAction,
     startAction: scriptApi.startAction,
     getAlts: scriptApi.getAlts,
-    requestAccountPassword: ai
+    requestAccountPassword: scriptInfo.security?.ai
       ? blocked('account passwords')
       : scriptApi.requestAccountPassword,
     forEachBot: scriptApi.forEachBot,
@@ -80,6 +81,20 @@ function buildScript(scriptInfo: MacroInfo, options: Record<string, any> = {}) {
       });
     }, networkAllowed),
     llm: createLlmApi(networkAllowed),
+    files: createPluginFiles(scriptInfo.pluginId),
+    ui: {
+      set: (key: string, value: unknown) => {
+        workerScript.send('UI_DATA_SET', { key: String(key), value });
+      },
+      get: <T = unknown>(key: string): Promise<T | undefined> =>
+        workerScript.sendAsync('UI_DATA_GET', { key: String(key) }),
+      delete: (key: string) => {
+        workerScript.send('UI_DATA_SET', { key: String(key), value: undefined });
+      },
+      clear: () => {
+        workerScript.send('UI_DATA_CLEAR', {});
+      },
+    },
 
     addCooldown: (d: scriptApi.AddCooldownOptions) =>
       scriptApi.addCooldown(d, scriptInfo.pluginId),
@@ -88,18 +103,14 @@ function buildScript(scriptInfo: MacroInfo, options: Record<string, any> = {}) {
     sendDiscordMessage: networkAllowed
       ? scriptApi.sendDiscordMessage
       : blocked('external network access'),
-    getMcClients: ai
-      ? blocked('Fabric clients')
-      : global.client?.getMcClients?.bind(global.client) ?? (() => []),
-    getMcClient: ai
-      ? blocked('Fabric clients')
-      : global.client?.getMcClient?.bind(global.client) ?? (() => undefined),
-    getMcServers: ai
-      ? blocked('managed servers')
-      : global.client?.getMcServers?.bind(global.client) ?? (() => []),
-    getMcServer: ai
-      ? blocked('managed servers')
-      : global.client?.getMcServer?.bind(global.client) ?? (() => undefined),
+    getMcClients:
+      global.client?.getMcClients?.bind(global.client) ?? (() => []),
+    getMcClient:
+      global.client?.getMcClient?.bind(global.client) ?? (() => undefined),
+    getMcServers:
+      global.client?.getMcServers?.bind(global.client) ?? (() => []),
+    getMcServer:
+      global.client?.getMcServer?.bind(global.client) ?? (() => undefined),
     scriptInfo: { ...scriptInfo },
     settings: options,
     JNdata: { gamemodes: workerScript.workerData?.profile?.gamemodes ?? {} },
@@ -125,47 +136,23 @@ buildScript satisfies (
 
 function buildJNbotPackage(
   script: ScriptAPI,
-  scriptInfo: MacroInfo,
   context: RunContext,
 ) {
-  const ai = scriptInfo.security?.ai;
-  const denied = class {
-    constructor() {
-      throw new Error('AI-authored plugins are not allowed to use proxy APIs.');
-    }
-  };
-  const proxy = ai
-    ? {
-        ProxyServer: denied,
-        ProxyPlugin: denied,
-        ProxySession: denied,
-        ProxyParticipant: denied,
-        PluginManager: denied,
-        PacketPipeline: denied,
-        PacketContext: denied,
-        DebugPlugin: denied,
-        PacketGroups: undefined,
-        RECORDINGS_PATH: undefined,
-        ANY_PACKET: undefined,
-      }
-    : {
-        ProxyServer: proxyV3.ProxyServer,
-        ProxyPlugin: proxyV3.Plugin,
-        ProxySession: proxyV3.Session,
-        ProxyParticipant: proxyV3.Participant,
-        PluginManager: proxyV3.PluginManager,
-        PacketPipeline: proxyV3.PacketPipeline,
-        PacketContext: proxyV3.PacketContext,
-        DebugPlugin: proxyV3.DebugPlugin,
-        PacketGroups: proxyV3.PacketGroups,
-        RECORDINGS_PATH: proxyV3.RECORDINGS_PATH,
-        ANY_PACKET: proxyV3.ANY_PACKET,
-      };
   return {
     Bot,
-    BotMachine: patchedBotMachine(context.patches ?? []),
+    BotMachine,
     Brain,
-    ...proxy,
+    ProxyServer: proxyV3.ProxyServer,
+    ProxyPlugin: proxyV3.Plugin,
+    ProxySession: proxyV3.Session,
+    ProxyParticipant: proxyV3.Participant,
+    PluginManager: proxyV3.PluginManager,
+    PacketPipeline: proxyV3.PacketPipeline,
+    PacketContext: proxyV3.PacketContext,
+    DebugPlugin: proxyV3.DebugPlugin,
+    PacketGroups: proxyV3.PacketGroups,
+    RECORDINGS_PATH: proxyV3.RECORDINGS_PATH,
+    ANY_PACKET: proxyV3.ANY_PACKET,
     script,
     chain: context.chain ?? null,
     join: Bot.join,
@@ -221,11 +208,7 @@ function makeSandboxRequire(
 ) {
   return function sandboxRequire(name: string) {
     if (name === 'JNbot' || name === 'jnbot') return jnbotPackage;
-    if (
-      scriptInfo.security?.ai &&
-      name === 'axios' &&
-      !scriptInfo.security.ai.networkAllowed
-    )
+    if (name === 'axios' && !pluginNetworkAllowed(scriptInfo))
       throw new Error(
         'This AI-authored plugin has no external network permission.',
       );
@@ -249,7 +232,7 @@ export function buildScriptRuntime(
   context: RunContext = {},
 ) {
   const script = buildScript(scriptInfo, options);
-  const jnbotPackage = buildJNbotPackage(script, scriptInfo, context);
+  const jnbotPackage = buildJNbotPackage(script, context);
   return {
     script,
     jnbotPackage,

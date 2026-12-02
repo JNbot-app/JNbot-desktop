@@ -11,7 +11,8 @@
     "PacketDecoderRawMixin",
     "ServerListMixin",
     "JoinMultiplayerScreenAccessor",
-    "JoinMultiplayerScreenMixin"
+    "JoinMultiplayerScreenMixin",
+    "MinecraftAccountAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

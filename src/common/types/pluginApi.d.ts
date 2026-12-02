@@ -250,6 +250,19 @@ export type ActionArgs = {
   /** Applied on top of the preset's options. */
   optionOverrides?: Record<string, unknown>;
   args: any[];
+  /**
+   * Change the tasks of the machines the action starts, right before each
+   * starts, like `chain.patch`. Throwing (e.g. a task name that does not
+   * exist) fails the action. See {@link MachinePatch}.
+   * @example
+   * await script.startAction({
+   *   actionId: 'kit-collector',
+   *   bot,
+   *   args: [],
+   *   patch: (machine) => machine.removeTask('Depositing items'),
+   * });
+   */
+  patch?: MachinePatch;
 };
 
 interface AppVersion {
@@ -392,7 +405,48 @@ export interface LlmAPI {
   createChat(options?: LlmChatOptions): LlmChat;
 }
 
+/**
+ * Text files in a private folder for this plugin (`<app data>/plugin-data/<pluginId>/`).
+ * Names are flat (letters, digits, `-`, `_`, `.`); a plugin can keep up to 20
+ * files and 50 MB. Appends are buffered and written in batches, and anything
+ * still buffered is written when the plugin stops.
+ *
+ * @example
+ * // Log every chat message to a file.
+ * bot.on('message', (message) => {
+ *   script.files.append('chat.log', `${new Date().toISOString()} ${message.toString()}\n`);
+ * });
+ */
+export interface ScriptUiAPI {
+  /** Publish a JSON-serializable value for UI extensions on this profile (`usePluginData`). */
+  set(key: string, value: unknown): void;
+  /** Read a value previously published by this plugin on this profile. */
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  /** Remove a published key. */
+  delete(key: string): void;
+  /** Remove all keys published by this plugin on this profile. */
+  clear(): void;
+}
+
+export interface PluginFilesAPI {
+  /** Add text to the end of a file, creating it if needed. Cheap: writes are batched. */
+  append(name: string, text: string): void;
+  /** Replace a file's content. */
+  write(name: string, text: string): void;
+  /** A file's content, or `null` when it does not exist. */
+  read(name: string): Promise<string | null>;
+  /** This plugin's files; `modified` is a timestamp in ms. */
+  list(): Promise<{ name: string; size: number; modified: number }[]>;
+  delete(name: string): void;
+  /** Write buffered appends now. */
+  flush(): void;
+}
+
 export interface ScriptAPI {
+  /** Private text files for this plugin, e.g. logs (see {@link PluginFilesAPI}). */
+  files: PluginFilesAPI;
+  /** Publish live data for UI extensions on this profile (`usePluginData`). */
+  ui: ScriptUiAPI;
   /** Local inference. Agents start with no tools and do not load a model until used. */
   ai: AiAPI;
   /** Cloud AI through the user's own provider (see {@link LlmAPI}); unavailable for most users. */
@@ -750,8 +804,22 @@ export type JoinHandler = (gamemode: string, bot: Bot) => Awaitable<boolean | vo
 /** Reads the bot's current gamemode (scoreboard, tab list, world, ...); null when unknown. */
 export type GamemodeDetector = (bot: Bot) => string | null | undefined;
 
+/**
+ * Changes the tasks of the machines a plugin run starts, right before each
+ * first starts. A function changes every machine the plugin creates itself;
+ * an object changes only the machines named by its keys, including JNbot's
+ * own (e.g. `'transfer:trade'` for `bot.transfer('trade', …)`).
+ * @example
+ * { 'transfer:trade': (machine) => machine.wrapTask('Accepting trade', async (ctx, run) => { … }) }
+ */
+export type MachinePatch =
+  | ((machine: BotMachine<any>) => void)
+  | Record<string, (machine: BotMachine<any>) => void>;
+
 export interface BotMachine<S extends object = Record<string, unknown>>
   extends BotMachineControls {
+  /** Set with the `name` option. */
+  readonly name?: string;
   bot: Bot | null;
   state: S;
   delay: number;
@@ -759,7 +827,8 @@ export interface BotMachine<S extends object = Record<string, unknown>>
   addTasks(tasks: Task<S>[]): BotMachine<S>;
   once(when: Guard<S>, run: Action<S>, name?: string): BotMachine<S>;
   /**
-   * Change another plugin's tasks by name (e.g. from `chain.patch`). Each
+   * Change another plugin's tasks by name (from `chain.patch` or the
+   * `patch` option of `script.startAction`). Each
    * throws when there is no task with that name.
    */
   insertBefore(name: string, task: Task<S>): BotMachine<S>;
@@ -774,6 +843,11 @@ export interface BotMachine<S extends object = Record<string, unknown>>
   setState(patch: Partial<S>): BotMachine<S>;
   getState(): S;
   setDelay(ms: number): BotMachine<S>;
+  /**
+   * Show progress of the running task in the bot's Activity view, e.g.
+   * `machine.setStatus('Selling 12/64')`. Cleared when another task runs.
+   */
+  setStatus(text?: string): BotMachine<S>;
   resetOnce(): BotMachine<S>;
   start(): BotMachine<S>;
   pause(botId?: number): BotMachine<S>;
@@ -841,10 +915,11 @@ export interface ChainAPI {
    */
   setOptions(step: string, options: Record<string, unknown>): void;
   /**
-   * Change the tasks of each `BotMachine` the step starts, right before it
+   * Change the tasks of the machines the step starts, right before each
    * starts. Throwing (e.g. a task name that does not exist) fails the step.
+   * See {@link MachinePatch}.
    */
-  patch(step: string, patch: (machine: BotMachine<any>) => void): void;
+  patch(step: string, patch: MachinePatch): void;
   /** Skip a step when the chain gets to it. */
   disableStep(step: string): void;
   enableStep(step: string): void;
@@ -879,7 +954,7 @@ export type Action<S extends object = Record<string, unknown>> = (
 ) => Awaitable<void>;
 
 export interface Task<S extends object = Record<string, unknown>> {
-  /** Optional label, logged (when `debug`) each time the task runs. */
+  /** Label shown in the bot's Activity view and logged (when `debug`) each time the task runs. */
   name?: string;
   /** Task runs only when this returns true AND no earlier task matched. */
   when: Guard<S>;
@@ -887,6 +962,8 @@ export interface Task<S extends object = Record<string, unknown>> {
   run: Action<S>;
   /** Run at most once (re-armed on rejoin when `resetOnceOnRejoin`). */
   once?: boolean;
+  /** Leave the task out of the Activity view and the debug log, e.g. for frequent bookkeeping tasks. */
+  hidden?: boolean;
   /** Internal: set once a `once` task has fired. */
   _done?: boolean;
 }
@@ -928,6 +1005,8 @@ export interface BotMachineControls {
 }
 
 export interface BotMachineOptions<S extends object = Record<string, unknown>> {
+  /** Lets patches target this machine (see {@link MachinePatch}); shown in the bot's Activity view. */
+  name?: string;
   /** Existing bot to drive. Omit (or pass null) to let `join.joinOptions` create one. */
   bot?: Bot | null;
   /** Initial shared state. */
@@ -1240,7 +1319,7 @@ export type ItemQueryFilter =
       caseSensitive?: boolean;
     };
 
-/** Lazy, chainable item search. Scope methods return the same query; iterate with `for…of`. */
+/** Lazy, chainable item search, read when used. Scope methods return a new query, so a stored query can be narrowed safely; iterate with `for…of`. */
 export interface ItemQuery extends Iterable<Item> {
   /** Container slots, then the player inventory (default). Without a window: only the inventory. */
   any(): ItemQuery;

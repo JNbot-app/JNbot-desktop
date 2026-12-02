@@ -182,13 +182,15 @@ export async function updateShare(request: Request, env: Env, row: ShareRow, pat
   const live = isPublic ? (row.visibility === 'public' ? row.live_revision : null) : upload.revision;
   // The listed name stays the reviewed one until this revision is approved.
   const ownerName = isPublic && live ? row.owner_name : upload.listing.publisherName;
+  const fallback = live && live !== upload.revision ? row.fallback_revision : null;
   await env.DB.batch([
     insertRevision(env, row.id, upload, now),
     env.DB.prepare(
-      `UPDATE shares SET owner_name = ?, visibility = ?, status = ?, note = NULL, live_revision = ?, latest_revision = ?, updated_at = ?
+      `UPDATE shares SET owner_name = ?, visibility = ?, status = ?, note = NULL, live_revision = ?, latest_revision = ?,
+         fallback_revision = ?, updated_at = ?
        WHERE id = ?`,
-    ).bind(ownerName, upload.visibility, isPublic ? 'pending' : 'none', live, upload.revision, now, row.id),
-    pruneRevisions(env, row.id, [live, upload.revision]),
+    ).bind(ownerName, upload.visibility, isPublic ? 'pending' : 'none', live, upload.revision, fallback, now, row.id),
+    pruneRevisions(env, row.id, [live, upload.revision, fallback]),
     ...(isListed(row) && !isPublic ? [bumpMarket(env)] : []),
   ]);
   return result(request, row.id, upload.revision, 200);
@@ -203,7 +205,8 @@ export async function unlistShare(request: Request, env: Env, row: ShareRow, pat
   if ((await linkCount(env, write.key)) >= MAX_LINK_SHARES_PER_OWNER) return tooManyLinks();
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE shares SET visibility = 'link', status = 'none', note = NULL, reports = 0, live_revision = latest_revision, updated_at = ?
+      `UPDATE shares SET visibility = 'link', status = 'none', note = NULL, reports = 0, live_revision = latest_revision,
+         fallback_revision = NULL, updated_at = ?
        WHERE id = ?`,
     ).bind(Date.now(), row.id),
     pruneRevisions(env, row.id, [row.latest_revision]),

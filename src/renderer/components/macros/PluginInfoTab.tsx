@@ -20,6 +20,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   ExportOutlined,
+  FolderOpenOutlined,
   LinkOutlined,
   StopOutlined,
   PushpinFilled,
@@ -52,6 +53,12 @@ import BannerHero from './BannerHero';
 import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
 import { openShareModal } from '../share/useShareTarget';
 import { useShareUpdateAction } from '../share/useShareUpdateAction';
+import ExtensionToggle from '../uiExtension/ExtensionToggle';
+
+const TYPE_LABELS: Partial<Record<MacroInfo['scriptType'], string>> = {
+  action: 'Action',
+  profileUi: 'UI extension',
+};
 
 const iconFor = (p: MacroInfo) =>
   p.scriptType === 'action' ? (
@@ -183,7 +190,7 @@ const Header: React.FC<{
                     ? 'Recording'
                     : 'Components'}
               {' · '}
-              {plugin.scriptType === 'action' ? 'Action' : 'Script'}
+              {TYPE_LABELS[plugin.scriptType] ?? 'Script'}
               {author && ` · by ${author}`}
               {running && ' · Running'}
             </div>
@@ -231,7 +238,7 @@ const Header: React.FC<{
                 ? 'Recording'
                 : 'Components'}
           {' · '}
-          {plugin.scriptType === 'action' ? 'Action' : 'Script'}
+          {TYPE_LABELS[plugin.scriptType] ?? 'Script'}
           {author && ` · by ${author}`}
         </Typography.Text>
       </div>
@@ -293,6 +300,17 @@ const ActionBar: React.FC<{
             },
           ]
         : []),
+      ...(!window.web
+        ? [
+            {
+              key: 'data-folder',
+              icon: <FolderOpenOutlined />,
+              label: 'Open Data Folder',
+              onClick: () =>
+                window.ipcRenderer.action('OPEN_PLUGIN_DATA', plugin.pluginId),
+            },
+          ]
+        : []),
       {
         key: 'pin',
         icon: pinned ? <PushpinFilled /> : <PushpinOutlined />,
@@ -328,7 +346,9 @@ const ActionBar: React.FC<{
       {/* Space.Compact doesn't forward refs, so Popconfirm needs a DOM anchor. */}
       <span>
         <Space.Compact>
-          {running ? (
+          {plugin.scriptType === 'profileUi' ? (
+            <ExtensionToggle pluginId={plugin.pluginId} type="primary" />
+          ) : running ? (
             <RunningControls
               pluginId={plugin.pluginId}
               name={plugin.name}

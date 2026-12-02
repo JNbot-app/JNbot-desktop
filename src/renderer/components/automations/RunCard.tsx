@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Card, Divider, Flex, Tooltip, Typography, theme } from 'antd';
-import { PlayCircleOutlined } from '@ant-design/icons';
+import { Button, Card, Collapse, Flex, Tooltip, Typography, theme } from 'antd';
+import { PlayCircleOutlined, RobotOutlined } from '@ant-design/icons';
 import type { AutomationSessionStatus } from '../../../common/automation';
 import RunStatus from './RunStatus';
 
@@ -12,13 +12,13 @@ interface RunCardProps {
   hasSteps: boolean;
   /** e.g. "Take 2" */
   takeLabel?: string;
-  /** "Play with AI" */
+  /** "Play with AI", folded away so exact replay stays the obvious choice */
   ai: ReactNode;
   onReplay: () => void;
   onControl: (action: 'pause' | 'resume' | 'stop') => void;
 }
 
-/** The two ways to run what was recorded, side by side so either is one click away. */
+/** Runs what was recorded: exact replay up front, playing with AI one click further. */
 export default function RunCard({
   session,
   hasSteps,
@@ -30,45 +30,44 @@ export default function RunCard({
   const { token } = theme.useToken();
 
   return (
-    <Card
-      title="Run"
-      style={{
-        position: 'sticky',
-        top: token.marginMD,
-        borderColor: token.colorBorderSecondary,
-      }}
-    >
+    <Card title="Run" style={{ borderColor: token.colorBorderSecondary }}>
       <Flex vertical gap={token.marginMD}>
         {session && <RunStatus session={session} onControl={onControl} />}
 
-        <Flex vertical gap={token.marginSM}>
-          <Flex vertical gap={token.marginXXS}>
-            <Flex align="center" gap={token.marginXS}>
-              <PlayCircleOutlined style={{ color: token.colorPrimary }} />
-              <Text strong>Replay exactly</Text>
-            </Flex>
-            <Text type="secondary">
-              {hasSteps
-                ? `Repeats ${takeLabel ?? 'the recorded steps'} step for step. Best for fixed routines started from the same spot.`
-                : 'Record a take to replay it step for step.'}
-            </Text>
-          </Flex>
+        <Flex vertical gap={token.marginXXS}>
           <Tooltip title={session ? 'Stop what is running first' : undefined}>
             <Button
               type="primary"
+              block
               icon={<PlayCircleOutlined />}
               disabled={!hasSteps || !!session}
               onClick={onReplay}
-              style={{ alignSelf: 'flex-start' }}
             >
-              Replay
+              Replay exactly
             </Button>
           </Tooltip>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {hasSteps
+              ? `Repeats ${takeLabel ?? 'the steps'} from the same spot`
+              : 'Record a take first'}
+          </Text>
         </Flex>
 
-        <Divider style={{ margin: 0 }} />
-
-        {ai}
+        <Collapse
+          size="small"
+          items={[
+            {
+              key: 'ai',
+              label: (
+                <Flex align="center" gap={token.marginXS}>
+                  <RobotOutlined style={{ color: token.colorPrimary }} />
+                  <Text>Play with AI</Text>
+                </Flex>
+              ),
+              children: ai,
+            },
+          ]}
+        />
       </Flex>
     </Card>
   );

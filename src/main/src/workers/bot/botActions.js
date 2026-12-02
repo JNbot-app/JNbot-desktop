@@ -19,6 +19,10 @@ const { attachTriggers } = require('./triggers');
 const { attachScreenPrompts } = require('./screenPrompts');
 const { compileTriggerFilter } = require('../../../../common/triggers');
 
+// Map window radius cap (chunks) and how long one map dump slice may block the worker.
+const MAX_MAP_DISTANCE = 16;
+const MAP_SLICE_MS = 8;
+
 const inject = (bot) => {
   const triggers = attachTriggers(bot);
   const disposeTerminate = workerScript.onceMessage('TERMINATE', terminate);
@@ -44,10 +48,23 @@ const inject = (bot) => {
     gamemodeChanged: () => recordEvent('gamemode', { gamemode: bot.getGamemode?.() ?? null }),
   };
   function recordEvent(type, data) {
-    eventEntries.push({ cursor: String(++chatCursor), timestamp: Date.now(), type, ...data });
+    const entry = { cursor: String(++chatCursor), timestamp: Date.now(), type, ...data };
+    eventEntries.push(entry);
     if (eventEntries.length > 100) eventEntries.shift();
+    // Profile UI extensions listening with useBotEvent.
+    if (bot.messenger?.hasSubscribers('bot-event')) bot.messenger.publish('bot-event', entry);
   }
   for (const [event, handler] of Object.entries(eventHandlers)) bot.on(event, handler);
+
+  // When the bot last really moved, so a stuck bot can be told apart from a busy one.
+  let lastMovedAt = Date.now();
+  let lastMovedFrom = null;
+  bot.on('move', () => {
+    const position = bot.entity?.position;
+    if (!position || (lastMovedFrom && position.distanceTo(lastMovedFrom) < 0.5)) return;
+    lastMovedFrom = position.clone();
+    lastMovedAt = Date.now();
+  });
 
   let isPathfinding = false;
   let mapWindowGeneration = 0;
@@ -175,7 +192,8 @@ const inject = (bot) => {
 
   function mapRenderDistance() {
     const distance = Number(global.appSettings?.render_distance);
-    if (Number.isFinite(distance) && distance >= 0) return Math.floor(distance);
+    if (Number.isFinite(distance) && distance >= 0)
+      return Math.min(MAX_MAP_DISTANCE, Math.floor(distance));
     return global.isMobileRuntime || workerData?.isMobileRuntime ? 2 : 12;
   }
 
@@ -211,6 +229,32 @@ const inject = (bot) => {
     });
   }
 
+  /**
+   * Visits the loaded columns in the map window nearest-first, yielding to the
+   * event loop every few ms so dumping a large window never stalls the bot.
+   */
+  async function forEachMapColumn(center, visit, isCancelled) {
+    const positions = [];
+    for (const entry of bot.world.async.getColumns()) {
+      const x = Number(entry.chunkX);
+      const z = Number(entry.chunkZ);
+      if (isInMapWindow(x, z, center)) positions.push([x, z]);
+    }
+    const distance = ([x, z]) => (x - center.x) ** 2 + (z - center.z) ** 2;
+    positions.sort((a, b) => distance(a) - distance(b));
+
+    let deadline = performance.now() + MAP_SLICE_MS;
+    for (const [x, z] of positions) {
+      if (performance.now() > deadline) {
+        await new Promise(setImmediate);
+        deadline = performance.now() + MAP_SLICE_MS;
+      }
+      if (isCancelled()) return;
+      const column = bot.world.async.getLoadedColumn(x, z);
+      if (column) visit(x, z, column);
+    }
+  }
+
   function reconcileMapWindow() {
     if (!bot.messenger?.hasSubscribers('chunks')) return;
     const center = currentMapCenter();
@@ -226,25 +270,13 @@ const inject = (bot) => {
       bot.messenger?.publish('chunks', { type: 'unload', x, z });
     }
 
-    const pending = [];
-    for (const entry of bot.world.async.getColumns()) {
-      const x = Number(entry.chunkX);
-      const z = Number(entry.chunkZ);
-      if (isInMapWindow(x, z, center)) pending.push([x, z]);
-    }
-    let index = 0;
-    const publishNext = () => {
-      if (
+    void forEachMapColumn(
+      center,
+      (x, z) => publishMapChunk(x, z),
+      () =>
         generation !== mapWindowGeneration ||
-        !bot.messenger?.hasSubscribers('chunks')
-      )
-        return;
-      const next = pending[index++];
-      if (!next) return;
-      publishMapChunk(next[0], next[1]);
-      setImmediate(publishNext);
-    };
-    publishNext();
+        !bot.messenger?.hasSubscribers('chunks'),
+    );
   }
 
   function resetMapWindow() {
@@ -460,7 +492,7 @@ const inject = (bot) => {
       : [position.x, position.y, position.z];
     bot.messenger?.publish('movement', coords);
 
-    resetMapWindow();
+    reconcileMapWindow();
   }
   function moveHandler() {
     if (!bot.entity?.position) return;
@@ -596,6 +628,7 @@ const inject = (bot) => {
 
   function mcpGetState() {
     const position = bot.entity?.position;
+    const win = bot.currentWindow;
     return {
       username: bot.username,
       connected: Boolean(bot.username && bot.entity),
@@ -610,7 +643,18 @@ const inject = (bot) => {
       gamemode: bot.getGamemode?.() ?? bot.currentGamemode ?? null,
       selectedSlot: (bot.quickBarSlot ?? 0) + 1,
       heldItem: createItemSlotPacket(bot.heldItem, bot.heldItem?.slot),
-      windowOpen: Boolean(bot.currentWindow),
+      windowOpen: Boolean(win),
+      window: win
+        ? {
+            title: toAnsi(bot.getWindowTitle(win)),
+            type: win.type,
+            inventoryStart: win.inventoryStart,
+            items: win.slots
+              .slice(0, win.inventoryStart)
+              .map((slot, index) => createItemSlotPacket(slot, index))
+              .filter(Boolean),
+          }
+        : null,
     };
   }
 
@@ -661,9 +705,36 @@ const inject = (bot) => {
     const packet = createInventoryPacket() ?? { items: [] };
     return {
       ...packet,
-      items: packet.items.map((item, slot) =>
-        item ? { ...item, slot: item.slot ?? slot } : null,
+      items: packet.items
+        .map((item, slot) => (item ? { ...item, slot: item.slot ?? slot } : null))
+        .filter(Boolean),
+    };
+  }
+
+  function mcpGetScoreboard() {
+    const sidebar = bot.scoreboard?.sidebar;
+    if (!sidebar) return null;
+    const rawItems = Array.isArray(sidebar.items)
+      ? sidebar.items
+      : Object.values(sidebar.itemsMap ?? sidebar.items ?? {});
+    const lines = rawItems
+      .map((item) => ({
+        text: toAnsi(
+          typeof item?.displayName === 'string'
+            ? item.displayName
+            : item?.displayName?.toString?.() ?? item?.name ?? '',
+        ),
+        value: typeof item?.value === 'number' ? item.value : null,
+      }))
+      .filter((entry) => entry.text.length > 0);
+    return {
+      name: sidebar.name ?? null,
+      title: toAnsi(
+        typeof sidebar.title === 'string'
+          ? sidebar.title
+          : sidebar.title?.toString?.() ?? '',
       ),
+      lines,
     };
   }
 
@@ -757,12 +828,45 @@ const inject = (bot) => {
     return start < 0 ? [] : eventEntries.slice(start);
   }
 
+  /** What the bot is doing right now, to explain why a plugin seems stuck. */
+  function mcpDiagnose() {
+    const window = bot.currentWindow;
+    const goal = bot.pathfinder?.goal;
+    const windowOpenedAt = [...eventEntries].reverse().find((entry) => entry.type === 'window')?.timestamp;
+    return {
+      ...mcpGetState(),
+      alive: bot.isAlive !== false && bot.health !== 0,
+      stillForMs: Date.now() - lastMovedAt,
+      pathfinding: {
+        moving: Boolean(bot.pathfinder?.isMoving?.()),
+        goal: goal
+          ? { type: goal.constructor?.name, x: goal.x, y: goal.y, z: goal.z }
+          : null,
+      },
+      controls: Object.entries(bot.controlState ?? {}).filter(([, on]) => on).map(([control]) => control),
+      window: window
+        ? {
+            title: bot.getWindowTitle?.(window) ?? null,
+            openForMs: windowOpenedAt ? Date.now() - windowOpenedAt : null,
+            items: window.slots
+              .slice(0, window.inventoryStart)
+              .filter(Boolean)
+              .slice(0, 54)
+              .map((item) => `${item.slot}: ${item.count}x ${item.displayName ?? item.name}`),
+          }
+        : null,
+      prompt: prompts.getPrompt() ?? null,
+      chat: chatEntries.slice(-15).map(({ timestamp, message }) => ({ timestamp, message })),
+      events: eventEntries.slice(-10),
+    };
+  }
+
   /**
    * Resolve on the next matching event, or `{ timedOut: true }`. `match`
    * filters chat messages and kick/disconnect reasons: text or `/regex/i`.
    */
   function mcpWaitForEvent({ event, match, timeoutMs } = {}) {
-    const timeout = Math.min(25_000, Math.max(1, Number(timeoutMs) || 25_000));
+    const timeout = Math.min(15_000, Math.max(1, Number(timeoutMs) || 15_000));
     const eventMap = {
       chat: 'messagestr',
       window: 'windowOpen',
@@ -823,22 +927,25 @@ const inject = (bot) => {
       console.warn('World has not loaded yet...');
       await bot.waitForChunksToLoad();
     }
-    console.time('getChunks');
     const center = currentMapCenter();
-    for (let chunk of bot.world.async.getColumns()) {
-      const x = Number(chunk.chunkX);
-      const z = Number(chunk.chunkZ);
-      if (!isInMapWindow(x, z, center)) continue;
-      chunks.push(bot.dumpChunk(chunk.column));
-      positions.push([x, z]);
-    }
-    console.timeEnd('getChunks');
-    sendData.map = [];
+    if (!center) throw new Error('The bot has not spawned yet.');
+    // The snapshot covers the whole window, so an in-flight stream can stop.
+    const generation = ++mapWindowGeneration;
     mapWindowCenter = center;
     mapWindowDistance = mapRenderDistance();
-    publishedMapChunks.clear();
-    for (const [x, z] of positions) publishedMapChunks.add(mapChunkKey(x, z));
-    return [chunks, positions, bot.entity.position.toArray()]; // Return chunks, positions and player position
+    const origin = bot.entity.position.floored();
+    await forEachMapColumn(
+      center,
+      (x, z, column) => {
+        chunks.push(bot.dumpChunkWithPos(column, origin));
+        positions.push([x, z]);
+        publishedMapChunks.add(mapChunkKey(x, z));
+      },
+      () => false,
+    );
+    // The bot moved to another chunk while dumping: stream what the snapshot missed.
+    if (generation !== mapWindowGeneration) reconcileMapWindow();
+    return [chunks, positions, bot.entity.position.toArray()];
   }
 
   async function runCode(code) {
@@ -956,12 +1063,14 @@ const inject = (bot) => {
     editorContext,
     mcpGetChat,
     mcpGetInventory,
+    mcpGetScoreboard,
     mcpGetPlayers,
     mcpGetNearbyEntities,
     mcpGetBlockAt,
     mcpFindBlocks,
     mcpWaitForEvent,
     mcpGetEvents,
+    mcpDiagnose,
     mcpRecipeAction,
   };
 };

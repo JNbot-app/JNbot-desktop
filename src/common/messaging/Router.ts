@@ -33,6 +33,7 @@ export class MessageRouter {
   private readonly reverseRoutes = new Map<string, ReverseRoute>();
   private readonly subscriptions = new Map<string, Set<Address>>();
   private routeAuthorizer?: (address: Address, target: BroadcastTarget) => boolean;
+  private readonly unregisterListeners = new Set<(address: Address) => void>();
 
   constructor(
     private readonly backendReceiver: (frame: TransportFrame) => void,
@@ -50,8 +51,14 @@ export class MessageRouter {
     return () => this.unregister(route.address);
   }
 
+  /** Called with the address of every route that goes away (a closed window or device). */
+  onUnregister(listener: (address: Address) => void): () => void {
+    this.unregisterListeners.add(listener);
+    return () => this.unregisterListeners.delete(listener);
+  }
+
   unregister(address: Address): void {
-    this.routes.delete(address);
+    const existed = this.routes.delete(address);
     for (const subscribers of this.subscriptions.values())
       subscribers.delete(address);
     for (const [id, reverse] of this.reverseRoutes) {
@@ -59,6 +66,7 @@ export class MessageRouter {
         this.reverseRoutes.delete(id);
       }
     }
+    if (existed) for (const listener of this.unregisterListeners) listener(address);
   }
 
   setRouteAuthorizer(authorizer: (address: Address, target: BroadcastTarget) => boolean): void {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Space, Typography, Button, Flex, theme } from 'antd';
 import { CopyOutlined, ExportOutlined } from '@ant-design/icons';
 import useAppApi from '../../hooks/useAppApi';

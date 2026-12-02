@@ -2,6 +2,13 @@ import path from 'node:path';
 import { cleanupUserData, freshUserData } from './helpers';
 import McpPluginInstaller from '../../src/main/src/functions/mcp/McpPluginInstaller';
 
+// The app compiles extensions with esbuild-wasm; the test uses the native build.
+jest.mock('../../src/main/src/functions/transpile', () => ({
+  ...jest.requireActual('../../src/main/src/functions/transpile'),
+  toExtensionJs: async (code: string) =>
+    require('esbuild').transformSync(code, { loader: 'jsx', format: 'cjs', jsxFactory: 'h', jsxFragment: 'Fragment' }).code,
+}));
+
 afterAll(cleanupUserData);
 
 test('an approved proposal is verified as an installed and listed plugin', async () => {
@@ -136,9 +143,40 @@ test('requires an async action entry point and validates bot APIs', async () => 
     {
       language: 'js',
       scriptType: 'script',
-      source: `const { script } = require('jnbot'); script.notARealMethod();`,
+      source: `const { script } = require('jnbot'); script.notARealMethod(); bot.notARealMethod();`,
     },
     false,
   );
   expect(invalidScript.errors.join('\n')).toContain('script.notARealMethod');
+  expect(invalidScript.errors.join('\n')).toContain('bot.notARealMethod');
+});
+
+test('Profile UI plugins are checked by rendering every view and keep their allowed sites', async () => {
+  const info = new Map<string, any>();
+  const code = new Map<string, { code: string }>();
+  const macros = {
+    create: (input: any) => (info.set('ui', { ...input, pluginId: 'ui' }), { status: 'success', pluginId: 'ui' }),
+    save: (pluginId: string, next: { code: string }) => code.set(pluginId, next),
+    saveInfo: (next: any) => info.set(next.pluginId, next),
+    setAiProvenance: jest.fn(),
+    readPluginInfo: (pluginId: string) => info.get(pluginId) ?? null,
+    readPlugin: (pluginId: string) => code.get(pluginId) ?? null,
+    toList: () => [...info.values()],
+    invalidateLocalCache: jest.fn(),
+    delete: jest.fn(),
+  };
+  const installer = new McpPluginInstaller(macros as any, path.join(freshUserData(), 'install-profile-ui-test'));
+  const broken = await installer.validate(
+    { source: 'export default { player: ({ username }) => <Text>{username.nope.x}</Text> }', scriptType: 'profileUi' },
+    false,
+  );
+  expect(broken.valid).toBe(false);
+  expect(broken.errors[0]).toMatch(/^player: /);
+
+  const source = 'export default defineExtension({ dashboard: () => <Stat label="Online" value={useBots().length} /> })';
+  await installer.install(
+    { clientId: 'c', name: 'Stats', source, scriptType: 'profileUi', network: ['API.example.com', 'api.example.com'] },
+    false,
+  );
+  expect(info.get('ui')).toMatchObject({ scriptType: 'profileUi', network: ['api.example.com'] });
 });

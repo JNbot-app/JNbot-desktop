@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createSerializer } from 'minecraft-protocol';
 
 import { PacketContext, PacketPipeline, ANY_PACKET } from '../../src/main/src/workers/bot/proxyV3/PacketPipeline';
@@ -15,6 +16,18 @@ function raw(direction: 'c2s' | 's2c', name: string, params: object): Buffer {
     name,
     params,
   });
+}
+
+/** The gzipped data file once the recorder finished writing it. */
+async function readFinished(file: string): Promise<string> {
+  for (let i = 0; ; i++) {
+    try {
+      return zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
+    } catch (error) {
+      if (i > 50) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
 }
 
 describe('proxy recording', () => {
@@ -46,8 +59,7 @@ describe('proxy recording', () => {
     packet('s2c', 'bogus', Buffer.from([0x7f, 1, 2])); // undecodable
     capture.stop();
 
-    return new Promise<void>((resolve) => setTimeout(resolve, 20)).then(() => {
-      const written = fs.readFileSync(capture.dataFilePath, 'utf8');
+    return readFinished(capture.dataFilePath).then((written) => {
       expect(written).not.toContain('"p":{"slotId"'); // stored raw
 
       const lines = decodeRecording(written, VERSION).trim().split('\n').map((line) => JSON.parse(line));
@@ -59,5 +71,23 @@ describe('proxy recording', () => {
       ]);
       expect(lines[0]).toMatchObject({ d: 'c2s', m: { phase: 'play', bytes: 3 } });
     });
+  });
+
+  test('a recording cut off mid-write is readable up to its last flush', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-'));
+    const pipeline = new PacketPipeline();
+    const capture = new DebugCapture({ pipeline, mcVersion: VERSION, fileName: path.join(dir, 'cut'), maxDiskBytes: 1024 * 1024 });
+    capture.record();
+    pipeline.run(new PacketContext({ name: 'held_item_slot', state: 'play', direction: 'c2s', data: null, buffer: raw('c2s', 'held_item_slot', { slotId: 3 }), unparsed: true }));
+
+    // The gzip stream is never ended, as when the app dies; the periodic flush still lands the packet.
+    let text = '';
+    for (let i = 0; i < 40 && !text; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const data = fs.readFileSync(capture.dataFilePath);
+      text = zlib.gunzipSync(data, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8');
+    }
+    capture.stop();
+    expect(JSON.parse(text.trim())).toMatchObject({ n: 'held_item_slot' });
   });
 });

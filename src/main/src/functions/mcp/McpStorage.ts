@@ -12,6 +12,8 @@ type Configuration = {
   version: 4;
   installationId: string;
   relayIdentity?: RelayIdentity;
+  /** Mode AI access was last turned on in; it resumes on the next launch. */
+  autoStart?: 'local' | 'remote';
 };
 
 function isRelayIdentity(value: unknown): value is RelayIdentity {
@@ -46,6 +48,25 @@ export class McpStorage {
     return this.configuration.installationId;
   }
 
+  /** A new id gives a new relay link; the old one stops working. */
+  resetInstallationId(): void {
+    this.patch({ installationId: randomBytes(16).toString('hex') });
+  }
+
+  get autoStart(): Configuration['autoStart'] {
+    return this.configuration.autoStart;
+  }
+
+  set autoStart(mode: Configuration['autoStart']) {
+    this.patch({ autoStart: mode });
+  }
+
+  private patch(change: Partial<Configuration>): void {
+    if (Object.entries(change).every(([key, value]) => this.configuration[key as keyof Configuration] === value)) return;
+    this.configuration = { ...this.configuration, ...change };
+    this.writeConfiguration();
+  }
+
   getOrCreateRelayIdentity(): RelayIdentity {
     if (this.configuration.relayIdentity) {
       return this.configuration.relayIdentity;
@@ -59,8 +80,7 @@ export class McpStorage {
         .export({ type: 'pkcs8', format: 'pem' })
         .toString(),
     };
-    this.configuration = { ...this.configuration, relayIdentity: identity };
-    this.writeConfiguration();
+    this.patch({ relayIdentity: identity });
     return identity;
   }
 
@@ -81,6 +101,9 @@ export class McpStorage {
           installationId: value.installationId,
           ...(value.relayIdentity
             ? { relayIdentity: value.relayIdentity }
+            : {}),
+          ...(value.autoStart === 'local' || value.autoStart === 'remote'
+            ? { autoStart: value.autoStart }
             : {}),
         };
       }

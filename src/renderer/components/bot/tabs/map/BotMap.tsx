@@ -1,4 +1,4 @@
-import React, {
+import {
   forwardRef,
   useImperativeHandle,
   useRef,
@@ -14,8 +14,6 @@ import type { MapEntity } from './WorldMapClass';
 import botActionHandler from '../../botActionHandler';
 import botEvents from '../../../../utils/botEvents';
 import { Button, Space, Spin, Switch, Typography, theme } from 'antd';
-
-export type Chunks = Record<string, number[]>;
 
 interface BotMapProps {
   bot: BotInfo;
@@ -43,13 +41,10 @@ const BotMap = forwardRef<TabRef, BotMapProps>(({ bot, small }, ref) => {
     },
   }));
 
+  const [rerendering, setRerendering] = useState(false);
   const handleRerender = useCallback(() => {
-    setLoading(true);
-    mapRef.current
-      ?.rerender()
-      ?.finally(() => {
-        setLoading(false);
-      });
+    setRerendering(true);
+    mapRef.current?.rerender().finally(() => setRerendering(false));
   }, []);
 
   const botId = bot?.botId;
@@ -89,11 +84,8 @@ const BotMap = forwardRef<TabRef, BotMapProps>(({ bot, small }, ref) => {
         'chunks',
         (chunkData: ChunkUpdate) => {
           if (chunkData.type === 'load') {
-            if (!isCancelled) {
-              setLoading(false);
-            }
-            const chunk = Array.from(chunkData.chunk);
-            mapRef.current?.updateChunk(chunk, {
+            if (!isCancelled) setLoading(false);
+            mapRef.current?.updateChunk(chunkData.chunk, {
               x: chunkData.x,
               z: chunkData.z,
             });
@@ -109,10 +101,7 @@ const BotMap = forwardRef<TabRef, BotMapProps>(({ bot, small }, ref) => {
       unsubscribeMovement = botEvents.subscribe(
         botId,
         'movement',
-        ([x, y, z]) => {
-          mapRef.current?.setPlayerPos({ x, y, z });
-          mapRef.current?.focusPlayer();
-        },
+        ([x, y, z]) => mapRef.current?.setPlayerPos({ x, y, z }),
         {
           throttle: 250,
           ignorePrevious: true,
@@ -122,10 +111,7 @@ const BotMap = forwardRef<TabRef, BotMapProps>(({ bot, small }, ref) => {
       unsubscribeForceMove = botEvents.subscribe(
         botId,
         'force-move',
-        ([x, y, z]) => {
-          mapRef.current?.setPlayerPos({ x, y, z });
-          mapRef.current?.focusPlayer();
-        },
+        ([x, y, z]) => mapRef.current?.setPlayerPos({ x, y, z }),
       );
 
       unsubscribeMovementState = botEvents.subscribe(
@@ -254,7 +240,7 @@ const BotMap = forwardRef<TabRef, BotMapProps>(({ bot, small }, ref) => {
           Focus player
         </Button>
 
-        <Button loading={loading} onClick={handleRerender}>
+        <Button loading={rerendering} disabled={loading} onClick={handleRerender}>
           Rerender map
         </Button>
         <Switch checked={showEntities} onChange={setShowEntities} aria-label="Show entities" />

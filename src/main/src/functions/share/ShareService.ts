@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { extensionViews } from '../uiExtensions/UiExtensionHost';
 import {
   MARKET_REFRESH_INTERVAL,
   MAX_DETAIL_TITLE_LENGTH,
@@ -13,6 +14,7 @@ import {
   SHARE_UPDATE_CHECK_INTERVAL,
   approvalMessage,
   canInstallShare,
+  defaultPluginAction,
   isProfileShareKind,
   isShareKind,
   parseShareId,
@@ -44,8 +46,7 @@ import { canonicalJson, pluginSecurity, publisherFingerprint, type PluginVerific
 import { bannerLink, loadBanner, multipart, packContent, sha256Hex, shareOrigin, shareRequest, unpackContent } from './ShareApi';
 import {
   SHARE_KIND_HANDLERS,
-  pluginOptions,
-  previewRow,
+  previewPlugins,
   type Envelope,
   type ShareContext,
 } from './ShareKinds';
@@ -119,6 +120,14 @@ const isReviewed = (record: ShareRecord) =>
     approvalMessage(record.id, record.revision, sha256Hex(record.listing), record.contentSha256),
     record.approval,
   );
+
+const minAppVersionOf = (listing: string) => (JSON.parse(listing) as ShareListing).minAppVersion;
+
+/** Whether this app is too old for the live revision but can run the fallback. */
+const needsFallback = (minAppVersion: string, fallbackMinAppVersion: string | undefined, appVersion: string) =>
+  fallbackMinAppVersion !== undefined &&
+  !canInstallShare(minAppVersion, appVersion) &&
+  canInstallShare(fallbackMinAppVersion, appVersion);
 
 /** Hosted banner, else the image URL the listing links. */
 const bannerOf = (record: ShareRecord, listing: ShareListing): { bannerUrl?: string } => {
@@ -408,7 +417,16 @@ export default class ShareService {
   private async fetchRecord(id: string, revision?: string): Promise<ShareRecord> {
     const known = revision ? this.reviewRecords.get(id) : this.market?.records.get(id);
     if (known && (!revision || known.revision === revision)) return known;
-    return (await shareRequest('GET', `/api/s/${id}`)).json() as Promise<ShareRecord>;
+    return this.forApp((await (await shareRequest('GET', `/api/s/${id}`)).json()) as ShareRecord);
+  }
+
+  /** The record as this app version should install it: the fallback when the live revision needs a newer app. */
+  private forApp(record: ShareRecord): ShareRecord {
+    const { fallback } = record;
+    if (!fallback || !needsFallback(minAppVersionOf(record.listing), minAppVersionOf(fallback.listing), this.appVersion)) {
+      return record;
+    }
+    return { ...record, ...fallback, fallback: undefined };
   }
 
   /** Downloads, verifies and unpacks the envelope a record points at. */
@@ -477,7 +495,7 @@ export default class ShareService {
       publisher: { ...publisherOf(signature.publicKey, signature.publisherName), fingerprint: verification.fingerprint! },
       plugins: handler.preview
         ? handler.preview(envelope, this.ctx, profileKey)
-        : this.ctx.macros.previewPortablePlugins(envelope.plugins, pluginOptions()).map(previewRow),
+        : previewPlugins(envelope, this.ctx),
       details: handler.describe?.(envelope) ?? [],
       visibility: record.visibility,
       status: record.status,
@@ -493,6 +511,12 @@ export default class ShareService {
           }
         : {}),
     };
+    // Show where a Profile UI plugin appears before it is installed.
+    await Promise.all(
+      preview.plugins.map(async (plugin) => {
+        if (plugin.scriptType === 'profileUi' && plugin.code) plugin.views = await extensionViews(plugin.code);
+      }),
+    );
     return { preview, fetched };
   }
 
@@ -637,10 +661,12 @@ export default class ShareService {
   }
 
   private applyStatus(id: string, status: ShareRevisionStatus | null) {
+    const latest =
+      status && needsFallback(status.minAppVersion, status.fallback?.minAppVersion, this.appVersion) ? status.fallback! : status;
     for (const installed of this.installsOf(id)) {
-      installed.latestRevision = status?.revision ?? null;
+      installed.latestRevision = latest?.revision ?? null;
       installed.listed = !!status?.listed;
-      if (status) installed.latestMinAppVersion = status.minAppVersion;
+      if (latest) installed.latestMinAppVersion = latest.minAppVersion;
     }
     const owned = this.file.owned[id];
     if (!owned) return;
@@ -678,23 +704,25 @@ export default class ShareService {
     for (const share of due) {
       try {
         const { preview, fetched } = await this.load({ link: share.id, profileKey: share.profileKey });
+        // A plugin or bundle update is the plugin update; a chain or trigger
+        // that updates a plugin other things may use waits for you.
+        const pluginShare = preview.kind === 'plugin' || preview.kind === 'bundle';
         const safe = preview.plugins.every(
           (plugin) =>
             plugin.state !== 'unsupported' &&
-            plugin.state !== 'update' &&
+            plugin.state !== 'conflict' &&
             plugin.verification !== 'invalid' &&
-            (plugin.state !== 'conflict' ||
-              pluginSecurity().getProvenance(plugin.pluginId)?.importSource?.ownerId === plugin.ownerId),
+            (plugin.state !== 'update' || pluginShare),
         );
         if (!preview.reviewed || previewBlocked(preview) || !safe) continue;
         await this.installFetched(fetched, {
           id: share.id,
           profileKey: share.profileKey,
-          decisions: preview.plugins.map(({ ownerId, pluginId, revision }) => ({
-            ownerId,
-            pluginId,
-            revision,
-            action: 'replace',
+          decisions: preview.plugins.map((plugin) => ({
+            ownerId: plugin.ownerId,
+            pluginId: plugin.pluginId,
+            revision: plugin.revision,
+            action: defaultPluginAction(plugin),
             acceptUnverified: true,
           })),
         });
@@ -732,7 +760,7 @@ export default class ShareService {
 
   /** Catalog of the records with a valid official approval. */
   private toMarket(etag: string, records: ShareRecord[], fetchedAt: number): MarketCache {
-    const reviewed = records.filter(isReviewed);
+    const reviewed = records.map((record) => this.forApp(record)).filter(isReviewed);
     return {
       etag,
       entries: reviewed.map((record) => this.toEntry(record)),

@@ -480,7 +480,7 @@ class ProfileScripts_ {
   async bundleForExport(script: ProfileScript): Promise<{
     bundle: ProfileScriptBundle;
     checksum: string;
-    signature: PluginSignatureV2;
+    signature?: PluginSignatureV2;
   } | null> {
     const loaded = await this.load(script, true);
     if (!loaded?.code) return null;
@@ -582,7 +582,7 @@ class ProfileScripts_ {
   private async load(
     script: ProfileScript,
     forRun = false,
-  ): Promise<PluginPayload | { info: MacroInfo; code: null } | null> {
+  ): Promise<PluginPayload | { info: MacroInfo; code: null; signature?: undefined } | null> {
     const src = script.source;
     if (!src) return null;
 

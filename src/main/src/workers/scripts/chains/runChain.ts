@@ -1,4 +1,6 @@
-import type { Chain, ChainNext } from '../../../../../common/chains';
+import { chainInfo, type Chain, type ChainNext } from '../../../../../common/chains';
+import type { MacroInfo } from '../../../types';
+import { resolvePluginOptions } from '../../bot/plugin/resolvePluginOptions';
 import type { Bot } from '../../workerTypes';
 import workerScript from '../../lib/workerScript';
 import { iterateBots, IterateDirective } from '../iterateAlts';
@@ -22,8 +24,8 @@ const MAX_STEP_RUNS = 500;
  * steps are skipped. Returns undefined to defer to the control buttons if the
  * bot dropped out.
  */
-async function runSteps(bot: Bot, chain: Chain): Promise<AltResult> {
-  const run = new ChainRun(chain, bot);
+async function runSteps(bot: Bot, chain: Chain, chainOptions: Record<string, unknown>): Promise<AltResult> {
+  const run = new ChainRun(chain, bot, chainOptions);
   // Broken setup code would fail on every alt, so stop instead.
   if (!(await run.setup())) return 'stop';
   let index = 0;
@@ -60,24 +62,26 @@ async function runSteps(bot: Bot, chain: Chain): Promise<AltResult> {
  * cleanup are delegated to `iterateBots`; we drive it by hand so a step can
  * advance, step back, relog or stop.
  */
-async function runChain(chain: Chain) {
+async function runChain(chain: Chain & { optionOverrides?: Record<string, unknown> }) {
   if (!chain?.chains?.length) {
     global.log('No chain to run', 'warning');
     return workerScript.stop();
   }
 
   const alts = workerScript.getAlts({ fullAlts: false });
-  const options = chain.options ?? ({} as NonNullable<Chain['options']>);
-  const name = options.name ?? chain.name ?? 'chain';
-
-  const iterator = iterateBots(alts, options, {
-    join: { gamemode: options.gamemode, login: true },
+  const info = chainInfo(chain, global.settings?.scripts);
+  const { name } = info;
+  // Like a plugin: its saved options under the run's overrides (cooldowns,
+  // schedules), and a required one left empty stops and opens its options.
+  const chainOptions = resolvePluginOptions(info as MacroInfo, chain.optionOverrides);
+  const iterator = iterateBots(alts, chainOptions, {
+    join: { gamemode: chainOptions.gamemode, login: true },
     showProgress: true,
   });
 
   let result = await iterator.next();
   while (!result.done) {
-    const directive = await runSteps(result.value, chain);
+    const directive = await runSteps(result.value, chain, chainOptions);
     if (directive === 'stop') {
       await iterator.return();
       break;

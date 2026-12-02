@@ -86,6 +86,9 @@ const StorageOption: React.FC<{
   );
 };
 
+// The web version runs its own backend in the tab, so storage is managed here.
+const isRemoteClient = window.web && !window.localBackend;
+
 const StorageModeCard: React.FC = () => {
   const { token } = theme.useToken();
   const { modal, message } = useAppApi();
@@ -97,12 +100,12 @@ const StorageModeCard: React.FC = () => {
   const [error, setError] = useState('');
 
   const refresh = async () => {
-    if (window.web) return;
+    if (isRemoteClient) return;
     setStatus(await window.ipcRenderer.invoke<Status>('storage:status'));
   };
 
   useEffect(() => {
-    if (window.web) return;
+    if (isRemoteClient) return;
     void refresh().catch((cause) => setError(String(cause)));
     return window.ipcRenderer.on(
       'storage:write-status',
@@ -196,7 +199,7 @@ const StorageModeCard: React.FC = () => {
     });
   };
 
-  if (window.web) {
+  if (isRemoteClient) {
     return (
       <Card
         variant="borderless"

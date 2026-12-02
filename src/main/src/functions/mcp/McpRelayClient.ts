@@ -38,6 +38,8 @@ export class McpRelayClient {
   private reconnectTimer?: NodeJS.Timeout;
   private pairingSyncTimer?: NodeJS.Timeout;
   private reconnectAttempt = 0;
+  /** Bumped on stop, so a connect from an earlier run gives up. */
+  private run = 0;
   private readonly seenNonces = new Map<string, number>();
 
   constructor(
@@ -60,10 +62,12 @@ export class McpRelayClient {
 
   stop(): void {
     this.running = false;
+    this.run++;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     this.stopPairingSync();
-    this.socket?.close(1000, 'MCP disabled');
+    // Detach first: a late close event must not touch the next run's socket.
+    this.socket?.removeAllListeners().on('error', () => {}).close(1000, 'MCP disabled');
     this.socket = undefined;
     this.onStatus(false);
   }
@@ -84,9 +88,10 @@ export class McpRelayClient {
   }
 
   private async connect(): Promise<void> {
+    const run = this.run;
     try {
       await this.registerIdentity();
-      if (!this.running) return;
+      if (!this.running || run !== this.run) return;
       const identity = this.storage.getOrCreateRelayIdentity();
       const timestamp = Date.now();
       const nonce = randomUUID();
@@ -119,7 +124,7 @@ export class McpRelayClient {
       socket.on('close', () => this.disconnected());
       socket.on('error', () => this.disconnected());
     } catch {
-      this.disconnected();
+      if (run === this.run) this.disconnected();
     }
   }
 
@@ -191,12 +196,24 @@ export class McpRelayClient {
       );
     }
     try {
-      const headers = new Headers(frame.headers);
-      headers.set('authorization', `Bearer ${token}`);
-      headers.set(
-        'content-type',
-        headers.get('content-type') ?? 'application/json',
-      );
+      // A plain record (the relay sends lowercase names): the mobile fetch shim ignores `Headers` instances.
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        ...frame.headers,
+        authorization: `Bearer ${token}`,
+      };
+      // Responses are relayed whole, so a long-lived listen stream cannot pass.
+      if (headers['mcp-method'] === 'subscriptions/listen') {
+        let id = null;
+        try {
+          id = JSON.parse(frame.body).id ?? null;
+        } catch {}
+        return this.respond(frame.id, 200, { 'content-type': 'application/json' }, JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32601, message: 'Live updates are not available through the JNbot relay.' },
+        }));
+      }
       const response = await fetch(endpoint, {
         method: frame.method,
         headers,
@@ -269,7 +286,8 @@ export class McpRelayClient {
 
   private disconnected(): void {
     this.stopPairingSync();
-    if (this.socket) this.socket.removeAllListeners();
+    // Keep a no-op error listener: an unhandled late `error` would crash the backend.
+    if (this.socket) this.socket.removeAllListeners().on('error', () => {});
     this.socket = undefined;
     this.onStatus(false);
     if (!this.running || this.reconnectTimer) return;

@@ -602,3 +602,24 @@ describe('Settings_ servers from the old server list', () => {
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'appSettings'), 'utf8')).installedServers).toBeUndefined();
   });
 });
+
+describe('Settings_ alt renames', () => {
+  test('keeps the UID on the renamed alt only', () => {
+    const { instance } = bootSettings();
+    setAlts(instance, [
+      { ...alt('Old'), UID: 'uid-old' },
+      alt('Other'),
+    ]);
+
+    instance.setAltsForProfile(
+      instance.bootstrapProfileKey,
+      [alt('New'), alt('Other')],
+      { from: 'Old', to: 'New' },
+    );
+
+    expect(instance.shared.alts).toEqual([
+      { username: 'New', UID: 'uid-old' },
+      { username: 'Other' },
+    ]);
+  });
+});

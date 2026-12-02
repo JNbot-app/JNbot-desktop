@@ -3,8 +3,6 @@ import { decodeAddress, isBroadcastTarget } from '../../../common/messaging';
 import {
   CHANGE_GLOBAL_SETTINGS,
   FULL_REMOTE_PERMISSIONS,
-  USE_ACTIVE_BOTS,
-  USE_SCRIPTS,
   hasRemotePermission,
   unrestrictedPermissions,
   type ClientPrincipal,
@@ -17,9 +15,11 @@ import {
   type BackendMessagingSystem,
 } from '../messaging';
 import {
+  permitsRestriction,
   remoteRestriction,
+  workerRestriction,
   type OperationRestriction,
-} from './RemotePermissionPolicy';
+} from '../../../common/remotePermissionPolicy';
 
 export class PermissionDeniedError extends Error {
   code = 'PERMISSION_DENIED';
@@ -156,10 +156,7 @@ export default class AccessControl {
     const target = decodeAddress(envelope.to);
     if (target.kind === 'worker' && target.profileId > 0) {
       this.assertRuntimeProfileForPrincipal(principal, target.profileId);
-      this.assertOperation(
-        principal,
-        target.leafId > 0 ? USE_ACTIVE_BOTS : USE_SCRIPTS,
-      );
+      this.assertOperation(principal, workerRestriction(envelope.to));
       return;
     }
     if (envelope.to !== 0) {
@@ -191,18 +188,10 @@ export default class AccessControl {
       return;
     }
     if (event === 'client:profile-action') {
-      const profileId = this.integerField(payload, 'profileId');
-      const action = this.stringField(payload, 'event');
-      this.assertRuntimeProfileForPrincipal(principal, profileId);
-      this.assertOperation(principal, remoteRestriction.profileAction(action));
-      return;
-    }
-    if (event === 'client:action') {
-      this.assertOperation(
+      this.assertRuntimeProfileForPrincipal(
         principal,
-        remoteRestriction.clientAction(this.stringField(payload, 'event')),
+        this.integerField(payload, 'profileId'),
       );
-      return;
     }
     if (event === 'client:invoke') {
       const data = this.field(payload, 'data');
@@ -210,21 +199,12 @@ export default class AccessControl {
         this.optionalStringField(data, 'profileKey') ??
         this.optionalStringField(data, 'server');
       if (profileKey) this.assertProfileForPrincipal(principal, profileKey);
-      this.assertOperation(
-        principal,
-        remoteRestriction.invoke(this.stringField(payload, 'channel')),
-      );
-      return;
     }
-    if (event === 'client:send') {
-      this.assertOperation(
-        principal,
-        remoteRestriction.send(
-          this.stringField(payload, 'channel'),
-          this.field(payload, 'data'),
-        ),
-      );
-    }
+    if (event === 'client:action' || event === 'client:profile-action')
+      this.stringField(payload, 'event');
+    if (event === 'client:invoke' || event === 'client:send')
+      this.stringField(payload, 'channel');
+    this.assertOperation(principal, remoteRestriction.request(event, payload));
   }
 
   private canDeliverFrame(
@@ -233,22 +213,24 @@ export default class AccessControl {
   ): boolean {
     principal = this.effectivePrincipal(principal);
     try {
-      const source = decodeAddress(frame.envelope.from);
+      const { from, to, event } = frame.envelope;
+      // Re-checked on delivery: access may be revoked after subscribing.
+      if (typeof to !== 'number' && to.broadcast === 'clients') {
+        this.assertOperation(principal, remoteRestriction.clientSubscription(event));
+      }
+      const source = decodeAddress(from);
       if (source.kind === 'worker' && source.profileId > 0) {
         this.assertRuntimeProfileForPrincipal(principal, source.profileId);
-        this.assertOperation(
-          principal,
-          source.leafId > 0 ? USE_ACTIVE_BOTS : USE_SCRIPTS,
-        );
+        this.assertOperation(principal, workerRestriction(from));
       }
-      if (frame.envelope.event === 'profile:event') {
+      if (event === 'profile:event') {
         const publication = frame.envelope.data;
         if (publication && typeof publication === 'object') {
-          const event = Reflect.get(publication, 'event');
-          if (typeof event === 'string') {
+          const published = Reflect.get(publication, 'event');
+          if (typeof published === 'string') {
             this.assertOperation(
               principal,
-              remoteRestriction.profilePublication(event),
+              remoteRestriction.profilePublication(published),
             );
           }
         }
@@ -285,10 +267,7 @@ export default class AccessControl {
       const publisher = decodeAddress(envelope.to);
       if (publisher.kind === 'worker' && publisher.profileId > 0) {
         this.assertRuntimeProfileForPrincipal(principal, publisher.profileId);
-        this.assertOperation(
-          principal,
-          publisher.leafId > 0 ? USE_ACTIVE_BOTS : USE_SCRIPTS,
-        );
+        this.assertOperation(principal, workerRestriction(envelope.to));
         return;
       }
     }
@@ -301,19 +280,8 @@ export default class AccessControl {
   ): void {
     if (principal.kind === 'trusted-local') return;
     if (restriction === 'unsupported-remote') throw new UnsupportedRemoteError();
-    if (!restriction || this.isUnrestricted(principal)) return;
-    if (restriction === 'not-listed') throw new PermissionDeniedError();
-    const required = Array.isArray(restriction)
-      ? restriction
-      : [restriction as RemotePermissionFlag];
-    if (
-      required.some(
-        (permission) =>
-          !hasRemotePermission(principal.permissions.permissionMask, permission),
-      )
-    ) {
+    if (!permitsRestriction(principal.permissions.permissionMask, restriction))
       throw new PermissionDeniedError();
-    }
   }
 
   private assertProfileForPrincipal(

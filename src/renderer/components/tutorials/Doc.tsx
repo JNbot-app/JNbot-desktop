@@ -1,4 +1,4 @@
-import { useState, FC } from 'react';
+import { useState, FC, PropsWithChildren } from 'react';
 import { Tabs, Modal, Button } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 
@@ -15,7 +15,7 @@ interface MacroDocProps {
 }
 
 
-const TabPanel: FC<{ value: number; index: number }> = ({ children, value, index }) => (
+const TabPanel: FC<PropsWithChildren<{ value: number; index: number }>> = ({ children, value, index }) => (
   <div
     role="tabpanel"
     hidden={value !== index}
@@ -36,7 +36,7 @@ const MacroDoc: FC<MacroDocProps> = ({ tabs, open, onClose }) => {
 
   return (
     <Modal
-      id="macroDoc"
+      wrapProps={{ id: 'macroDoc' }}
       open={open}
       onCancel={onClose}
       footer={null}
@@ -67,7 +67,7 @@ const MacroDoc: FC<MacroDocProps> = ({ tabs, open, onClose }) => {
           label: tab.name,
           key: i.toString(),
           children: (
-            <TabPanel value={value} index={i} style={{ height: '100%', marginLeft: '8rem' }}>
+            <TabPanel value={value} index={i}>
               <tab.Tab setTab={setValue} />
             </TabPanel>
           ),

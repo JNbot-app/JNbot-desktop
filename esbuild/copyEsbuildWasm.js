@@ -7,7 +7,7 @@ const path = require('path');
  * transpile TS plugins at runtime (see src/main/src/functions/transpile.ts), so
  * we copy the two files we actually need into the build output:
  *
- *   - esm/browser.js  -> the in-process (no child-process) build
+ *   - lib/browser.js  -> the in-process (no child-process) build, CommonJS
  *   - esbuild.wasm    -> the 11 MB wasm binary
  *
  * They land under `dist/main/src/esbuild-wasm/`, which electron-builder ships
@@ -30,7 +30,7 @@ function copyEsbuildWasm() {
 
   fs.mkdirSync(destDir, { recursive: true });
   fs.copyFileSync(
-    path.join(srcDir, 'esm', 'browser.js'),
+    path.join(srcDir, 'lib', 'browser.js'),
     path.join(destDir, 'browser.js'),
   );
   fs.copyFileSync(

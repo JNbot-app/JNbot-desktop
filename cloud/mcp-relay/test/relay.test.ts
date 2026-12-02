@@ -127,4 +127,43 @@ describe('JNbot MCP relay', () => {
       requestedScopes: ['bot_status'],
     });
   });
+
+  it('keeps clients connected while the desktop is offline', async () => {
+    const relay = env.INSTALLATIONS.getByName('fedcba9876543210fedcba9876543210');
+    const call = (message: Record<string, unknown>) =>
+      relay.fetch('https://installation/mcp', {
+        method: 'POST',
+        headers: { 'x-jnbot-local-client': 'client-1' },
+        body: JSON.stringify({ jsonrpc: '2.0', ...message }),
+      });
+    const listTools = { id: 1, method: 'tools/list' };
+
+    // Nothing to replay yet.
+    expect((await call(listTools)).status).toBe(503);
+
+    await runInDurableObject(relay, async (instance) => {
+      const relayInstance = instance as unknown as {
+        discoveryKey(clientId: string, message: unknown, headers: Headers): Promise<string>;
+        cacheDiscovery(key: string, frame: unknown): void;
+      };
+      const key = await relayInstance.discoveryKey('client-1', listTools, new Headers());
+      relayInstance.cacheDiscovery(key, {
+        type: 'response',
+        id: 'x',
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 0, result: { tools: [{ name: 'get_alts' }] } })}\n\n`,
+      });
+    });
+
+    await expect((await call({ id: 7, method: 'tools/list' })).json()).resolves.toEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      result: { tools: [{ name: 'get_alts' }] },
+    });
+    await expect(
+      (await call({ id: 8, method: 'tools/call', params: { name: 'get_alts' } })).json(),
+    ).resolves.toMatchObject({ id: 8, result: { isError: true } });
+    expect((await call({ method: 'notifications/initialized' })).status).toBe(202);
+  });
 });

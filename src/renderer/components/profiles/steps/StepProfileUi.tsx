@@ -1,169 +1,121 @@
-import { FC, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Select,
-  Space,
-  theme,
-} from 'antd';
+import { FC, useEffect, useState } from 'react';
+import { Card, Empty, Flex, Segmented, Select, Space, theme } from 'antd';
 import { EyeOutlined } from '@ant-design/icons';
 import {
   useSettingsStore,
+  selectActiveServerId,
   selectAlts,
-  selectAppSettings,
+  selectMacros,
 } from '../../../redux/settings';
 import ProfileActionPicker from '../scripts/ProfileActionPicker';
 import SectionHeader from '../SectionHeader';
-import AccountProfileView from '../../other/botSideBar/accountProfile/AccountProfileView';
+import ExtensionSurface from '../../uiExtension/ExtensionSurface';
 import type { ProfileScript } from '../../../../common/profileScripts';
-import type { Alt } from '../../../../main/src/types';
-import type { ProfileUiJson } from '../../../../common/profileUiSchema';
-
+import type { UiPreviewSource } from '../../../../common/uiExtension';
 
 interface Props {
-  value: ProfileScript | undefined;
-  onChange: (next: ProfileScript | undefined) => void;
+  value: ProfileScript[];
+  onChange: (next: ProfileScript[]) => void;
 }
 
-/**
- * Wizard step that binds a profile-UI plugin to the profile. The picker
- * (select / import / create) is reused via `ProfileActionPicker`; this
- * step adds the live-preview pane on top so the user can iterate on
- * their plugin without leaving the wizard.
- */
+/** Loads the code of a library plugin so it can be previewed before the profile is saved. */
+function usePluginSource(script: ProfileScript | undefined) {
+  const [source, setSource] = useState<UiPreviewSource>();
+  const pluginId = script?.source.kind === 'plugin' ? script.source.pluginId : undefined;
+  useEffect(() => {
+    setSource(undefined);
+    if (!pluginId) return undefined;
+    let active = true;
+    window.ipcRenderer
+      .get<{ info?: { language?: string }; code?: { code?: string } }>('MACRO_CODE', pluginId)
+      .then((plugin) => {
+        if (active && typeof plugin?.code?.code === 'string')
+          setSource({ code: plugin.code.code, language: plugin.info?.language === 'ts' ? 'ts' : 'js', pluginId });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pluginId]);
+  return source;
+}
+
+const CREATE_MODAL = {
+  title: 'Create profile UI plugin',
+  defaultName: 'My profile UI',
+  defaultDescription: 'Adds custom views for this profile.',
+  helpText: 'Creates a plugin with a working example. Use Edit code afterwards to customize it.',
+};
+
+/** Wizard step that binds Profile UI extensions to the profile, with a preview of a player view. */
 const StepProfileUi: FC<Props> = ({ value, onChange }) => {
   const { token } = theme.useToken();
-  const alts = useSettingsStore(selectAlts) as Alt[];
-  const server = useSettingsStore(selectAppSettings).server;
-
-  // --------- preview ---------
-
-  const [previewUsername, setPreviewUsername] = useState<string>(
-    alts[0]?.username ?? 'notch',
-  );
-  const [preview, setPreview] = useState<{
-    json: ProfileUiJson | null;
-    error?: string;
-    loading: boolean;
-  }>({ json: null, loading: false });
-
-  const runPreview = async () => {
-    if (!value || !previewUsername) return;
-    setPreview({ json: null, loading: true });
-    try {
-      const res: any = await window.ipcRenderer.invoke('profile-ui-preview', {
-        script: value,
-        server,
-        username: previewUsername,
-      });
-      if (res?.ok) {
-        setPreview({ json: res.json, loading: false });
-      } else {
-        setPreview({
-          json: null,
-          loading: false,
-          error:
-            res?.reason === 'no-action'
-              ? 'Action could not be resolved'
-              : res?.error ?? 'Preview failed',
-        });
-      }
-    } catch (err: any) {
-      console.error(err);
-      setPreview({
-        json: null,
-        loading: false,
-        error: err?.message ?? 'Failed',
-      });
-    }
-  };
-
-  // Auto-run preview when the selected action changes.
-  useEffect(() => {
-    if (!value || !previewUsername) return;
-    runPreview();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value?.id, value?.source, value?.checksum, previewUsername]);
-
-  const altOptions = useMemo(
-    () => alts.map((a) => ({ value: a.username, label: a.username })),
-    [alts],
-  );
+  const alts = useSettingsStore(selectAlts);
+  const macros = useSettingsStore(selectMacros).list;
+  const profileKey = useSettingsStore(selectActiveServerId) ?? '';
+  const [username, setUsername] = useState(alts[0]?.username ?? 'Notch');
+  const [previewed, setPreviewed] = useState(0);
+  const preview = value[Math.min(previewed, value.length - 1)];
+  const source = usePluginSource(preview);
+  // An empty picker at the end adds an extension; clearing a picker removes it.
+  const pick = (index: number, script: ProfileScript | undefined) =>
+    onChange(script ? Object.assign([...value], { [index]: script }) : value.filter((_, i) => i !== index));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div>
-        <SectionHeader title="Player stats">
-          A plugin that shows server stats when you open a player. Leave empty
-          for the basic view.
+        <SectionHeader title="Profile UI">
+          Extensions that add this server's own views: player stats,
+          dashboard sections, bot panels. Leave empty for the basic view.
         </SectionHeader>
-
-        <ProfileActionPicker
-          scriptType="profileUi"
-          value={value}
-          onChange={onChange}
-          placeholder="Select a profile UI plugin"
-          createModal={{
-            title: 'Create profile-UI plugin',
-            defaultName: 'My profile UI',
-            defaultDescription: 'Renders the player profile drawer.',
-            helpText:
-              'Creates a JS plugin pre-filled with a working default. Use Edit code afterwards to customize it.',
-          }}
-        />
+        <Flex vertical gap={8}>
+          {[...value, undefined].map((script, index) => (
+            <ProfileActionPicker
+              key={script?.id ?? 'new'}
+              scriptType="profileUi"
+              value={script}
+              onChange={(next) => pick(index, next)}
+              placeholder={script || !value.length ? 'Select a profile UI plugin' : 'Add another profile UI plugin'}
+              createModal={CREATE_MODAL}
+            />
+          ))}
+        </Flex>
       </div>
 
-      <Card
-        size="small"
-        title={
-          <Space>
-            <EyeOutlined /> Preview
-            {altOptions.length > 0 && (
-              <Select
-                size="small"
-                value={previewUsername}
-                onChange={setPreviewUsername}
-                options={altOptions}
-                style={{ minWidth: 160 }}
-                disabled={!value}
-              />
-            )}
-          </Space>
-        }
-        extra={
-          <Button
-            size="small"
-            onClick={runPreview}
-            loading={preview.loading}
-            disabled={!value}
-          >
-            Refresh
-          </Button>
-        }
-        styles={{ body: { background: token.colorBgLayout } }}
-      >
-        {!value ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Select an action to preview"
-          />
-        ) : preview.error ? (
-          <Alert
-            type="error"
-            showIcon
-            title="Preview failed"
-            description={preview.error}
-          />
-        ) : (
-          <AccountProfileView
-            json={preview.json}
-            loading={preview.loading}
-            error={preview.error}
-          />
-        )}
-      </Card>
+      {preview && (
+        <Card
+          size="small"
+          title={
+            <Space>
+              <EyeOutlined /> Preview
+              {value.length > 1 && (
+                <Segmented
+                  size="small"
+                  value={value.indexOf(preview)}
+                  onChange={setPreviewed}
+                  options={value.map((script, index) => ({ value: index, label: macros.find((macro) => macro.pluginId === script.pluginId)?.name ?? script.pluginId }))}
+                />
+              )}
+              {alts.length > 0 && (
+                <Select
+                  size="small"
+                  value={username}
+                  onChange={setUsername}
+                  options={alts.map((alt) => ({ value: alt.username, label: alt.username }))}
+                  style={{ minWidth: 160 }}
+                />
+              )}
+            </Space>
+          }
+          styles={{ body: { background: token.colorBgLayout } }}
+        >
+          {source ? (
+            <ExtensionSurface profileKey={profileKey} surface="player" props={{ username }} preview={source} />
+          ) : (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Open the plugin in the code editor to preview it" />
+          )}
+        </Card>
+      )}
     </div>
   );
 };
