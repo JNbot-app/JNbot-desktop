@@ -24,11 +24,13 @@ const entityAction = (p) => (typeof p?.actionId === 'string' ? p.actionId : LEGA
 /** Compared by kind only. */
 const BY_NAME = new Set([
   ...MOVES, 'tick_end', 'teleport_confirm', 'player_loaded', 'abilities',
-  'steer_vehicle', 'vehicle_move', 'steer_boat', // vehicles
 ]);
 
 /** packet name → label(params) */
 const RULES = {
+  steer_vehicle: (p) => `steer_vehicle:${p.sideways},${p.forward},${p.jump}`,
+  steer_boat: (p) => `steer_boat:${Boolean(p.leftPaddle)},${Boolean(p.rightPaddle)}`,
+  vehicle_move: (p) => `vehicle_move:${[p.x, p.y, p.z, p.yaw, p.pitch].map((n) => Number(n).toFixed(6)).join(',')},${p.onGround ?? ''}`,
   entity_action: (p) => `entity_action:${entityAction(p) ?? p.actionId}`,
   // The sprint bit is the key, not the state: toggle/double-tap sprinting leaves it off, so it isn't compared.
   player_input: (p) =>

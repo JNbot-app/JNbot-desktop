@@ -20,6 +20,7 @@ const {
 const resourceFixPlugin = require('./extensions/resourceFixExtension.js');
 const installProxyKeepAlive = require('./proxyKeepAlive.js');
 const chunkCacheExtension = require('./extensions/chunkCacheExtension.js');
+const createJavaPhysics = require('./physics/javaPhysics');
 const realisticMotionExtension = require('./extensions/realisticMotionExtension.js');
 const mouseExtension = require('./extensions/mouseExtension.js');
 const abilitiesExtension = require('./extensions/abilitiesExtension.js');
@@ -392,6 +393,7 @@ function joinWithBot(botOptions, alt, joinOptions, botId) {
       if (typeof botOptions.port === 'string') {
         botOptions.port = parseInt(botOptions.port);
       }
+      botOptions.physicsFactory = createJavaPhysics;
       bot = mineflayer.createBot(botOptions);
       if (botOptions.__viaProxy) installProxyKeepAlive(bot._client);
       if (reducedEvents) {

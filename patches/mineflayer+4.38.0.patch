@@ -50,7 +50,13 @@ index 696d7e9..4cac4aa 100644
      }
  
      if (eventName) bot.emit(eventName, entity)
-@@ -743,8 +746,9 @@ function inject (bot) {
+@@ -384,4 +387,5 @@ function inject (bot) {
+   bot._client.on('attach_entity', (packet) => {
++    if (packet.leash === false) return // legacy riding packets are handled below
+     // attach entity
+     const entity = fetchEntity(packet.entityId)
+     if (packet.vehicleId === -1) {
+@@ -743,17 +747,21 @@ function inject (bot) {
      }
    })
  
@@ -61,7 +67,20 @@ index 696d7e9..4cac4aa 100644
      const passenger = fetchEntity(packet.entityId)
      const vehicle = packet.vehicleId === -1 ? null : fetchEntity(packet.vehicleId)
  
-@@ -770,31 +774,32 @@ function inject (bot) {
+     const originalVehicle = passenger.vehicle
+     if (originalVehicle) {
+       const index = originalVehicle.passengers.indexOf(passenger)
+-      originalVehicle.passengers.splice(index, 1)
++      if (index >= 0) originalVehicle.passengers.splice(index, 1)
+     }
+     passenger.vehicle = vehicle
+     if (vehicle) {
+       vehicle.passengers.push(passenger)
++      bot.emit('entityAttach', passenger, vehicle)
++    } else {
++      bot.emit('entityDetach', passenger, originalVehicle)
+     }
+@@ -770,31 +778,32 @@ function inject (bot) {
      }
    })
  
@@ -107,25 +126,32 @@ index 696d7e9..4cac4aa 100644
      }
    })
  
-@@ -856,6 +861,17 @@ function inject (bot) {
+@@ -856,6 +865,24 @@ function inject (bot) {
      useEntity(target, 0)
    }
  
-+  // Before 1.21.3 the vanilla client sends its held vehicle input every tick while riding
-+  let vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0 }
++  // Older clients send steering axes and jump/dismount flags every riding tick.
++  let vehicleInput = null
 +  function steerVehicle (input) {
-+    vehicleInput = input
 +    bot._client.write('steer_vehicle', { ...input, jump: input.jump | (bot.getControlState('sneak') ? 0x02 : 0) })
 +  }
 +  if (!bot.supportFeature('newPlayerInputPacket')) {
-+    bot.on('physicsTickEnd', () => { if (bot.vehicle) steerVehicle(vehicleInput) })
-+    bot.on('mount', () => { vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0 } })
++    bot.on('physicsTickEnd', () => {
++      if (!bot.vehicle) return
++      const axis = (positive, negative) => Math.fround((Number(bot.getControlState(positive)) - Number(bot.getControlState(negative))) * 0.98)
++      steerVehicle(vehicleInput ?? {
++        sideways: axis('left', 'right'),
++        forward: axis('forward', 'back'),
++        jump: bot.getControlState('jump') ? 0x01 : 0
++      })
++    })
++    bot.on('mount', () => { vehicleInput = null })
 +  }
 +
    function moveVehicle (left, forward) {
      if (bot.supportFeature('newPlayerInputPacket')) {
        // docs:
-@@ -870,28 +886,18 @@ function inject (bot) {
+@@ -870,28 +897,20 @@ function inject (bot) {
          }
        })
      } else {
@@ -134,7 +160,8 @@ index 696d7e9..4cac4aa 100644
 -        forward,
 -        jump: 0x01
 -      })
-+      steerVehicle({ sideways: left, forward, jump: 0x01 })
++      vehicleInput = { sideways: left, forward, jump: 0x01 }
++      steerVehicle(vehicleInput)
      }
    }
  
@@ -155,7 +182,8 @@ index 696d7e9..4cac4aa 100644
 -          forward: 0.0,
 -          jump: 0x02
 -        })
-+        steerVehicle({ sideways: 0.0, forward: 0.0, jump: 0x02 })
++        vehicleInput = { sideways: 0.0, forward: 0.0, jump: 0x02 }
++        steerVehicle(vehicleInput)
        }
      } else {
        bot.emit('error', new Error('dismount: not mounted'))
@@ -342,8 +370,13 @@ index cecae69..788368a 100644
  
  module.exports = inject
  
-@@ -20,7 +21,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
-   const physics = Physics(bot.registry, world)
+@@ -18,10 +19,12 @@ const PHYSICS_TIMESTEP = PHYSICS_INTERVAL_MS / 1000 // 0.05
+-function inject (bot, { physicsEnabled, maxCatchupTicks }) {
++function inject (bot, { physicsEnabled, maxCatchupTicks, physicsFactory = Physics }) {
+   const PHYSICS_CATCHUP_TICKS = maxCatchupTicks ?? 4
+   const world = { getBlock: (pos) => { return bot.blockAt(pos, false) } }
+-  const physics = Physics(bot.registry, world)
++  const physics = physicsFactory(bot.registry, world)
  
    const positionUpdateSentEveryTick = bot.supportFeature('positionUpdateSentEveryTick')
 -
@@ -403,7 +436,7 @@ index cecae69..788368a 100644
      // Increment the yaw in baby steps so that notchian clients (not the server) can keep up.
      const dYaw = deltaYaw(bot.entity.yaw, lastSentYaw)
      const dPitch = bot.entity.pitch - (lastSentPitch || 0)
-@@ -169,13 +187,104 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -169,13 +187,114 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
      lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
  
@@ -471,19 +504,29 @@ index cecae69..788368a 100644
 +    motion.z *= friction
 +  }
 +
-+  // Like the vanilla client: while riding the vehicle carries the bot, so no physics or position
-+  // packets, only the rotation every tick (the server needs it to track the rider, e.g. to send the vehicle on join)
++  bot._client.on('vehicle_move', (packet) => {
++    const vehicle = bot.vehicle
++    if (!physics.controlsVehicle?.(bot.entity, vehicle)) return
++    vehicle.position.set(packet.x, packet.y, packet.z)
++    vehicle.yaw = conv.fromNotchianYaw(packet.yaw)
++    vehicle.pitch = conv.fromNotchianPitch(packet.pitch)
++    bot._client.write('vehicle_move', packet)
++    bot.emit('entityMoved', vehicle)
++  })
++
++  // Send rider rotation without replacing it with a pedestrian position packet.
 +  function updateRiding () {
 +    if (isEntityRemoved()) return
 +    const vehicle = bot.vehicle
 +    if (itemVehicle) {
 +      tickItemVehicle(vehicle)
 +      bot.entity.position.set(itemVehicle.pos.x, itemVehicle.pos.y + ITEM_RIDER_OFFSET, itemVehicle.pos.z)
-+    } else if (vehicle.name) { // unnamed = the vehicle's spawn packet didn't arrive yet
++    } else if (vehicle.name && !physics.positionRider?.(bot.entity, vehicle)) {
 +      riderOffsetY ??= bot.entity.position.y - vehicle.position.y
 +      bot.entity.position.set(vehicle.position.x, vehicle.position.y + riderOffsetY, vehicle.position.z)
 +    }
 +    bot.entity.onGround = false
++    bot.jumpQueued = false
 +    bot.entity.velocity.set(0, 0, 0)
 +    // Vanilla doesn't count these as reported rotations, so the first move after dismounting includes the look
 +    const { yaw, pitch } = nextLook()
@@ -511,7 +554,7 @@ index cecae69..788368a 100644
        // Send a position update every second, even if no other update was made
        // This function rounds to the nearest 50ms (or PHYSICS_INTERVAL_MS) and checks if a second has passed.
        (Math.round((now - lastSent.time) / PHYSICS_INTERVAL_MS) * PHYSICS_INTERVAL_MS) >= 1000
-@@ -237,7 +346,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -237,7 +356,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      }
      bot._client.write('entity_action', {
        entityId: bot.entity.id,
@@ -520,7 +563,7 @@ index cecae69..788368a 100644
        jumpBoost: 0
      })
    }
-@@ -249,30 +358,29 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -249,30 +368,29 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      controlState[control] = state
      if (control === 'jump' && state) {
        bot.jumpQueued = true
@@ -574,19 +617,23 @@ index cecae69..788368a 100644
      }
    }
  
-@@ -474,18 +582,33 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -474,18 +592,37 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
    }
  
    let respawnTimer = 0
 -  bot.on('mount', () => { shouldUsePhysics = false })
 +  bot.on('mount', () => {
++    physics.resetRider?.()
 +    riderOffsetY = null
 +    // Items spawn with an upward motion of 0.2 (anti-bots mount the rider right after spawning it)
 +    const position = bot.vehicle?.name === 'item' && bot.vehicle.position
 +    itemVehicle = position ? { pos: position.clone(), server: position.clone(), motion: new Vec3(0, 0.2, 0) } : null
 +  })
 +  bot.on('dismount', () => { itemVehicle = null })
-+  bot.on('forcedMove', () => { riderOffsetY = null })
++  bot.on('forcedMove', () => {
++    riderOffsetY = null
++    bot.entity.physicsFallDistance = 0
++  })
    bot.on('death', () => {
      shouldUsePhysics = false
      respawnTimer = Date.now()

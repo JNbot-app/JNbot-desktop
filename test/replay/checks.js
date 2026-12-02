@@ -22,7 +22,7 @@ function movement({ tolerance, maxIssues }) {
     name: 'movement',
     tick({ tick, t, state, input, events }) {
       const move = tick.move;
-      if (move?.x === undefined) return;
+      if (state.riding || move?.x === undefined) return;
       const dx = state.x - move.x;
       const dy = state.y - move.y;
       const dz = state.z - move.z;

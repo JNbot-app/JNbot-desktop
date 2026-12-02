@@ -72,6 +72,8 @@ function loginPacket(data) {
     difficulty: 0,
     maxPlayers: 20,
     levelType: 'flat',
+    hashedSeed: [0, 0],
+    enableRespawnScreen: true,
     reducedDebugInfo: false,
   });
 }
@@ -154,6 +156,15 @@ function inputAt(tick, look, held) {
   return { ...step, mouse, yaw: look.yaw, pitch: look.pitch };
 }
 
+function courseJoinPackets(data) {
+  const configuration = configurationPackets(data).map(([name, params]) => [name, params, 'configuration']);
+  return [
+    ...configuration, ['login', loginPacket(data)], ...chunkPackets(data),
+    ['update_health', { health: 20, food: 20, foodSaturation: 5 }],
+    ['position', teleportPacket(data, SPAWN)],
+  ];
+}
+
 /** Writes `<dir>/<name>.json` + `.log` and returns the base path. */
 function writeSyntheticRecording(version, dir, name = `synthetic-${version}`) {
   const data = minecraftData(version);
@@ -175,8 +186,7 @@ function writeSyntheticRecording(version, dir, name = `synthetic-${version}`) {
   const engine = createMineflayerEngine({ version });
   const clock = () => engine.bot._client.clock.now;
   try {
-    const configuration = configurationPackets(data).map(([n, params]) => [n, params, 'configuration']);
-    const join = [...configuration, ['login', loginPacket(data)], ...chunkPackets(data), ['update_health', { health: 20, food: 20, foodSaturation: 5 }], ['position', teleportPacket(data, SPAWN)]];
+    const join = courseJoinPackets(data);
     const look = { yaw: 0, pitch: 0 };
     const held = {};
     const total = COURSE[COURSE.length - 1][0];
@@ -202,4 +212,4 @@ function writeSyntheticRecording(version, dir, name = `synthetic-${version}`) {
   return base;
 }
 
-module.exports = { writeSyntheticRecording };
+module.exports = { courseJoinPackets, writeSyntheticRecording };

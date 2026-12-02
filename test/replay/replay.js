@@ -36,7 +36,7 @@ function selectTasks(timeline, { task, from, to, name = 'range' }) {
 
 /**
  * @param recording  result of loadRecording()
- * @param options    { tolerance, infer: 'auto'|'always'|'never', extensions, sync, task, from, to, maxIssues,
+ * @param options    { tolerance, infer: 'auto'|'always'|'never', extensions, sync, syncBeforeTask, task, from, to, maxIssues,
  *                     createEngine, onTick(tick, engine) — called before each tick runs, e.g. to inspect the engine }
  */
 async function replay(recording, options = {}) {
@@ -45,6 +45,7 @@ async function replay(recording, options = {}) {
     infer = 'auto',
     extensions = true,
     sync = true,
+    syncBeforeTask = false,
     maxIssues = 25,
     createEngine = createMineflayerEngine,
     onTick,
@@ -68,7 +69,9 @@ async function replay(recording, options = {}) {
       const task = taskAt(tick.index);
       engine.receive(tick.s2c.map(({ name, params, state }) => ({ name, params, state })));
       if (tick.s2c.some((p) => p.name === 'position')) anchor = undefined; // teleported
-      if (task && inferring && !(plan && tick.index <= plan.until) && engine.state().ready)
+      const before = engine.state();
+      if (before.riding) plan = undefined;
+      if (task && inferring && !before.riding && !(plan && tick.index <= plan.until) && before.ready)
         plan = planKeys(engine, timeline.ticks, tick.index, anchor, tolerance, minMove);
       const planned = task && inferring && plan && tick.index <= plan.until;
       const input = planned ? { ...tick.input, ...(tick.index === plan.until ? plan.last : plan.keys) } : tick.input;
@@ -95,9 +98,9 @@ async function replay(recording, options = {}) {
         };
         for (const check of task.checks) check.tick(facts);
       }
-      // Also while not comparable (no chunk loaded, dead, riding): the client is still somewhere.
-      if (state.skip !== 'not-spawned' && tick.move?.x !== undefined) {
-        if (sync) engine.syncPosition(tick.move);
+      // A mounted client may send rotation or vehicle coordinates rather than player coordinates.
+      if (!state.riding && state.skip !== 'not-spawned' && tick.move?.x !== undefined) {
+        if (sync || (syncBeforeTask && !task)) engine.syncPosition(tick.move);
         anchor = tick.move;
       }
     }

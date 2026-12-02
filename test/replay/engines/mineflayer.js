@@ -1,6 +1,6 @@
 /**
- * Engine adapter around a real Mineflayer bot (with the patched physics and the
- * app's movement extensions), fed from a recording instead of a server.
+ * Engine adapter around a real Mineflayer bot (with the app's physics and
+ * movement extensions), fed from a recording instead of a server.
  *
  * Every engine (a future Rust/WASM core included) implements the same shape:
  *   receive(packets)        apply server packets (they are handled before the tick)
@@ -20,6 +20,7 @@ const path = require('path');
 const mineflayer = require('mineflayer');
 const conv = require('mineflayer/lib/conversions');
 const { PlayerState } = require('prismarine-physics');
+const createJavaPhysics = require('../../../src/main/src/workers/bot/physics/javaPhysics');
 const { VirtualClock } = require('../clock');
 
 const TICK_MS = 50;
@@ -80,6 +81,7 @@ function createMineflayerEngine({ version, extensions = true }) {
       hideErrors: true,
       logErrors: false,
       respawn: false,
+      physicsFactory: extensions ? createJavaPhysics : undefined,
     });
   } catch (error) {
     clock.uninstall();
@@ -209,9 +211,8 @@ function createMineflayerEngine({ version, extensions = true }) {
         onGround: entity.onGround,
       };
       if (!alive) return { ...base, ready: false, skip: 'dead' };
-      if (bot.vehicle) return { ...base, ready: false, skip: 'vehicle' };
       if (!bot.blockAt(entity.position, false)) return { ...base, ready: false, skip: 'chunk-missing' };
-      return { ...base, ready: true };
+      return { ...base, ready: true, riding: Boolean(bot.vehicle) };
     },
 
     surroundings(radius = 1) {

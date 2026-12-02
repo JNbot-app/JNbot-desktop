@@ -82,6 +82,9 @@ function realisticMotionExtension(bot) {
     } catch {}
   }
 
+  bot.on('physicsTickStart', () => {
+    if (bot.vehicle) sendPlayerInputIfNeeded();
+  });
   bot.on('physicsTick', sendPlayerInputIfNeeded);
   bot.on('physicsTickEnd', () => {
     lastPhysicsTickTime = Date.now();

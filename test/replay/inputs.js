@@ -140,6 +140,12 @@ function addInputs(ticks) {
       if (packet.name === 'player_input') {
         const i = p.inputs ?? {};
         Object.assign(state, { forward: !!i.forward, back: !!i.backward, left: !!i.left, right: !!i.right, jump: !!i.jump, sneak: !!i.shift });
+      } else if (packet.name === 'steer_vehicle') {
+        // Legacy riding packets carry these inputs every tick. Keep them out of the walking state.
+        Object.assign(events, {
+          forward: p.forward > 0, back: p.forward < 0, left: p.sideways > 0, right: p.sideways < 0,
+          jump: Boolean(p.jump & 1), sneak: Boolean(p.jump & 2),
+        });
       } else if (packet.name === 'entity_action') {
         const action = entityAction(p);
         if (action === 'start_sprinting' || action === 'stop_sprinting') state.sprint = action === 'start_sprinting';
