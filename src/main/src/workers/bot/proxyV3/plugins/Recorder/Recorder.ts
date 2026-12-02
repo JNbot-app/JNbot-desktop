@@ -3,14 +3,15 @@
  *
  * This taps the {@link PacketPipeline} instead of a mineflayer bot mirror, so
  * there is no second parser and no world-state dependency. The
- * on-disk format is {@link RecordingPacket} NDJSON + a JSON header, where most
- * packets carry their raw bytes (`r`) instead of params; `Recordings` decodes
- * them when the recording is read. Files land in
+ * on-disk format is gzipped {@link RecordingPacket} NDJSON + a JSON header,
+ * where most packets carry their raw bytes (`r`) instead of params; `Recordings`
+ * decodes them when the recording is read. Files land in
  * `workerData.paths.recordings` so the main-process Recordings store reads them.
  */
 import fs from 'fs';
 import path from 'path';
 import { workerData } from 'worker_threads';
+import zlib from 'zlib';
 
 import {
   ANY_PACKET,
@@ -26,7 +27,7 @@ import type {
 export const RECORDINGS_PATH: string =
   workerData?.paths?.recordings ?? path.resolve(process.cwd(), 'recordings');
 
-export const RECORDER_VERSION = '2.0.0';
+export const RECORDER_VERSION = '2.1.0';
 
 export interface DebugCaptureOptions {
   pipeline: PacketPipeline;
@@ -41,6 +42,7 @@ export interface DebugCaptureOptions {
    * data.
    */
   maxPacketBytes?: number;
+  /** Limit on the compressed file size. */
   maxDiskBytes: number;
   onLimit?: () => void;
   onFailure?: (error: Error) => void;
@@ -63,7 +65,7 @@ export class DebugCapture {
   readonly id: string;
   readonly timestamp = Date.now();
 
-  stream: fs.WriteStream | null = null;
+  stream: zlib.Gzip | null = null;
   packetCount = 0;
 
   #pipeline: PacketPipeline;
@@ -75,6 +77,8 @@ export class DebugCapture {
   #onLimit?: () => void;
   #onFailure?: (error: Error) => void;
   #handler: PacketHandler | null = null;
+  #flushTimer: NodeJS.Timeout | null = null;
+  #unflushed = false;
   #start = 0;
 
   constructor(options: DebugCaptureOptions) {
@@ -103,7 +107,7 @@ export class DebugCapture {
   }
 
   get dataFilePath(): string {
-    return `${this.fileName}.log`;
+    return `${this.fileName}.log.gz`;
   }
 
   record(): void {
@@ -124,12 +128,23 @@ export class DebugCapture {
       } satisfies RecordingHeader) + '\n',
     );
 
-    this.stream = fs.createWriteStream(this.dataFilePath, { flags: 'a' });
-    this.stream.on('error', (err) => {
+    const file = fs.createWriteStream(this.dataFilePath);
+    const fail = (err: Error) => {
       console.error('[proxy][recorder] Write stream error:', err);
       this.stop();
       this.#onFailure?.(err);
-    });
+    };
+    file.on('error', fail);
+    this.stream = zlib.createGzip();
+    this.stream.on('error', fail);
+    this.stream.on('data', (chunk: Buffer) => (this.#writtenBytes += chunk.length));
+    this.stream.pipe(file);
+    // Sync flushes keep the file readable up to the last second if the app dies mid-recording.
+    this.#flushTimer = setInterval(() => {
+      if (!this.#unflushed) return;
+      this.#unflushed = false;
+      this.stream?.flush(zlib.constants.Z_SYNC_FLUSH);
+    }, 1000);
     this.#start = Date.now();
 
     this.#handler = (ctx: PacketContext) => this.#onPacket(ctx);
@@ -169,14 +184,12 @@ export class DebugCapture {
 
     const line = this.#serialize(packet);
     if (line === null) return;
-    const bytes = Buffer.byteLength(line) + 1;
-    if (this.#writtenBytes + bytes > this.#maxDiskBytes) {
+    if (this.#writtenBytes > this.#maxDiskBytes) {
       this.stop();
       this.#onLimit?.();
       return;
     }
-    this.stream.write(line + '\n');
-    this.#writtenBytes += bytes;
+    this.#write(line);
     this.packetCount++;
   }
 
@@ -184,9 +197,12 @@ export class DebugCapture {
   mark(name: string, params: Record<string, unknown>): void {
     if (!this.stream) return;
     const line = this.#serialize({ n: name, dt: Date.now() - this.#start, p: params, m: { marker: true }, d: 'c2s' });
-    if (line === null) return;
-    this.stream.write(line + '\n');
-    this.#writtenBytes += Buffer.byteLength(line) + 1;
+    if (line !== null) this.#write(line);
+  }
+
+  #write(line: string): void {
+    this.stream!.write(line + '\n');
+    this.#unflushed = true;
   }
 
   /**
@@ -217,9 +233,11 @@ export class DebugCapture {
       this.#pipeline.off(ANY_PACKET, this.#handler);
       this.#handler = null;
     }
+    if (this.#flushTimer) clearInterval(this.#flushTimer);
+    this.#flushTimer = null;
     if (!this.stream) return;
 
-    this.stream.close();
+    this.stream.end();
     this.stream = null;
 
     try {

@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs/promises';
+import zlib from 'zlib';
 import { freshUserData, bootElectron, cleanupUserData } from './helpers';
 
 describe('Recordings storage', () => {
@@ -100,6 +101,21 @@ describe('Recordings storage', () => {
     // Missing file returns null
     const missing = await recordings.getRecordingData('non-existent');
     expect(missing).toBeNull();
+  });
+
+  it('reads, rewrites and deletes gzipped recordings', async () => {
+    const recordings = new RecordingsClass();
+    await fs.mkdir(recordings.recordingsPath, { recursive: true });
+    const file = path.join(recordings.recordingsPath, 'gz-1.log.gz');
+    await fs.writeFile(file, zlib.gzipSync('line-1\n'));
+
+    expect(await recordings.getRecordingData('gz-1')).toBe('line-1\n');
+    await recordings.updateRecordingData('gz-1', 'line-2\n');
+    expect(zlib.gunzipSync(await fs.readFile(file)).toString()).toBe('line-2\n');
+
+    await recordings.getRecordings();
+    await recordings.removeRecording('gz-1');
+    await expect(fs.stat(file)).rejects.toThrow();
   });
 
   it('updateRecordingData rejects non-string data', async () => {

@@ -93,6 +93,28 @@ test('1.16.5 sneaking uses the step height to check ledges', () => {
   assert.ok(state.pos.x < 1.3);
 });
 
+test('1.20.5 and 1.20.6 apply sprint jump impulse only above the vanilla jump threshold', () => {
+  for (const version of ['1.20.5', '1.20.6']) {
+    const registry = registryFor(version);
+    const world = physicsWorld(registry, ({ y }) => y === 0 ? ['stone', CUBE] : undefined);
+    const physics = createJavaPhysics(registry, world);
+    for (const value of [0, Math.fround(1e-5), Math.fround(1.0000001e-5)]) {
+      // Sprinting needs forward input; walking alone moves less than the 0.2 sprint jump impulse
+      const state = player([0.5, 1, 0.5], [0, -0.0784, 0], { forward: true, jump: true, sprint: true });
+      state.attributes = { 'minecraft:generic.jump_strength': { value } };
+
+      physics.simulatePlayer(state, world);
+
+      const jumps = value > Math.fround(1e-5);
+      assert.ok(state.sprinting, version);
+      assert.equal(state.pos.x, 0.5, version);
+      assert.equal(state.pos.y, 1 + (jumps ? value : 0), version);
+      assert.equal(state.pos.z - 0.5 > 0.2, jumps, version);
+      assert.equal(state.onGround, !jumps, version);
+    }
+  }
+});
+
 test('1.16.5 Soul Speed removes soul sand slowdown', () => {
   const registry = registryFor('1.16.5');
   const world = physicsWorld(registry, ({ y }) =>
@@ -114,7 +136,41 @@ test('1.16.5 Soul Speed removes soul sand slowdown', () => {
   const withBoots = new PlayerState(bot, {});
   physics.simulatePlayer(withoutBoots, world);
   physics.simulatePlayer(withBoots, world);
-  assert.ok(Math.abs(withoutBoots.vel.x / withBoots.vel.x - 0.4) < 1e-12);
+  // Block.speedFactor is the float 0.4F
+  assert.ok(Math.abs(withoutBoots.vel.x / withBoots.vel.x - Math.fround(0.4)) < 1e-12);
+});
+
+test('Mth sine table: 1.21.11 indexes with doubles, older clients with floats, and yaw is never wrapped', () => {
+  const { createTrig } = require('../../src/main/src/workers/bot/physics/mth');
+  const tableAt = (index) => Math.fround(Math.sin((index * Math.PI * 2) / 65536));
+  const modern = createTrig(registryFor('1.21.11').version);
+  // A real 1.21.11 client moved with table entry 34438 for yaw 189.1776 (exact Math.sin is ~1e-5 off per tick)
+  assert.equal(modern.sin(189.17759704589844), tableAt(34438));
+  // the same direction, wrapped, truncates toward zero to another entry: wrapping the yaw changes the movement
+  assert.notEqual(modern.sin(189.17759704589844 - 360), modern.sin(189.17759704589844));
+  // negative angles truncate toward zero, like Java's (long) cast
+  assert.equal(modern.sin(-577.6226806640625), tableAt(25920));
+  const legacy = createTrig(registryFor('1.20.4').version);
+  assert.equal(legacy.cos(90), tableAt(32768));
+});
+
+test('1.21.5+ diagonal input is normalized and stretched in float math like LocalPlayer.modifyInput', () => {
+  const createPlayerMovement = require('../../src/main/src/workers/bot/physics/playerMovement');
+  const movement = createPlayerMovement(registryFor('1.21.11'), { sneakSpeed: 0.3 }, false);
+  const { strafe, forward } = movement.input({ control: { forward: true, left: true } }, false);
+  // Java: Vec2(1, 1).normalized().scale(0.98F), then modifyInputSpeedForSquareMovement
+  assert.equal(strafe, 0.7071067094802856);
+  assert.equal(forward, 0.7071067094802856);
+});
+
+test('the player box uses the float dimensions 0.6F and 1.8F', () => {
+  const registry = registryFor('1.21.11');
+  // A wall at x = 1: walking into it leaves the player exactly 0.6F / 2 away, so the box touches the wall
+  const world = physicsWorld(registry, ({ x, y }) => (y === 0 || x === 1 ? ['stone', CUBE] : undefined));
+  const physics = createJavaPhysics(registry, world);
+  const state = player([0.5, 1, 0.5], [0.3, -0.0784, 0]);
+  physics.simulatePlayer(state, world);
+  assert.equal(state.pos.x, 1 - Math.fround(0.6) / 2);
 });
 
 test('1.16.5 jumps from the ground in shallow water', () => {
@@ -235,7 +291,7 @@ test('synthetic movement course on every supported protocol', async (t) => {
   }
 });
 
-test('real Java 1.21.11 trajectories stay within 0.003 blocks without task-time corrections', async (t) => {
+test('real Java 1.21.11 trajectories stay within 1e-5 blocks without task-time corrections', async (t) => {
   const fixtures = new Map([
     ['complex_movement', 628],
     ['sprinting', 509],
@@ -246,13 +302,13 @@ test('real Java 1.21.11 trajectories stay within 0.003 blocks without task-time 
   for (const [task, count] of fixtures) {
     await t.test(task, async () => {
       const file = path.join(__dirname, 'recordings', `${task}-1.21.11.log.gz`);
-      const report = await replay(loadRecording(file), { task, sync: false, syncBeforeTask: true, tolerance: 0.003 });
+      // Whole tasks (up to 1400 ticks) without correcting the bot drift less than 3e-6 blocks from the real client
+      const report = await replay(loadRecording(file), { task, sync: false, syncBeforeTask: true, tolerance: 1e-5 });
       const { movement, packets, skipped } = report.tasks[0];
       assert.equal(movement.mismatches, 0, formatReport(report));
       assert.equal(movement.checked, count);
       assert.deepEqual(skipped, {});
-      const packetLimit = task === 'movement_survival' ? 2 : 0;
-      assert.ok(packets.mismatches <= packetLimit, formatReport(report));
+      assert.equal(packets.mismatches, 0, formatReport(report));
     });
   }
 });

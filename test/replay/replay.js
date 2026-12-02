@@ -58,7 +58,7 @@ async function replay(recording, options = {}) {
   }));
   const inferring = infer === 'always' || (infer === 'auto' && !timeline.keysKnown);
   const minMove = reportDistance(recording.version);
-  const engine = createEngine({ version: recording.version, extensions });
+  const engine = createEngine({ version: recording.version, extensions, keysKnown: !inferring });
   const taskAt = (index) => tasks.find((task) => index >= task.from && index <= task.to);
 
   let plan;
@@ -72,7 +72,7 @@ async function replay(recording, options = {}) {
       const before = engine.state();
       if (before.riding) plan = undefined;
       if (task && inferring && !before.riding && !(plan && tick.index <= plan.until) && before.ready)
-        plan = planKeys(engine, timeline.ticks, tick.index, anchor, tolerance, minMove);
+        plan = planKeys(engine, timeline.ticks, tick.index, anchor, tolerance, minMove, plan?.last);
       const planned = task && inferring && plan && tick.index <= plan.until;
       const input = planned ? { ...tick.input, ...(tick.index === plan.until ? plan.last : plan.keys) } : tick.input;
       onTick?.(tick, engine);

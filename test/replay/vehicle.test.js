@@ -16,6 +16,15 @@ function tick(engine, packets, input = {}) {
   return engine.takeSent();
 }
 
+/** Joins; from 1.21.4 the client then waits until it has loaded the level (it sends player_loaded). */
+function join(engine, version) {
+  const data = minecraftData(version);
+  let sent = tick(engine, courseJoinPackets(data));
+  if (!data.supportFeature('sendsPlayerLoadedPacket')) return;
+  for (let i = 0; i < 100 && !sent.some((packet) => packet.name === 'player_loaded'); i++) sent = tick(engine, []);
+  assert.ok(sent.some((packet) => packet.name === 'player_loaded'));
+}
+
 function mount(name, version = VERSION, passengers = [PLAYER]) {
   const horse = name === 'horse';
   const uuid = '00000000-0000-0000-0000-000000000042';
@@ -110,7 +119,7 @@ test('1.21.11 sends changed riding input before rotation in the same tick', () =
   const version = '1.21.11';
   const engine = createMineflayerEngine({ version });
   try {
-    tick(engine, courseJoinPackets(minecraftData(version)));
+    join(engine, version);
     const sent = tick(engine, mount('minecart', version), { forward: true, jump: true });
     const input = sent.findIndex((packet) => packet.name === 'player_input');
     assert.ok(input >= 0 && input < sent.findIndex((packet) => packet.name === 'look'));
@@ -126,7 +135,7 @@ test('1.21.11 minecart uses passenger and rider attachments from the Java entity
   const version = '1.21.11';
   const engine = createMineflayerEngine({ version });
   try {
-    tick(engine, courseJoinPackets(minecraftData(version)));
+    join(engine, version);
     tick(engine, mount('minecart', version));
     // The JAR returned seat (8.5, 64.1875, 7.5) and rider attachment (0, 0.6, 0).
     assert.deepEqual(engine.bot.entity.position.toArray(), [8.5, 63.5875, 7.5]);
@@ -155,7 +164,7 @@ test('1.8.9 legacy attach and detach place the rider in the minecart and clear p
   const engine = createMineflayerEngine({ version });
   const attach = (vehicleId) => ['attach_entity', { entityId: PLAYER, vehicleId, leash: false }];
   try {
-    tick(engine, courseJoinPackets(minecraftData(version)));
+    join(engine, version);
     tick(engine, [
       ['spawn_entity', { entityId: VEHICLE, type: 10, x: 272, y: 2048, z: 240, pitch: 0, yaw: 0, objectData: 0 }],
       attach(VEHICLE),

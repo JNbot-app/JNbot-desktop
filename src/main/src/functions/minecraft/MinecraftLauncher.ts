@@ -299,7 +299,8 @@ export default class MinecraftLauncher {
               id: resolvedUuid.replace(/-/g, ''),
             },
             accessToken: session?.accessToken ?? '',
-            userType: session ? 'mojang' : 'legacy',
+            // Unset defaults to 'msa', which newer clients need for chat signing keys.
+            userType: session ? undefined : 'legacy',
             resolution: {
               fullscreen: options.window?.fullscreen ?? false,
             },

@@ -1,23 +1,58 @@
 diff --git a/node_modules/prismarine-physics/index.js b/node_modules/prismarine-physics/index.js
+index d95ce7f..e6a5055 100644
 --- a/node_modules/prismarine-physics/index.js
 +++ b/node_modules/prismarine-physics/index.js
-@@ -802,7 +802,7 @@
+@@ -800,10 +800,27 @@ function getEnchantmentLevel (mcData, enchantmentName, enchantments) {
+   return 0
+ }
  
++const USED_ITEMS = /^(?:bow|crossbow|shield|trident|spyglass|goat_horn|brush|milk_bucket|honey_bottle|potion|ominous_bottle)$/
++
++// Boots enchantments, parsed once per boots item (a tick must not parse NBT)
++const bootsEnchantments = new WeakMap()
++function bootEnchantments (mcData, boots) {
++  let levels = bootsEnchantments.get(boots)
++  if (!levels) {
++    const simplifiedNbt = require('prismarine-nbt').simplify(boots.nbt)
++    const enchantments = simplifiedNbt.Enchantments ?? simplifiedNbt.ench ?? []
++    levels = {
++      depthStrider: getEnchantmentLevel(mcData, 'depth_strider', enchantments),
++      soulSpeed: getEnchantmentLevel(mcData, 'soul_speed', enchantments)
++    }
++    bootsEnchantments.set(boots, levels)
++  }
++  return levels
++}
++
  class PlayerState {
    constructor (bot, control) {
 -    const mcData = require('minecraft-data')(bot.version)
+-    const nbt = require('prismarine-nbt')
 +    const mcData = bot.registry ?? require('minecraft-data')(bot.version)
-     const nbt = require('prismarine-nbt')
  
      // Input / Outputs
-@@ -815,9 +815,21 @@
+     this.pos = bot.entity.position.clone()
+@@ -812,12 +829,38 @@ class PlayerState {
+     this.isInWater = bot.entity.isInWater
+     this.isInLava = bot.entity.isInLava
+     this.isInWeb = bot.entity.isInWeb
++    this.stuckSpeed = bot.entity.stuckSpeed ?? null
++    this.supportingBlock = bot.entity.supportingBlock ?? null
++    this.onGroundNoBlocks = bot.entity.onGroundNoBlocks ?? false
      this.isCollidedHorizontally = bot.entity.isCollidedHorizontally
      this.isCollidedVertically = bot.entity.isCollidedVertically
      this.elytraFlying = bot.entity.elytraFlying
 +    this.fallDistance = bot.entity.physicsFallDistance ?? 0
 +    this.pose = bot.entity.physicsPose ?? 'standing'
 +    this.swimming = bot.entity.swimming ?? false
++    this.eyeInWater = bot.entity.eyeInWater ?? false
 +    this.sprinting = bot.entity.sprintingLastTick ?? false
++    // LocalPlayer sprint state: the double-tap window, last tick's input and wall contact
++    this.sprintTriggerTime = bot.entity.sprintTriggerTime ?? 0
++    this.lastForwardImpulse = bot.entity.lastForwardImpulse ?? 0
++    this.lastShiftKey = bot.entity.lastShiftKey ?? false
++    this.minorHorizontalCollision = bot.entity.minorHorizontalCollision ?? false
++    this.food = bot.food ?? 20
      this.jumpTicks = bot.jumpTicks
      this.jumpQueued = bot.jumpQueued
      this.fireworkRocketDuration = bot.fireworkRocketDuration
@@ -29,26 +64,53 @@ diff --git a/node_modules/prismarine-physics/index.js b/node_modules/prismarine-
 +    this.jumpTriggerTime = bot.jumpTriggerTime ?? 0
 +    this.wasJumping = bot.wasJumping ?? false
 +    this.legacySneakEye = mcData.version['<']('1.14')
++    // Only items with a use duration slow the player; mineflayer also flags thrown items as in use
++    const used = bot.usingHeldItem ? (bot.heldItem ?? bot.inventory?.slots[45]) : null
++    this.usingItem = Boolean(used && (USED_ITEMS.test(used.name) || mcData.foodsByName?.[used.name]))
++    this.fastLava = bot.game?.dimension === 'the_nether' || bot.game?.dimension === 'minecraft:the_nether'
  
      // Input only (not modified)
      this.attributes = bot.entity.attributes
-@@ -842,6 +854,8 @@
-       const simplifiedNbt = nbt.simplify(boots.nbt)
-       const enchantments = simplifiedNbt.Enchantments ?? simplifiedNbt.ench ?? []
-       this.depthStrider = getEnchantmentLevel(mcData, 'depth_strider', enchantments)
-+      this.soulSpeed = getEnchantmentLevel(mcData, 'soul_speed', enchantments)
+@@ -835,15 +878,17 @@ class PlayerState {
+     this.dolphinsGrace = getEffectLevel(mcData, 'DolphinsGrace', effects)
+     this.slowFalling = getEffectLevel(mcData, 'SlowFalling', effects)
+     this.levitation = getEffectLevel(mcData, 'Levitation', effects)
++    this.blindness = getEffectLevel(mcData, 'Blindness', effects)
+ 
+     // armour enchantments
+     const boots = bot.inventory.slots[8]
+     if (boots && boots.nbt) {
+-      const simplifiedNbt = nbt.simplify(boots.nbt)
+-      const enchantments = simplifiedNbt.Enchantments ?? simplifiedNbt.ench ?? []
+-      this.depthStrider = getEnchantmentLevel(mcData, 'depth_strider', enchantments)
++      const { depthStrider, soulSpeed } = bootEnchantments(mcData, boots)
++      this.depthStrider = depthStrider
++      this.soulSpeed = soulSpeed
      } else {
        this.depthStrider = 0
 +      this.soulSpeed = 0
      }
-@@ -861,9 +875,18 @@
+ 
+     // extra elytra requirements
+@@ -858,12 +903,29 @@ class PlayerState {
+     bot.entity.isInWater = this.isInWater
+     bot.entity.isInLava = this.isInLava
+     bot.entity.isInWeb = this.isInWeb
++    bot.entity.stuckSpeed = this.stuckSpeed
++    bot.entity.supportingBlock = this.supportingBlock
++    bot.entity.onGroundNoBlocks = this.onGroundNoBlocks
      bot.entity.isCollidedHorizontally = this.isCollidedHorizontally
      bot.entity.isCollidedVertically = this.isCollidedVertically
      bot.entity.elytraFlying = this.elytraFlying
 +    bot.entity.physicsFallDistance = this.fallDistance
 +    bot.entity.physicsPose = this.pose
 +    bot.entity.swimming = this.swimming
++    bot.entity.eyeInWater = this.eyeInWater
 +    bot.entity.sprintingLastTick = this.sprinting
++    bot.entity.sprintTriggerTime = this.sprintTriggerTime
++    bot.entity.lastForwardImpulse = this.lastForwardImpulse
++    bot.entity.lastShiftKey = this.lastShiftKey
++    bot.entity.minorHorizontalCollision = this.minorHorizontalCollision
      bot.jumpTicks = this.jumpTicks
      bot.jumpQueued = this.jumpQueued
      bot.fireworkRocketDuration = this.fireworkRocketDuration

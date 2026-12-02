@@ -2,8 +2,15 @@ import path from 'path';
 import { devicePath } from './portablePaths';
 import fs from 'fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { RecordingHeader } from '../../../../common/types/proxyApi';
 import { decodeRecording } from './decodeRecording';
+
+const gzip = promisify(zlib.gzip);
+// Sync flush tolerates a file cut off mid-recording (app crash): it decodes up to the last flush.
+const gunzip = (data: Buffer) =>
+  promisify(zlib.gunzip)(data, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
 
 class Recordings {
   public readonly recordingsPath: string;
@@ -64,6 +71,7 @@ class Recordings {
     await Promise.all([
       fs.unlink(path.join(this.recordingsPath, `${id}.json`)).catch(() => {}),
       fs.unlink(path.join(this.recordingsPath, `${id}.log`)).catch(() => {}),
+      fs.unlink(path.join(this.recordingsPath, `${id}.log.gz`)).catch(() => {}),
     ]);
   }
 
@@ -94,9 +102,9 @@ class Recordings {
       console.error('Invalid data');
       return;
     }
-    const filePath = path.join(this.recordingsPath, `${id}.log`);
+    const filePath = this.dataFile(id);
     try {
-      await fs.writeFile(filePath, data);
+      await fs.writeFile(filePath, filePath.endsWith('.gz') ? await gzip(data) : data);
     } catch (err) {
       console.error('Failed to write recording data:', err);
     }
@@ -104,15 +112,22 @@ class Recordings {
 
   /** The packets of a recording, with raw packets decoded. */
   public async getRecordingData(id: string) {
-    const filePath = path.join(this.recordingsPath, `${id}.log`);
+    const filePath = this.dataFile(id);
     let data: string;
     try {
-      data = await fs.readFile(filePath, 'utf8');
+      const raw = await fs.readFile(filePath);
+      data = (filePath.endsWith('.gz') ? await gunzip(raw) : raw).toString('utf8');
     } catch {
       return null;
     }
     const header = (await this.getRecordings()).find((recording) => recording.id === id);
     return header?.mcVersion ? decodeRecording(data, header.mcVersion) : data;
+  }
+
+  /** The packet file: gzipped since recorder 2.1, plain `.log` before. */
+  private dataFile(id: string) {
+    const gz = path.join(this.recordingsPath, `${id}.log.gz`);
+    return existsSync(gz) ? gz : path.join(this.recordingsPath, `${id}.log`);
   }
 }
 

@@ -1,41 +1,50 @@
-const { Vec3 } = require('vec3')
-const AABB = require('prismarine-physics/lib/aabb')
-
+// Block collisions as vanilla computes them (Entity.collide, Shapes.collide, VoxelShape.collideX).
+// Boxes are plain [minX, minY, minZ, maxX, maxY, maxZ] arrays; `blocks.at(x, y, z)` returns a block with `shapes`.
 const EPSILON = 1e-7
-const AXIS_METHODS = { x: 'computeOffsetX', y: 'computeOffsetY', z: 'computeOffsetZ' }
-const XYZ = ['y', 'x', 'z']
-const ZYX = ['y', 'z', 'x']
+const STEP_DOWN = Math.fround(-1e-5)
+const X = 0
+const Y = 1
+const Z = 2
+const ORDER_XZ = [Y, X, Z]
+const ORDER_ZX = [Y, Z, X]
 
-function scanShapes (world, bounds, visit, epsilon = 0) {
-  const blockPos = new Vec3(0, 0, 0)
-  const minX = Math.floor(bounds.minX)
-  const maxX = Math.floor(bounds.maxX)
-  const minZ = Math.floor(bounds.minZ)
-  const maxZ = Math.floor(bounds.maxZ)
-  const maxY = Math.floor(bounds.maxY)
-  const left = bounds.minX - epsilon
-  const bottom = bounds.minY - epsilon
-  const front = bounds.minZ - epsilon
-  const right = bounds.maxX + epsilon
-  const top = bounds.maxY + epsilon
-  const back = bounds.maxZ + epsilon
-  // Fences and walls can extend above the block that owns their shape.
-  for (blockPos.y = Math.floor(bounds.minY) - 1; blockPos.y <= maxY; blockPos.y++) {
-    for (blockPos.z = minZ; blockPos.z <= maxZ; blockPos.z++) {
-      for (blockPos.x = minX; blockPos.x <= maxX; blockPos.x++) {
-        const block = world.getBlock(blockPos)
-        if (!block?.shapes?.length) continue
-        const { x, y, z } = block.position
-        for (const shape of block.shapes) {
-          const minX = x + shape[0]
-          const minY = y + shape[1]
-          const minZ = z + shape[2]
-          const maxX = x + shape[3]
-          const maxY = y + shape[4]
-          const maxZ = z + shape[5]
-          if (minX < right && minY < top && minZ < back &&
-              maxX > left && maxY > bottom && maxZ > front &&
-              visit(block, minX, minY, minZ, maxX, maxY, maxZ)) return true
+const box = (minX, minY, minZ, maxX, maxY, maxZ) => [minX, minY, minZ, maxX, maxY, maxZ]
+const offset = (b, x, y, z) => box(b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z)
+/** AABB.expandTowards */
+function expandTowards (b, x, y, z) {
+  const out = b.slice()
+  if (x < 0) out[0] += x; else if (x > 0) out[3] += x
+  if (y < 0) out[1] += y; else if (y > 0) out[4] += y
+  if (z < 0) out[2] += z; else if (z > 0) out[5] += z
+  return out
+}
+
+const isFullCube = (s) => s[0] === 0 && s[1] === 0 && s[2] === 0 && s[3] === 1 && s[4] === 1 && s[5] === 1
+
+/**
+ * Calls visit(block, x, y, z, shapeBox) for every block shape box that overlaps `bounds` (strictly, like BlockCollisions).
+ * The layer below is scanned too: fences and walls reach into the block above. Stops when visit returns true.
+ * Blocks come in Cursor3D order (z, then y, then x): Shapes.collide zeroes a distance below 1e-7 between blocks, so order matters.
+ */
+function scanShapes (blocks, bounds, visit) {
+  const [left, bottom, front, right, top, back] = bounds
+  const minX = Math.floor(left)
+  const maxX = Math.floor(right)
+  const minY = Math.floor(bottom) - 1
+  const maxY = Math.floor(top)
+  const maxZ = Math.floor(back)
+  for (let z = Math.floor(front); z <= maxZ; z++) {
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const block = blocks.at(x, y, z)
+        const shapes = block?.shapes
+        if (!shapes?.length) continue
+        // A full cube is tested with AABB.intersects; other shapes with Shapes.joinIsNotEmpty, which merges coordinates closer than 1e-7
+        const margin = shapes.length === 1 && isFullCube(shapes[0]) ? 0 : EPSILON
+        for (const shape of shapes) {
+          if (x + shape[0] < right - margin && y + shape[1] < top - margin && z + shape[2] < back - margin &&
+              x + shape[3] > left + margin && y + shape[4] > bottom + margin && z + shape[5] > front + margin &&
+              visit(block, x, y, z, shape)) return true
         }
       }
     }
@@ -45,33 +54,71 @@ function scanShapes (world, bounds, visit, epsilon = 0) {
 
 const foundShape = () => true
 
-function intersectsBlocks (world, bounds) {
-  return scanShapes(world, bounds, foundShape)
+/** Level.noCollision, negated */
+function intersectsBlocks (blocks, bounds) {
+  return scanShapes(blocks, bounds, foundShape)
 }
 
-function collisionBoxes (world, bounds) {
-  const boxes = []
-  scanShapes(world, bounds, (_block, minX, minY, minZ, maxX, maxY, maxZ) => {
-    boxes.push(new AABB(minX, minY, minZ, maxX, maxY, maxZ))
-  }, EPSILON)
-  return boxes
+/** The collision shape of every block touching `bounds`, one list of world boxes per block (a VoxelShape each). */
+function collisionShapes (blocks, bounds) {
+  const shapes = []
+  scanShapes(blocks, bounds, (block, x, y, z) => {
+    const last = shapes[shapes.length - 1]
+    if (last?.block === block && last.x === x && last.y === y && last.z === z) return false
+    const boxes = block.shapes.map((s) => box(x + s[0], y + s[1], z + s[2], x + s[3], y + s[4], z + s[5]))
+    boxes.block = block
+    boxes.x = x
+    boxes.y = y
+    boxes.z = z
+    shapes.push(boxes)
+    return false
+  })
+  return shapes
 }
 
-function resolveAxes (start, delta, boxes, order) {
-  const box = start.clone()
-  const moved = new Vec3(0, 0, 0)
-  for (const axis of order) {
-    const method = AXIS_METHODS[axis]
-    let distance = delta[axis]
-    if (distance === 0) continue
-    for (const obstacle of boxes) distance = obstacle[method](box, distance)
-    moved[axis] = distance
-    box.offset(axis === 'x' ? distance : 0, axis === 'y' ? distance : 0, axis === 'z' ? distance : 0)
+/** VoxelShape.collide for one block: how far `entity` can move along `axis`, within the 1e-7 tolerances. */
+function collideShape (boxes, axis, entity, distance) {
+  const a2 = axis === X ? Y : X
+  const a3 = axis === Z ? Y : Z
+  const low = entity[axis]
+  const high = entity[axis + 3]
+  for (const b of boxes) {
+    // perpendicular overlap, ignoring contact closer than 1e-7
+    if (!(b[a2 + 3] > entity[a2] + EPSILON && b[a2] <= entity[a2 + 3] - EPSILON &&
+          b[a3 + 3] > entity[a3] + EPSILON && b[a3] <= entity[a3 + 3] - EPSILON)) continue
+    if (distance > 0) {
+      if (b[axis] > high - EPSILON) distance = Math.min(distance, b[axis] - high)
+    } else if (b[axis + 3] <= low + EPSILON) {
+      distance = Math.max(distance, b[axis + 3] - low)
+    }
   }
-  return { moved, box }
+  return distance
 }
 
-const horizontalSquared = ({ x, z }) => x * x + z * z
+/** Shapes.collide */
+function collideAxis (shapes, axis, entity, distance) {
+  for (const boxes of shapes) {
+    if (Math.abs(distance) < EPSILON) return 0
+    distance = collideShape(boxes, axis, entity, distance)
+  }
+  return distance
+}
+
+/** Direction.axisStepOrder */
+const orderFor = (move) => Math.abs(move[X]) < Math.abs(move[Z]) ? ORDER_ZX : ORDER_XZ
+
+/** Entity.collideWithShapes: returns the allowed movement as [x, y, z]. */
+function collideWithShapes (move, start, shapes) {
+  if (!shapes.length) return move.slice()
+  const moved = [0, 0, 0]
+  for (const axis of orderFor(move)) {
+    if (move[axis] === 0) continue
+    moved[axis] = collideAxis(shapes, axis, offset(start, moved[X], moved[Y], moved[Z]), move[axis])
+  }
+  return moved
+}
+
+const horizontalSquared = (v) => v[X] * v[X] + v[Z] * v[Z]
 
 function createBlockCollision (version) {
   const modernClipping = version['>=']('1.14')
@@ -79,104 +126,112 @@ function createBlockCollision (version) {
   const airborneEdgeProtection = version['>=']('1.16.2')
   const modernEdges = version['>=']('1.20')
   const candidateSteps = version['>=']('1.21')
-  const orderFor = ({ x, z }) => modernClipping && Math.abs(z) > Math.abs(x) ? ZYX : XYZ
 
-  function sneakMovement (world, box, delta, grounded, stepHeight, fallDistance) {
-    if ((delta.x === 0 && delta.z === 0) || (modernEdges && (stepHeight <= 0 || delta.y > 0))) return delta
-    const hasSupport = (x, z, depth) => {
-      if (!modernEdges) return intersectsBlocks(world, box.clone().offset(x, -depth, z))
-      return intersectsBlocks(world, new AABB(
-        box.minX + x + EPSILON, box.minY - depth - EPSILON, box.minZ + z + EPSILON,
-        box.maxX + x - EPSILON, box.minY, box.maxZ + z - EPSILON
-      ))
-    }
-    if (!grounded && !(airborneEdgeProtection && fallDistance < stepHeight && hasSupport(0, 0, stepHeight - fallDistance))) return delta
+  /** Player.maybeBackOffFromEdge */
+  function sneakMovement (blocks, start, move, grounded, stepHeight, fallDistance) {
+    if ((move[X] === 0 && move[Z] === 0) || (modernEdges && move[Y] > 0)) return move
+    const canFall = (x, z, depth) => !intersectsBlocks(blocks, modernEdges
+      ? box(start[0] + EPSILON + x, start[1] - depth - EPSILON, start[2] + EPSILON + z, start[3] - EPSILON + x, start[1], start[5] - EPSILON + z)
+      : offset(start, x, -depth, z))
+    if (!grounded && !(airborneEdgeProtection && fallDistance < stepHeight && !canFall(0, 0, stepHeight - fallDistance))) return move
 
     const depth = edgesUseStepHeight ? stepHeight : 1
-    let { x, z } = delta
-    const backOff = (value) => Math.sign(value) * Math.max(0, Math.abs(value) - 0.05)
-    while (x !== 0 && !hasSupport(x, 0, depth)) x = backOff(x)
-    while (z !== 0 && !hasSupport(0, z, depth)) z = backOff(z)
-    while (x !== 0 && z !== 0 && !hasSupport(x, z, depth)) {
-      x = backOff(x)
-      z = backOff(z)
+    let x = move[X]
+    let z = move[Z]
+    const stepX = Math.sign(x) * 0.05
+    const stepZ = Math.sign(z) * 0.05
+    while (x !== 0 && canFall(x, 0, depth)) {
+      if (Math.abs(x) <= 0.05) { x = 0; break }
+      x -= stepX
     }
-    return x === delta.x && z === delta.z ? delta : new Vec3(x, delta.y, z)
+    while (z !== 0 && canFall(0, z, depth)) {
+      if (Math.abs(z) <= 0.05) { z = 0; break }
+      z -= stepZ
+    }
+    while (x !== 0 && z !== 0 && canFall(x, z, depth)) {
+      if (Math.abs(x) <= 0.05) x = 0; else x -= stepX
+      if (Math.abs(z) <= 0.05) z = 0; else z -= stepZ
+    }
+    return x === move[X] && z === move[Z] ? move : [x, move[Y], z]
   }
 
-  function tryCandidateSteps (world, start, delta, direct, stepHeight, landed) {
-    const groundY = landed ? direct.moved.y : 0
-    const grounded = start.clone().offset(0, groundY, 0)
-    const bounds = grounded.clone().extend(delta.x, stepHeight, delta.z)
-    if (!landed) bounds.extend(0, -1e-5, 0)
-    const boxes = collisionBoxes(world, bounds)
+  /** 1.21+ Entity.collide: try every height a nearby shape offers, lowest first. */
+  function stepUpCandidates (blocks, start, move, direct, stepHeight, landed) {
+    const ground = landed ? offset(start, 0, direct[Y], 0) : start
+    let bounds = expandTowards(ground, move[X], stepHeight, move[Z])
+    if (!landed) bounds = expandTowards(bounds, 0, STEP_DOWN, 0)
+    const shapes = collisionShapes(blocks, bounds)
+    const rejected = Math.fround(direct[Y])
     const heights = new Set()
-    const rejectedHeight = Math.fround(direct.moved.y)
-    for (const box of boxes) {
-      for (const y of [box.minY, box.maxY]) {
-        const height = Math.fround(y - grounded.minY)
-        if (height >= 0 && height <= stepHeight && height !== rejectedHeight) heights.add(height)
+    for (const boxes of shapes) {
+      for (const b of boxes) {
+        for (const y of [b[1], b[4]]) {
+          const height = Math.fround(y - ground[1])
+          if (height >= 0 && height !== rejected && height <= stepHeight) heights.add(height)
+        }
       }
     }
     for (const height of Array.from(heights).sort((a, b) => a - b)) {
-      const trial = new Vec3(delta.x, height, delta.z)
-      const step = resolveAxes(grounded, trial, boxes, orderFor(trial))
-      if (horizontalSquared(step.moved) > horizontalSquared(direct.moved)) {
-        step.moved.y += groundY
+      const step = collideWithShapes([move[X], height, move[Z]], ground, shapes)
+      if (horizontalSquared(step) > horizontalSquared(direct)) {
+        step[Y] -= start[1] - ground[1]
         return step
       }
     }
     return direct
   }
 
-  function tryFullStep (world, start, delta, direct, height) {
-    const across = new Vec3(delta.x, 0, delta.z)
-    const up = new Vec3(0, height, 0)
-    const swept = start.clone().extend(delta.x, 0, delta.z)
-    const boxes = collisionBoxes(world, swept.clone().extend(0, height, 0))
-    let step = resolveAxes(start, across.plus(up), boxes, orderFor(across))
-    const clearance = resolveAxes(swept, up, boxes, XYZ).moved.y
-    const alternative = resolveAxes(start.clone().offset(0, clearance, 0), across, boxes, orderFor(across))
-    if (horizontalSquared(alternative.moved) > horizontalSquared(step.moved)) {
-      alternative.moved.y = clearance
-      step = alternative
+  /** Pre-1.21 Entity.collide: step the full height, then settle back down. */
+  function stepUpFull (blocks, start, move, direct, height) {
+    const across = [move[X], 0, move[Z]]
+    const swept = expandTowards(start, move[X], 0, move[Z])
+    const shapes = collisionShapes(blocks, expandTowards(swept, 0, height, 0))
+    let step = collideWithShapes([move[X], height, move[Z]], start, shapes)
+    const clearance = collideWithShapes([0, height, 0], swept, shapes)[Y]
+    if (clearance < height) {
+      const alternative = collideWithShapes(across, offset(start, 0, clearance, 0), shapes)
+      if (horizontalSquared(alternative) > horizontalSquared(step)) step = [alternative[X], clearance, alternative[Z]]
     }
-    if (horizontalSquared(step.moved) <= horizontalSquared(direct.moved)) return direct
-
-    const descent = (modernClipping ? delta.y : 0) - step.moved.y
-    const down = resolveAxes(step.box, new Vec3(0, descent, 0), boxes, XYZ)
-    step.moved.y += down.moved.y
-    return { moved: step.moved, box: down.box }
+    if (horizontalSquared(step) <= horizontalSquared(direct)) return direct
+    const descent = (modernClipping ? move[Y] : 0) - step[Y]
+    step[Y] += collideWithShapes([0, descent, 0], offset(start, step[X], step[Y], step[Z]), shapes)[Y]
+    return step
   }
 
-  function clip (world, start, delta, grounded = false, stepHeight = 0) {
-    if (delta.x === 0 && delta.y === 0 && delta.z === 0) return { moved: delta, box: start }
-    const bounds = start.clone().extend(delta.x, delta.y, delta.z)
-    const direct = resolveAxes(start, delta, collisionBoxes(world, bounds), orderFor(delta))
-    const landed = delta.y < 0 && delta.y !== direct.moved.y
-    const hitSide = delta.x !== direct.moved.x || delta.z !== direct.moved.z
+  /** Entity.collide: the movement allowed from box `start`, as [x, y, z]. */
+  function clip (blocks, start, move, grounded = false, stepHeight = 0) {
+    if (move[X] === 0 && move[Y] === 0 && move[Z] === 0) return move.slice()
+    const direct = collideWithShapes(move, start, collisionShapes(blocks, expandTowards(start, move[X], move[Y], move[Z])))
+    const landed = move[Y] < 0 && move[Y] !== direct[Y]
+    const hitSide = move[X] !== direct[X] || move[Z] !== direct[Z]
     if (stepHeight <= 0 || !(grounded || landed) || !hitSide) return direct
     return candidateSteps
-      ? tryCandidateSteps(world, start, delta, direct, stepHeight, landed)
-      : tryFullStep(world, start, delta, direct, stepHeight)
+      ? stepUpCandidates(blocks, start, move, direct, stepHeight, landed)
+      : stepUpFull(blocks, start, move, direct, stepHeight)
   }
 
   return { clip, sneakMovement }
 }
 
-function findSupportingBlock (world, box, pos) {
-  const contact = new AABB(box.minX, box.minY - EPSILON, box.minZ, box.maxX, box.minY, box.maxZ)
+/** CollisionGetter.findSupportingBlock: the closest block (by center) whose shape touches `bounds`; ties go to the highest position. */
+function findSupportingBlock (blocks, bounds, pos) {
   let support = null
   let closest = Infinity
-  scanShapes(world, contact, (block) => {
-    const { x, y, z } = block.position
-    const distance = (x + 0.5 - pos.x) ** 2 + (y + 0.5 - pos.y) ** 2 + (z + 0.5 - pos.z) ** 2
-    if (distance < closest) {
+  scanShapes(blocks, bounds, (block, x, y, z) => {
+    const dx = x + 0.5 - pos.x
+    const dy = y + 0.5 - pos.y
+    const dz = z + 0.5 - pos.z
+    const distance = dx * dx + dy * dy + dz * dz
+    if (distance < closest || (distance === closest && support && compareBlockPos(support, x, y, z) < 0)) {
       closest = distance
-      support = block
+      support = { block, x, y, z }
     }
+    return false
   })
   return support
 }
 
-module.exports = { createBlockCollision, findSupportingBlock, intersectsBlocks }
+/** Vec3i.compareTo: y, then z, then x */
+const compareBlockPos = (a, x, y, z) => a.y !== y ? a.y - y : a.z !== z ? a.z - z : a.x - x
+
+module.exports = { box, offset, expandTowards, createBlockCollision, findSupportingBlock, intersectsBlocks, scanShapes }

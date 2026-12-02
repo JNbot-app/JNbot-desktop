@@ -257,7 +257,7 @@ export class StorageModeService {
         const name = entry.entryName;
         const relative = name.toLowerCase().startsWith('jnbot/') ? name.slice('JNbot/'.length) : name;
         // Older builds uploaded recordings. Leave those remote copies untouched.
-        if (/^recordings\/[^/]+\.(json|log)$/.test(relative)) continue;
+        if (/^recordings\/[^/]+\.(json|log|log\.gz)$/.test(relative)) continue;
         if (!isPortableFile(relative)) throw new Error('Dropbox contains an unsupported JNbot file. Update JNbot before opening it.');
         const bytes = entry.getData();
         this.validateFile(relative, bytes);

@@ -1,10 +1,11 @@
 /* eslint-disable no-console */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {
-  throw new Error('Usage: npm run test:fixtures:import -- <recording.log> <scenario.json>');
+  throw new Error('Usage: npm run test:fixtures:import -- <recording.log[.gz]> <scenario.json>');
 }
 if (fs.existsSync(output)) throw new Error(`Refusing to overwrite ${output}`);
 
@@ -13,8 +14,10 @@ const redacted = (value) => JSON.parse(JSON.stringify(value, (key, item) => {
   return item;
 }));
 const allowed = new Set(['login', 'position', 'playerlist_header', 'scoreboard_objective', 'scoreboard_display_objective', 'open_window', 'close_window', 'held_item_slot', 'respawn', 'kick_disconnect']);
-const packets = fs.readFileSync(input, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
-const headerPath = input.replace(/\.log$/, '.json');
+const raw = fs.readFileSync(input);
+const packets = (input.endsWith('.gz') ? zlib.gunzipSync(raw, { finishFlush: zlib.constants.Z_SYNC_FLUSH }) : raw)
+  .toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+const headerPath = input.replace(/\.log(\.gz)?$/, '.json');
 const version = fs.existsSync(headerPath) ? JSON.parse(fs.readFileSync(headerPath, 'utf8')).mcVersion : '1.8.9';
 const steps = [];
 for (const packet of packets.filter((entry) => allowed.has(entry.n))) {

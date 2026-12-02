@@ -31,14 +31,14 @@ function appRecordingsDir() {
 function resolveRecording(ref) {
   const dir = appRecordingsDir();
   if (ref === 'latest') {
-    const logs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.log')) : [];
+    const logs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.log(\.gz)?$/.test(f)) : [];
     if (!logs.length) throw new Error(`No recordings in ${dir}`);
     const newest = logs
       .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
       .sort((a, b) => b.t - a.t)[0].f;
     return path.join(dir, newest);
   }
-  const candidates = [ref, `${ref}.log`, `${ref}.log.gz`, path.join(dir, ref), path.join(dir, `${ref}.log`)];
+  const candidates = [ref, `${ref}.log`, `${ref}.log.gz`, path.join(dir, ref), path.join(dir, `${ref}.log`), path.join(dir, `${ref}.log.gz`)];
   const found = candidates.find((file) => fs.existsSync(file) && fs.statSync(file).isFile());
   if (!found) throw new Error(`Recording not found: ${ref} (also looked in ${dir})`);
   return path.resolve(found);
@@ -48,7 +48,8 @@ const basePath = (file) => file.replace(/\.log(\.gz)?$|\.json$/, '');
 
 function readLog(file) {
   const raw = fs.readFileSync(file);
-  return (file.endsWith('.gz') ? zlib.gunzipSync(raw) : raw).toString('utf8');
+  // Sync flush reads a recording cut off by a crash up to its last flush.
+  return (file.endsWith('.gz') ? zlib.gunzipSync(raw, { finishFlush: zlib.constants.Z_SYNC_FLUSH }) : raw).toString('utf8');
 }
 
 /**

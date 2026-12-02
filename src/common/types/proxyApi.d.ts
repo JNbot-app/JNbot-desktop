@@ -547,7 +547,7 @@ export interface RecordingHeader {
   duration: number;
 }
 
-/** One line of the NDJSON `<name>.log` data file. */
+/** One line of the gzipped NDJSON `<name>.log.gz` data file. */
 export interface RecordingPacket {
   /** packet name */
   n: string;

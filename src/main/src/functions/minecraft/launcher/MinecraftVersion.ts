@@ -467,7 +467,10 @@ class MinecraftVersion {
 
 
 
-  private async updateJVMArgs(existingArgs: string[]): Promise<string[]> {
+  private async updateJVMArgs(
+    existingArgs: string[],
+    premium: boolean,
+  ): Promise<string[]> {
     if (this.mods.size > 0) {
       const mods = Array.from(this.mods).join(path.delimiter);
       switch (this.options.launcher) {
@@ -490,10 +493,11 @@ class MinecraftVersion {
       }
     }
 
-    existingArgs.push("-Dminecraft.api.auth.host=https://nope.invalid");
-    existingArgs.push("-Dminecraft.api.account.host=https://nope.invalid");
-    existingArgs.push("-Dminecraft.api.session.host=https://nope.invalid");
-    existingArgs.push("-Dminecraft.api.services.host=https://nope.invalid");
+    // Offline accounts only: a premium session must reach Mojang to join online-mode servers.
+    if (!premium) {
+      for (const api of ['auth', 'account', 'session', 'services'])
+        existingArgs.push(`-Dminecraft.api.${api}.host=https://nope.invalid`);
+    }
 
     return existingArgs;
   }
@@ -524,7 +528,10 @@ class MinecraftVersion {
     console.info('Using Java runtime at:', javaPath);
     console.info('Using Minecraft version ID:', versionId);
 
-    options.extraJVMArgs = await this.updateJVMArgs(options.extraJVMArgs ?? []);
+    options.extraJVMArgs = await this.updateJVMArgs(
+      options.extraJVMArgs ?? [],
+      !!options.accessToken,
+    );
     if (
       options.quickPlayMultiplayer &&
       !this.supportsQuickPlay(this.version.version)

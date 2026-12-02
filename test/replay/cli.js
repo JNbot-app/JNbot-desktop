@@ -73,7 +73,7 @@ async function main() {
   if (options.help) return console.log(USAGE);
 
   if (!command) {
-    const tests = ['replay.test.js', 'vehicle.test.js'].map((file) => path.join(__dirname, file));
+    const tests = ['replay.test.js', 'vehicle.test.js', 'attack.test.js'].map((file) => path.join(__dirname, file));
     const result = spawnSync(process.execPath, ['--test', ...tests], { stdio: 'inherit' });
     process.exitCode = result.status ?? 1;
     return;

@@ -2,7 +2,8 @@
  * What the player did in each tick, read from the client's packets. Engines
  * apply it with `applyInput` before running the tick:
  *
- *   forward back left right jump sprint sneak   keys (direction keys only on 1.21.2+, see inferKeys.js)
+ *   forward back left right jump sprint sneak   keys (direction keys only on 1.21.2+, see inferKeys.js;
+ *                                               before 1.21.2 sprint is the sprint state)
  *   yaw pitch                                   look, as reported by the tick's move packet
  *   flying                                      creative/allowed flight
  *   hotbar                                      slot the client selected this tick
@@ -132,6 +133,7 @@ function inferMouse(ticks, playerIds) {
 function addInputs(ticks) {
   const state = { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false, flying: false };
   let playerId;
+  let sprintKey = false;
   const playerIds = ticks.map((tick) => {
     for (const p of tick.s2c) if (p.name === 'login') playerId = p.params?.entityId;
     const events = {};
@@ -139,7 +141,8 @@ function addInputs(ticks) {
       const p = packet.params ?? {};
       if (packet.name === 'player_input') {
         const i = p.inputs ?? {};
-        Object.assign(state, { forward: !!i.forward, back: !!i.backward, left: !!i.left, right: !!i.right, jump: !!i.jump, sneak: !!i.shift });
+        Object.assign(state, { forward: !!i.forward, back: !!i.backward, left: !!i.left, right: !!i.right, jump: !!i.jump, sneak: !!i.shift, sprint: !!i.sprint });
+        sprintKey = true;
       } else if (packet.name === 'steer_vehicle') {
         // Legacy riding packets carry these inputs every tick. Keep them out of the walking state.
         Object.assign(events, {
@@ -148,7 +151,8 @@ function addInputs(ticks) {
         });
       } else if (packet.name === 'entity_action') {
         const action = entityAction(p);
-        if (action === 'start_sprinting' || action === 'stop_sprinting') state.sprint = action === 'start_sprinting';
+        // Without the sprint key (before 1.21.2) the sprint input is the sprint state
+        if (!sprintKey && (action === 'start_sprinting' || action === 'stop_sprinting')) state.sprint = action === 'start_sprinting';
         if (action === 'start_sneaking' || action === 'stop_sneaking') state.sneak = action === 'start_sneaking';
       } else if (packet.name === 'abilities') {
         state.flying = ((p.flags ?? 0) & 2) !== 0;

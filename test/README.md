@@ -57,10 +57,10 @@ semantic packet vocabulary is added.
 
 Use the existing proxy Recorder only for navigation: login, gamemode selection,
 menus, scoreboard/tab inspection, then disconnect. Do not claim kits, buy,
-trash, gift, or transfer items. Convert a local raw `.log` recording with:
+trash, gift, or transfer items. Convert a local raw `.log.gz` recording with:
 
 ```bash
-npm run test:fixtures:import -- /path/to/recording.log test/protocol/fixtures/my-navigation.json
+npm run test:fixtures:import -- /path/to/recording.log.gz test/protocol/fixtures/my-navigation.json
 ```
 
 The importer refuses to overwrite an output file, discards chat packets, keeps
