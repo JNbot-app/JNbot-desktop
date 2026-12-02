@@ -19,6 +19,10 @@ const { attachTriggers } = require('./triggers');
 const { attachScreenPrompts } = require('./screenPrompts');
 const { compileTriggerFilter } = require('../../../../common/triggers');
 
+// Map window radius cap (chunks) and how long one map dump slice may block the worker.
+const MAX_MAP_DISTANCE = 16;
+const MAP_SLICE_MS = 8;
+
 const inject = (bot) => {
   const triggers = attachTriggers(bot);
   const disposeTerminate = workerScript.onceMessage('TERMINATE', terminate);
@@ -188,7 +192,8 @@ const inject = (bot) => {
 
   function mapRenderDistance() {
     const distance = Number(global.appSettings?.render_distance);
-    if (Number.isFinite(distance) && distance >= 0) return Math.floor(distance);
+    if (Number.isFinite(distance) && distance >= 0)
+      return Math.min(MAX_MAP_DISTANCE, Math.floor(distance));
     return global.isMobileRuntime || workerData?.isMobileRuntime ? 2 : 12;
   }
 
@@ -224,6 +229,32 @@ const inject = (bot) => {
     });
   }
 
+  /**
+   * Visits the loaded columns in the map window nearest-first, yielding to the
+   * event loop every few ms so dumping a large window never stalls the bot.
+   */
+  async function forEachMapColumn(center, visit, isCancelled) {
+    const positions = [];
+    for (const entry of bot.world.async.getColumns()) {
+      const x = Number(entry.chunkX);
+      const z = Number(entry.chunkZ);
+      if (isInMapWindow(x, z, center)) positions.push([x, z]);
+    }
+    const distance = ([x, z]) => (x - center.x) ** 2 + (z - center.z) ** 2;
+    positions.sort((a, b) => distance(a) - distance(b));
+
+    let deadline = performance.now() + MAP_SLICE_MS;
+    for (const [x, z] of positions) {
+      if (performance.now() > deadline) {
+        await new Promise(setImmediate);
+        deadline = performance.now() + MAP_SLICE_MS;
+      }
+      if (isCancelled()) return;
+      const column = bot.world.async.getLoadedColumn(x, z);
+      if (column) visit(x, z, column);
+    }
+  }
+
   function reconcileMapWindow() {
     if (!bot.messenger?.hasSubscribers('chunks')) return;
     const center = currentMapCenter();
@@ -239,25 +270,13 @@ const inject = (bot) => {
       bot.messenger?.publish('chunks', { type: 'unload', x, z });
     }
 
-    const pending = [];
-    for (const entry of bot.world.async.getColumns()) {
-      const x = Number(entry.chunkX);
-      const z = Number(entry.chunkZ);
-      if (isInMapWindow(x, z, center)) pending.push([x, z]);
-    }
-    let index = 0;
-    const publishNext = () => {
-      if (
+    void forEachMapColumn(
+      center,
+      (x, z) => publishMapChunk(x, z),
+      () =>
         generation !== mapWindowGeneration ||
-        !bot.messenger?.hasSubscribers('chunks')
-      )
-        return;
-      const next = pending[index++];
-      if (!next) return;
-      publishMapChunk(next[0], next[1]);
-      setImmediate(publishNext);
-    };
-    publishNext();
+        !bot.messenger?.hasSubscribers('chunks'),
+    );
   }
 
   function resetMapWindow() {
@@ -473,7 +492,7 @@ const inject = (bot) => {
       : [position.x, position.y, position.z];
     bot.messenger?.publish('movement', coords);
 
-    resetMapWindow();
+    reconcileMapWindow();
   }
   function moveHandler() {
     if (!bot.entity?.position) return;
@@ -908,22 +927,25 @@ const inject = (bot) => {
       console.warn('World has not loaded yet...');
       await bot.waitForChunksToLoad();
     }
-    console.time('getChunks');
     const center = currentMapCenter();
-    for (let chunk of bot.world.async.getColumns()) {
-      const x = Number(chunk.chunkX);
-      const z = Number(chunk.chunkZ);
-      if (!isInMapWindow(x, z, center)) continue;
-      chunks.push(bot.dumpChunk(chunk.column));
-      positions.push([x, z]);
-    }
-    console.timeEnd('getChunks');
-    sendData.map = [];
+    if (!center) throw new Error('The bot has not spawned yet.');
+    // The snapshot covers the whole window, so an in-flight stream can stop.
+    const generation = ++mapWindowGeneration;
     mapWindowCenter = center;
     mapWindowDistance = mapRenderDistance();
-    publishedMapChunks.clear();
-    for (const [x, z] of positions) publishedMapChunks.add(mapChunkKey(x, z));
-    return [chunks, positions, bot.entity.position.toArray()]; // Return chunks, positions and player position
+    const origin = bot.entity.position.floored();
+    await forEachMapColumn(
+      center,
+      (x, z, column) => {
+        chunks.push(bot.dumpChunkWithPos(column, origin));
+        positions.push([x, z]);
+        publishedMapChunks.add(mapChunkKey(x, z));
+      },
+      () => false,
+    );
+    // The bot moved to another chunk while dumping: stream what the snapshot missed.
+    if (generation !== mapWindowGeneration) reconcileMapWindow();
+    return [chunks, positions, bot.entity.position.toArray()];
   }
 
   async function runCode(code) {

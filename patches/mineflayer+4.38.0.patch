@@ -406,7 +406,7 @@ index 264b5d6..27d5dae 100644
      bot.usingHeldItem = false
    }
 diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
-index cecae69..5b1388e 100644
+index cecae69..e8c7c11 100644
 --- a/node_modules/mineflayer/lib/plugins/physics.js
 +++ b/node_modules/mineflayer/lib/plugins/physics.js
 @@ -6,6 +6,7 @@ const { performance } = require('perf_hooks')
@@ -581,7 +581,7 @@ index cecae69..5b1388e 100644
    function deltaYaw (yaw1, yaw2) {
      let dYaw = (yaw1 - yaw2) % PI_2
      if (dYaw < -PI) dYaw += PI_2
-@@ -153,12 +235,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -153,53 +235,163 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      return false
    }
  
@@ -590,17 +590,28 @@ index cecae69..5b1388e 100644
 -    if (isEntityRemoved()) return
 -    // Don't send position with invalid coordinates (NaN after death)
 -    if (!Number.isFinite(bot.entity.position.x)) return
--
++  const MOUSE_STEP = conv.toRadians(0.15) // the smallest mouse turn at 100% sensitivity, like bot.look
++  const LOOK_SETTLE = conv.toRadians(2) // the last bit of a turn is taken at once
+ 
++  /** Ease-out: a turn covers physics.lookEase of what is left each tick, in whole mouse steps, up to max. */
++  function easedStep (delta, max) {
++    const ease = physics.lookEase ?? 1
++    if (ease >= 1) return max
++    return Math.min(max, Math.max(LOOK_SETTLE, Math.round(Math.abs(delta) * ease / MOUSE_STEP) * MOUSE_STEP))
++  }
++
 +  function nextLook () {
      // Increment the yaw in baby steps so that notchian clients (not the server) can keep up.
      const dYaw = deltaYaw(bot.entity.yaw, lastSentYaw)
      const dPitch = bot.entity.pitch - (lastSentPitch || 0)
-@@ -166,40 +243,145 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+ 
      // Vanilla doesn't clamp yaw, so we don't want to do it either
-     const maxDeltaYaw = PHYSICS_TIMESTEP * physics.yawSpeed
-     const maxDeltaPitch = PHYSICS_TIMESTEP * physics.pitchSpeed
+-    const maxDeltaYaw = PHYSICS_TIMESTEP * physics.yawSpeed
+-    const maxDeltaPitch = PHYSICS_TIMESTEP * physics.pitchSpeed
 -    lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
 -    lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
++    const maxDeltaYaw = easedStep(dYaw, PHYSICS_TIMESTEP * physics.yawSpeed)
++    const maxDeltaPitch = easedStep(dPitch, PHYSICS_TIMESTEP * physics.pitchSpeed)
 +    // Reaching the target takes it as is, unless that would wrap the reported yaw (vanilla never wraps it).
 +    // A turn the yaw speed allows is taken as is too, even past half a turn, like a fast mouse flick.
 +    if (Math.abs(dYaw) <= maxDeltaYaw && Math.abs(bot.entity.yaw - lastSentYaw) <= Math.max(PI, maxDeltaYaw)) lastSentYaw = bot.entity.yaw
@@ -613,9 +624,7 @@ index cecae69..5b1388e 100644
 +      pitch: Math.fround(conv.toNotchianPitch(lastSentPitch))
 +    }
 +  }
- 
--    const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
--    const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
++
 +  // Height of the rider above the vehicle, taken from the server's rider position (x/z always match the vehicle)
 +  let riderOffsetY = null
 +
@@ -708,7 +717,9 @@ index cecae69..5b1388e 100644
 +    if (isEntityRemoved()) return
 +    // Don't send position with invalid coordinates (NaN after death)
 +    if (!Number.isFinite(bot.entity.position.x)) return
-+
+ 
+-    const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
+-    const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
 +    sendStateChanges()
 +    const { yaw, pitch } = look ?? nextLook()
      const position = bot.entity.position
@@ -757,7 +768,7 @@ index cecae69..5b1388e 100644
    }
  
    bot.physics = physics
-@@ -237,7 +419,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -237,7 +429,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      }
      bot._client.write('entity_action', {
        entityId: bot.entity.id,
@@ -766,7 +777,7 @@ index cecae69..5b1388e 100644
        jumpBoost: 0
      })
    }
-@@ -249,30 +431,44 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -249,30 +441,44 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      controlState[control] = state
      if (control === 'jump' && state) {
        bot.jumpQueued = true
@@ -835,7 +846,7 @@ index cecae69..5b1388e 100644
      }
    }
  
-@@ -335,7 +531,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -335,7 +541,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      // this is done to bypass certain anticheat checks that detect the player's sensitivity
      // by calculating the gcd of how much they move the mouse each tick
      const sensitivity = conv.fromNotchianPitch(0.15) // this is equal to 100% sensitivity in vanilla
@@ -845,7 +856,7 @@ index cecae69..5b1388e 100644
      const pitchChange = Math.round((pitch - bot.entity.pitch) / sensitivity) * sensitivity
  
      if (yawChange === 0 && pitchChange === 0) {
-@@ -346,8 +543,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -346,8 +553,8 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      bot.entity.pitch += pitchChange
  
      if (force) {
@@ -856,7 +867,7 @@ index cecae69..5b1388e 100644
        return
      }
  
-@@ -363,11 +560,39 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -363,11 +570,39 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
    }
  
    // 1.21.3+
@@ -898,7 +909,7 @@ index cecae69..5b1388e 100644
    // player position and look (clientbound)
    bot._client.on('position', (packet) => {
      // Is this necessary? Feels like it might wrongly overwrite hitbox size sometimes
-@@ -376,45 +601,26 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -376,45 +611,26 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
  
      const vel = bot.entity.velocity
      const pos = bot.entity.position
@@ -963,7 +974,7 @@ index cecae69..5b1388e 100644
      bot.entity.onGround = false
  
      if (bot.supportFeature('teleportUsesOwnPacket')) {
-@@ -441,12 +647,13 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -441,12 +657,13 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
        return
      }
  
@@ -980,7 +991,7 @@ index cecae69..5b1388e 100644
  
      bot.emit('forcedMove')
    })
-@@ -474,18 +681,33 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -474,18 +691,33 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
    }
  
    let respawnTimer = 0

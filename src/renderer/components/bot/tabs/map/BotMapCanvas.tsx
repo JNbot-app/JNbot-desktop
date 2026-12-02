@@ -4,64 +4,37 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
-import { Chunks } from './BotMap';
 import WorldMap, { MapEntity, MapMovement, MapPalette, MapPointer } from './WorldMapClass';
 
 import botActionHandler from '../../botActionHandler';
 
 export type BotMapCanvasRef = {
-  yLevel: number;
-  chunks: Chunks;
-  setMap: (chunks: Chunks) => void;
   unloadChunk: (pos: { x: number; z: number }) => void;
   setPlayerPos: (pos: { x: number; y: number; z: number }) => void;
   setMovement: (movement: MapMovement) => void;
   setEntities: (entities: MapEntity[]) => void;
   updateChunk: (chunk: number[], pos: { x: number; z: number }) => void;
-  hasChunks: () => boolean;
-  requestChunks: () => Promise<any>;
   onReady: (cb: () => void) => () => void;
   onClick: (cb: (pos: { x: number; y?: number; z: number }, p: MapPointer) => void) => () => void;
   onEntityClick: (cb: (entity: MapEntity) => void) => () => void;
   focusPlayer: () => void;
-  rerender: () => Promise<any>;
+  rerender: () => Promise<unknown>;
 };
 
 const BotMapCanvas = forwardRef<BotMapCanvasRef, { version: string; palette: MapPalette }>(
   ({ version, palette }, ref) => {
-    const chunks = useRef<Chunks>({});
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const mapRef = useRef<WorldMap | null>(null);
 
     useImperativeHandle(
       ref,
       () => ({
-        yLevel: 1,
-        chunks: {},
-
-        setMap: (c: Chunks) => {
-          chunks.current = c;
-          mapRef.current?.loadChunks(c);
-        },
-        updateChunk: (chunk: number[], pos: { x: number; z: number }) => {
-          mapRef.current?.loadChunk(chunk, pos);
-        },
-        unloadChunk: (pos: { x: number; z: number }) => {
-          mapRef.current?.unloadChunk(pos);
-        },
-        setPlayerPos: (pos: { x: number; y: number; z: number }) => {
-          mapRef.current?.setPlayerPos(pos);
-        },
-        setMovement: (movement: MapMovement) => mapRef.current?.setMovement(movement),
-        setEntities: (entities: MapEntity[]) => mapRef.current?.setEntities(entities),
-        hasChunks: () => {
-          const m = mapRef.current;
-          return !!m && Object.keys(m.chunks).length > 0;
-        },
-        requestChunks: () => {
-          return botActionHandler('getChunkDump', {}, true);
-        },
-        onReady: (cb: () => void) => {
+        updateChunk: (chunk, pos) => mapRef.current?.loadChunk(chunk, pos),
+        unloadChunk: (pos) => mapRef.current?.unloadChunk(pos),
+        setPlayerPos: (pos) => mapRef.current?.setPlayerPos(pos),
+        setMovement: (movement) => mapRef.current?.setMovement(movement),
+        setEntities: (entities) => mapRef.current?.setEntities(entities),
+        onReady: (cb) => {
           const m = mapRef.current;
           if (m?.ready) {
             cb();
@@ -70,49 +43,31 @@ const BotMapCanvas = forwardRef<BotMapCanvasRef, { version: string; palette: Map
           m?.on('ready', cb);
           return () => m?.off('ready', cb);
         },
-        onClick: (cb: (pos: { x: number; z: number }, p: MapPointer) => void) => {
+        onClick: (cb) => {
           const m = mapRef.current;
           m?.on('blockClick', cb);
-          return () => {
-            m?.off('blockClick', cb);
-          };
+          return () => m?.off('blockClick', cb);
         },
-        onEntityClick: (cb: (entity: MapEntity) => void) => {
+        onEntityClick: (cb) => {
           const m = mapRef.current;
           m?.on('entityClick', cb);
           return () => m?.off('entityClick', cb);
         },
-        focusPlayer: () => {
-          mapRef.current?.focusPlayer();
-        },
+        focusPlayer: () => mapRef.current?.focusPlayer(),
         rerender: () => {
-          console.time('getChunks');
+          const known = mapRef.current?.chunkKeys() ?? new Set<string>();
           return botActionHandler('getChunkDump', {}, true)
             .then((res) => {
-              if (!res) return;
-              let map: Chunks = {};
-              const [chunksArray, positions, playerPos] = res as [
-                Uint8Array[],
+              const map = mapRef.current;
+              if (!res || !map) return;
+              const [chunks, positions, playerPos] = res as [
+                number[][],
                 [number, number][],
                 [number, number, number],
               ];
-              positions?.forEach(([x, z], i) => {
-                map[`${x},${z}`] = Array.from(chunksArray[i]);
-              });
-
-              chunks.current = map;
-              mapRef.current?.loadChunks(map);
-              if (playerPos) {
-                mapRef.current?.setPlayerPos({
-                  x: playerPos[0],
-                  y: playerPos[1],
-                  z: playerPos[2],
-                });
-              }
-              mapRef.current?.focusPlayer();
-
-              console.timeEnd('getChunks');
-              return res;
+              map.loadSnapshot(chunks ?? [], positions ?? [], known);
+              if (playerPos) map.setPlayerPos({ x: playerPos[0], y: playerPos[1], z: playerPos[2] });
+              map.focusPlayer();
             })
             .catch((err) => {
               console.error('Failed to rerender map:', err);
@@ -149,7 +104,7 @@ const BotMapCanvas = forwardRef<BotMapCanvasRef, { version: string; palette: Map
       <div
         id="game-container"
         onContextMenu={handleContextMenu}
-        style={{ width: '100%', height: 600 }}
+        style={{ width: '100%', height: '100%' }}
       >
         <canvas
           ref={canvasRef}

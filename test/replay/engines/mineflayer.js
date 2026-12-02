@@ -121,6 +121,7 @@ function createMineflayerEngine({ version, extensions = true, keysKnown = true }
     // Replay applies the recorded look as is; mineflayer's turn rate limit is a bot feature.
     bot.physics.yawSpeed = Infinity;
     bot.physics.pitchSpeed = Infinity;
+    bot.physics.lookEase = 1;
     bot.physics.sprintWindow = 7; // vanilla
     bot.physics.followSprintControl = !keysKnown;
   });

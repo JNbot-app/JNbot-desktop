@@ -152,8 +152,11 @@ function createJavaPhysics (mcData, world) {
   const physics = {
     gravity: 0.08, // blocks/tick^2 https://minecraft.gamepedia.com/Entity#Motion_of_entities
     airdrag: F_0_98, // actually (1 - drag)
-    yawSpeed: 3.0,
-    pitchSpeed: 3.0,
+    // Max turn in rad/s. The player moves with the yaw it reports, so a slow turn rate widens the turn radius:
+    // at 3 rad/s (~9°/tick) a sprinting bot circles around pathfinder nodes instead of reaching them.
+    yawSpeed: 40.0,
+    pitchSpeed: 40.0,
+    lookEase: 0.5, // share of the remaining turn taken each tick (1 = constant speed), so turns settle like a mouse flick
     playerSpeed: 0.1,
     sprintSpeed: 0.3,
     sneakSpeed: 0.3,
