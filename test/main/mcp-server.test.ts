@@ -69,10 +69,10 @@ describe('MCP tool catalog', () => {
   test('keeps the instructions short enough for clients that cut them off', () => {
     expect(MCP_INSTRUCTIONS.length).toBeLessThan(2_000);
     const manager = Object.create(McpManager.prototype) as any;
-    expect(manager.getReference('guide').content).toBe(MCP_GUIDE);
-    expect(manager.getReference('recordings').content).toBe(MCP_RECORDINGS_GUIDE);
-    expect(manager.getReference('aiApi').content).toContain('script.ai');
-    expect(manager.getReference('profileUi').content).toContain('# Profile UI plugins');
+    expect(manager.getReference('guide')).toBe(MCP_GUIDE);
+    expect(manager.getReference('recordings')).toBe(MCP_RECORDINGS_GUIDE);
+    expect(manager.getReference('aiApi')).toContain('script.ai');
+    expect(manager.getReference('profileUi')).toContain('# Profile UI plugins');
   });
 
   test('preserves deny permissions during normalization', () => {
@@ -182,10 +182,9 @@ describe('MCP tool catalog', () => {
   test('returns complete generated reference sections', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const reference = manager.getReference('mcServerApi');
-    expect(reference.section).toBe('mcServerApi');
-    expect(reference.content).toContain('interface IMcServer');
-    expect(reference.content).toContain('apiCapabilities()');
-    expect(reference.content).not.toContain('interface ScriptAPI');
+    expect(reference).toContain('interface IMcServer');
+    expect(reference).toContain('apiCapabilities()');
+    expect(reference).not.toContain('interface ScriptAPI');
     expect(() => manager.getReference('unknown')).toThrow('Unknown JNbot reference section');
   });
 
