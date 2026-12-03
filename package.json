@@ -244,7 +244,7 @@
     "@types/react-dom": "^18.2.7",
     "@types/three": "^0.170.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "concurrently": "^8.2.1",
+    "concurrently": "^10.0.7",
     "cross-env": "^7.0.3",
     "electron": "39.2.7",
     "electron-builder": "^25.1.8",
