@@ -13,13 +13,11 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
-  MenuUnfoldOutlined,
   SettingOutlined,
   StopOutlined,
 } from '@ant-design/icons';
-import { Button, Splitter, Switch, theme, Tooltip, Typography } from 'antd';
+import { Badge, Breadcrumb, Button, Divider, Splitter, Switch, theme, Tooltip, Typography } from 'antd';
 import { produce } from 'immer';
 import React, {
   useCallback,
@@ -28,7 +26,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { useNavigate } from 'react-router-dom';
 import { getRecipeEvent } from '../../../common/recipeCatalog';
 import { analyzeRecipeBotEffects } from '../../../common/recipeAnalysis';
@@ -52,8 +49,8 @@ import {
   useSettingsStore,
 } from '../../redux/settings';
 import PluginSettingsModal from '../codeEditor/PluginSettingsModal';
-import SidePanel from '../other/botSideBar/SidePanel';
-import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
+import { usePageTabs, usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
+import PageHeader from '../PageHeader';
 import RecipeActionLibrary from './RecipeActionLibrary';
 import RecipeCheckPanel from './RecipeCheckPanel';
 import DeferredRecipeInput from './DeferredRecipeInput';
@@ -87,7 +84,6 @@ import { IoMdUndo, IoMdRedo } from 'react-icons/io';
 
 const platform = (window as any).platform as NodeJS.Platform | undefined;
 const isMac = platform === 'darwin' && !window.web;
-const isWin = platform === 'win32' && !window.web;
 
 const RecipeEditor: React.FC<{
   document: RecipeDocumentV3;
@@ -103,12 +99,7 @@ const RecipeEditor: React.FC<{
   const navigate = useNavigate();
   const scripts = useSettingsStore(selectScripts);
   const { token } = theme.useToken();
-  const { panel, setPanel } = usePanelContext();
-  useEffect(() => {
-    if (panel.active && panel.tab === 'preview') {
-      setPanel((current) => ({ ...current, tab: 'activeBots' }));
-    }
-  }, [panel.active, panel.tab, setPanel]);
+  const { setPanel } = usePanelContext();
   const [history, setHistory] = useState<{
     past: RecipeDocumentV3[];
     present: RecipeDocumentV3;
@@ -289,6 +280,60 @@ const RecipeEditor: React.FC<{
       removeError();
     };
   }, []);
+
+  const editorStyle = useMemo(() => ({
+    '--recipe-bg': token.colorBgContainer,
+    '--recipe-panel': token.colorBgContainer,
+    '--recipe-elevated': token.colorBgElevated,
+    '--recipe-fill': token.colorFillTertiary,
+    '--recipe-fill-hover': token.colorFillSecondary,
+    '--recipe-border': token.colorBorderSecondary,
+    '--recipe-border-strong': token.colorBorder,
+    '--recipe-text': token.colorText,
+    '--recipe-text-secondary': token.colorTextSecondary,
+    '--recipe-primary': token.colorPrimary,
+    '--recipe-primary-bg': token.colorPrimaryBg,
+    '--recipe-primary-border': token.colorPrimaryBorder,
+    '--recipe-success': token.colorSuccess,
+    '--recipe-success-bg': token.colorSuccessBg,
+    '--recipe-error': token.colorError,
+    '--recipe-error-bg': token.colorErrorBg,
+    '--recipe-warning': token.colorWarning,
+    '--recipe-warning-bg': token.colorWarningBg,
+    '--recipe-shadow': token.boxShadowSecondary,
+    '--recipe-radius': `${token.borderRadiusLG}px`,
+    '--recipe-control-height': `${token.controlHeight}px`,
+    '--recipe-component-bot': token.colorSuccess,
+    '--recipe-component-timing': token.colorWarning,
+    '--recipe-component-other': token.colorInfo,
+    '--recipe-component-logic': token.colorPrimary,
+    '--recipe-component-data': token.colorWarningActive,
+    '--recipe-component-developer': token.colorError,
+  }) as React.CSSProperties, [token]);
+
+  // The check tab renders in the app's side panel, outside `.recipe-editor`, so it gets the variables itself.
+  const focusIssueRef = useRef<(issue: RecipeValidationIssue) => void>(() => {});
+  usePageTabs(
+    useMemo(
+      () => ({
+        extraTabs: [
+          {
+            key: 'recipe-check',
+            label: 'Check',
+            content: (
+              <div style={editorStyle}>
+                <RecipeCheckPanel
+                  issues={validation.issues}
+                  onFocus={(issue) => focusIssueRef.current(issue)}
+                />
+              </div>
+            ),
+          },
+        ],
+      }),
+      [editorStyle, validation.issues],
+    ),
+  );
 
   if (!selectedRecipe) return null;
 
@@ -609,43 +654,16 @@ const RecipeEditor: React.FC<{
     }
   };
 
+  focusIssueRef.current = focusIssue;
+
   const setActiveTab = (tab: string | null) =>
     setPanel((current) =>
       tab === null
         ? { ...current, active: false }
         : { ...current, active: true, tab },
     );
-  const activeTab = panel.active ? panel.tab : null;
 
-  const editorStyle = {
-    '--recipe-bg': token.colorBgContainer,
-    '--recipe-panel': token.colorBgContainer,
-    '--recipe-elevated': token.colorBgElevated,
-    '--recipe-fill': token.colorFillTertiary,
-    '--recipe-fill-hover': token.colorFillSecondary,
-    '--recipe-border': token.colorBorderSecondary,
-    '--recipe-border-strong': token.colorBorder,
-    '--recipe-text': token.colorText,
-    '--recipe-text-secondary': token.colorTextSecondary,
-    '--recipe-primary': token.colorPrimary,
-    '--recipe-primary-bg': token.colorPrimaryBg,
-    '--recipe-primary-border': token.colorPrimaryBorder,
-    '--recipe-success': token.colorSuccess,
-    '--recipe-success-bg': token.colorSuccessBg,
-    '--recipe-error': token.colorError,
-    '--recipe-error-bg': token.colorErrorBg,
-    '--recipe-warning': token.colorWarning,
-    '--recipe-warning-bg': token.colorWarningBg,
-    '--recipe-shadow': token.boxShadowSecondary,
-    '--recipe-radius': `${token.borderRadiusLG}px`,
-    '--recipe-control-height': `${token.controlHeight}px`,
-    '--recipe-component-bot': token.colorSuccess,
-    '--recipe-component-timing': token.colorWarning,
-    '--recipe-component-other': token.colorInfo,
-    '--recipe-component-logic': token.colorPrimary,
-    '--recipe-component-data': token.colorWarningActive,
-    '--recipe-component-developer': token.colorError,
-  } as React.CSSProperties;
+  const errorCount = validation.issues.filter((issue) => issue.severity === 'error').length;
 
   return (
     <DndContext
@@ -656,90 +674,86 @@ const RecipeEditor: React.FC<{
       onDragEnd={onDragEnd}
     >
       <div className="recipe-editor" style={editorStyle}>
-        <header
-          className="recipe-topbar"
-          style={{ marginLeft: isMac ? 76 : undefined }}
-        >
-          <Button
-            type="text"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => {
-              save();
-              navigate(-1);
-            }}
-          />
-          <div className="recipe-title">
-            <strong>{pluginInfo.name}</strong>
-            <Typography.Text type="secondary">
-              {readOnly
-                ? 'Public preview · read only'
-                : dirty
-                  ? 'Saving changes…'
-                  : 'All changes saved'}
-            </Typography.Text>
-          </div>
-          <span
-            className={isWin ? 'windows-controls-space no-drag' : ''}
-            style={{ gap: 8, display: 'flex' }}
-          >
-            <Tooltip title={`Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`}>
-              <Button
-                disabled={readOnly || !history.past.length}
-                icon={<IoMdUndo />}
-                onClick={undo}
-              />
-            </Tooltip>
-            <Tooltip title={`Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})`}>
-              <Button
-                disabled={readOnly || !history.future.length}
-                icon={<IoMdRedo />}
-                onClick={redo}
-              />
-            </Tooltip>
-            <Button
-              icon={<CheckCircleOutlined />}
-              danger={!validation.valid}
-              onClick={() => setActiveTab('recipe-check')}
-            >
-              {validation.valid
-                ? 'Checked'
-                : `${validation.issues.filter((issue) => issue.severity === 'error').length} issues`}
-            </Button>
-            {isRunning ? (
-              <Button
-                danger
-                type="primary"
-                icon={<StopOutlined />}
-                onClick={stop}
-              >
-                Stop
-              </Button>
-            ) : (
-              <Button type="primary" loading={isStarting} onClick={run}>
-                Run
-              </Button>
-            )}
-
-            {!readOnly && (
-              <Tooltip title="Plugin settings and options">
+        <PageHeader
+          title={
+            <Breadcrumb
+              className="no-drag"
+              items={[
+                { title: <a onClick={() => navigate('/plugins')}>Plugins</a> },
+                {
+                  title: (
+                    <span style={{ fontWeight: 600 }}>
+                      {pluginInfo.name}
+                      {readOnly ? (
+                        <Typography.Text type="secondary" style={{ marginLeft: token.marginXS, fontWeight: 400 }}>
+                          Read only
+                        </Typography.Text>
+                      ) : (
+                        dirty && (
+                          <Tooltip title="Saving changes">
+                            <Badge status="default" style={{ marginLeft: token.marginXS }} />
+                          </Tooltip>
+                        )
+                      )}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          }
+          actions={
+            <>
+              <Tooltip title={`Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`}>
                 <Button
-                  icon={<SettingOutlined />}
-                  onClick={() => setShowPluginSettings(true)}
+                  type="text"
+                  disabled={readOnly || !history.past.length}
+                  icon={<IoMdUndo />}
+                  onClick={undo}
+                  aria-label="Undo"
                 />
               </Tooltip>
-            )}
-            <Tooltip title="Open logs & active bots">
+              <Tooltip title={`Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})`}>
+                <Button
+                  type="text"
+                  disabled={readOnly || !history.future.length}
+                  icon={<IoMdRedo />}
+                  onClick={redo}
+                  aria-label="Redo"
+                />
+              </Tooltip>
               <Button
-                icon={<MenuUnfoldOutlined />}
-                onClick={() => setActiveTab(activeTab ? null : 'activeBots')}
-              />
-            </Tooltip>
-          </span>
-        </header>
+                type="text"
+                icon={<CheckCircleOutlined />}
+                danger={!validation.valid}
+                onClick={() => setActiveTab('recipe-check')}
+              >
+                {validation.valid ? 'Checked' : `${errorCount} issues`}
+              </Button>
+              {!readOnly && (
+                <Tooltip title="Plugin settings and options">
+                  <Button
+                    type="text"
+                    icon={<SettingOutlined />}
+                    onClick={() => setShowPluginSettings(true)}
+                    aria-label="Plugin settings"
+                  />
+                </Tooltip>
+              )}
+              {isRunning ? (
+                <Button danger type="primary" icon={<StopOutlined />} onClick={stop}>
+                  Stop
+                </Button>
+              ) : (
+                <Button type="primary" loading={isStarting} onClick={run}>
+                  Run
+                </Button>
+              )}
+              <Divider orientation="vertical" style={{ marginInline: token.marginXXS }} />
+            </>
+          }
+        />
 
         <div className="recipe-editor-body">
-          <PanelGroup direction="horizontal">
-            <Panel id="recipe-workflow" order={1} minSize={55}>
               <Splitter
                 lazy
                 className={`recipe-layout ${readOnly ? 'read-only' : ''}`}
@@ -890,39 +904,6 @@ const RecipeEditor: React.FC<{
                   </Splitter.Panel>
                 )}
               </Splitter>
-            </Panel>
-
-            {activeTab && (
-              <>
-                <PanelResizeHandle className="recipe-panel-resize-handle" />
-                <Panel
-                  id="recipe-side-panel"
-                  order={2}
-                  defaultSize={28}
-                  minSize={18}
-                  maxSize={45}
-                >
-                  <SidePanel
-                    activeTab={activeTab}
-                    onClose={() => setActiveTab(null)}
-                    onTabChange={setActiveTab}
-                    extraTabs={[
-                      {
-                        key: 'recipe-check',
-                        label: 'Check',
-                        content: (
-                          <RecipeCheckPanel
-                            issues={validation.issues}
-                            onFocus={focusIssue}
-                          />
-                        ),
-                      },
-                    ]}
-                  />
-                </Panel>
-              </>
-            )}
-          </PanelGroup>
         </div>
 
         <PluginSettingsModal

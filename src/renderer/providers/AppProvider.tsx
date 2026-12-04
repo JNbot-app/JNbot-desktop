@@ -38,7 +38,7 @@ const applyTheme = (theme: Themes) => {
 };
 
 const AppProvider: FC<PropsWithChildren> = ({ children }) => {
-  const [theme, setThemeState] = useState<Themes>(Themes.BASALT);
+  const [theme, setThemeState] = useState<Themes>(Themes.GRAPHITE);
   const [language, setLanguageState] = useState<Language>(Language.EN);
 
   // Stable setters: consumers (the messager) list them as effect deps, and a
@@ -55,7 +55,7 @@ const AppProvider: FC<PropsWithChildren> = ({ children }) => {
 
   useEffect(() => {
     const stored = window.localStorage.getItem('theme') as Themes;
-    setTheme(SUPPORTED_THEMES.includes(stored) ? stored : Themes.BASALT);
+    setTheme(SUPPORTED_THEMES.includes(stored) ? stored : Themes.GRAPHITE);
     const storedLanguage = window.localStorage.getItem('i18n') as Language;
     setLanguageState(
       SUPPORTED_LANGUAGES.includes(storedLanguage) ? storedLanguage : Language.EN,

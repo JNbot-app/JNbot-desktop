@@ -30,8 +30,8 @@ const UpdateApp: React.FC = () => {
         <Progress
           type="circle"
           percent={Math.floor(updateData.data)}
-          size={24}
-          strokeWidth={6}
+          size={16}
+          strokeWidth={10}
         />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           Downloading...
@@ -54,11 +54,6 @@ const UpdateApp: React.FC = () => {
             <CloudDownloadOutlined />
           )
         }
-        style={{
-          fontWeight: 500,
-          height: '32px',
-          borderRadius: '16px',
-        }}
       >
         {updateData.state === UpdateState.INSTALLING
           ? 'Installing...'
@@ -76,10 +71,6 @@ const UpdateApp: React.FC = () => {
           danger
           icon={<ExclamationCircleOutlined />}
           size="small"
-          style={{
-            height: '32px',
-            borderRadius: '16px',
-          }}
         >
           Update Error
         </Button>

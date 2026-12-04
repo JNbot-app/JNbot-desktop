@@ -4,7 +4,6 @@ import PinnedSidePanel from './PinnedSidePanel';
 jest.mock('./SidePanel', () => () => <div>Panel content</div>);
 
 describe('PinnedSidePanel', () => {
-  const disconnect = jest.fn();
   const cancel = jest.fn();
   let finish: () => void;
   const animate = jest.fn(() => ({
@@ -16,11 +15,6 @@ describe('PinnedSidePanel', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    global.ResizeObserver = jest.fn(() => ({
-      observe: jest.fn(),
-      disconnect,
-      unobserve: jest.fn(),
-    }));
     Object.defineProperty(HTMLElement.prototype, 'animate', {
       configurable: true,
       value: animate,
@@ -60,7 +54,6 @@ describe('PinnedSidePanel', () => {
     expect(props.onExited).not.toHaveBeenCalled();
     view.unmount();
     expect(cancel).toHaveBeenCalled();
-    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('closes immediately with reduced motion', () => {

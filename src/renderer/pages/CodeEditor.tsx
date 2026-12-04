@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import Editor, { type EditorInstance } from '../components/codeEditor/CodeEditor';
 import Nav from '../components/codeEditor/Nav';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Spin, Typography } from 'antd';
+import { Flex, Spin } from 'antd';
 import { usePanelContext } from '../components/other/botSideBar/SidePanelContextProvider';
 import { codeEditorValue } from './codeEditorValue';
 import { useSettingsStore, setChain } from '../redux/settings';
@@ -34,13 +34,16 @@ const CodeEditor = () => {
   const editorRef = useRef<EditorInstance | null>(null);
   const [macroInfo, setMacroInfo] = useState<any>(null);
   const [code, setCode] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const navigate = useNavigate();
   const { id: pluginId } = useParams();
   const isChainSetup = !!chainIdFromPluginId(pluginId);
+  const markDirty = useCallback(() => setDirty(true), []);
 
   const save = useCallback(
     (source: string) => {
       if (!pluginId) return;
+      setDirty(false);
       if (isChainSetup) {
         const chain = setupChain(pluginId);
         if (chain) setChain({ ...chain, setup: chainSetupToSave(chain, source) });
@@ -51,17 +54,9 @@ const CodeEditor = () => {
     [pluginId, isChainSetup],
   );
 
-  // The side panel state is shared across the whole app via the panel context,
-  // so the open/closed tab is preserved when navigating to/from the editor.
-  const { panel, setPanel } = usePanelContext();
-  const activeTab = panel.active ? panel.tab : null;
+  const { setPanel } = usePanelContext();
   const setActiveTab = useCallback(
-    (tab: string | null) =>
-      setPanel((prev) =>
-        tab === null
-          ? { ...prev, active: false }
-          : { ...prev, active: true, tab },
-      ),
+    (tab: string) => setPanel((prev) => ({ ...prev, active: true, tab })),
     [setPanel],
   );
 
@@ -143,62 +138,35 @@ const CodeEditor = () => {
 
   if (macroInfo === null) {
     return (
-      <div
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 131,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 24,
-        }}
-      >
+      <Flex justify="center" align="center" style={{ height: '100%' }}>
         <Spin size="large" />
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {isChainSetup ? 'Loading setup code...' : 'Loading Plugin...'}
-        </Typography.Title>
-        <Typography.Text style={{ maxWidth: 300, textAlign: 'center' }}>
-          Preparing your code editor environment
-        </Typography.Text>
-      </div>
+      </Flex>
     );
   }
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 131,
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
+    <>
       <Nav
         setMacroInfo={setMacroInfo}
         pluginInfo={macroInfo}
+        dirty={dirty}
         onSelectActiveTab={setActiveTab}
         onRunPreview={runPreview}
         code={codeRef}
         editorRef={editorRef}
       />
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <Editor
-          codeRef={codeRef}
-          onSave={save}
-          editorRef={editorRef}
-          macroInfo={macroInfo}
-          setMacroInfo={setMacroInfo}
-          code={code}
-          editorDetails={editorDetails}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          previewNonce={previewNonce}
-        />
-      </div>
-    </div>
+      <Editor
+        codeRef={codeRef}
+        onSave={save}
+        onEdit={markDirty}
+        editorRef={editorRef}
+        macroInfo={macroInfo}
+        setMacroInfo={setMacroInfo}
+        code={code}
+        editorDetails={editorDetails}
+        previewNonce={previewNonce}
+      />
+    </>
   );
 };
 

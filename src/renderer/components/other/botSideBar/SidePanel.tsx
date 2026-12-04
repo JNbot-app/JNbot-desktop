@@ -25,8 +25,7 @@ import {
   selectSelectedBot,
 } from 'renderer/redux/settings';
 import type { PanelData as PluginPanelData } from '../../macros/PluginInfoTab';
-import type { PreviewProps } from './panelTabs/ProfileUiPreviewTab';
-import { usePanelContext } from './SidePanelContextProvider';
+import { usePanelContext, type PageTabs } from './SidePanelContextProvider';
 import { ALT_EDITOR_TAB, type AltEditorPanelData } from './panelTabs';
 import {
   ACCOUNT_PROFILE_TAB,
@@ -203,18 +202,20 @@ const getContextualTabItem = (
   }
 };
 
+const NO_TABS: NonNullable<PageTabs['extraTabs']> = [];
+
 const SidePanel: FC<{
   activeTab: string;
   onClose: () => void;
   onTabChange: (tab: string) => void;
-  /** Editor-specific tabs keep their UI in the editor while sharing this panel. */
-  extraTabs?: Array<{ key: string; label: ReactNode; content: ReactNode }>;
-  /** Only set inside the code editor for profile-UI plugins. */
-  preview?: PreviewProps;
-}> = ({ activeTab, onClose, onTabChange, preview, extraTabs = [] }) => {
+  /** Docked inside the main surface: no card frame of its own. */
+  docked?: boolean;
+}> = ({ activeTab, onClose, onTabChange, docked }) => {
   const selectedBot = useSettingsStore(selectSelectedBot);
   const activeBots = useSettingsStore(selectActiveBots);
-  const { panel } = usePanelContext();
+  const { panel, pageTabs } = usePanelContext();
+  const extraTabs = pageTabs?.extraTabs ?? NO_TABS;
+  const preview = pageTabs?.preview;
   const { token } = theme.useToken();
 
   const onSelectBot = useCallback(
@@ -351,8 +352,10 @@ const SidePanel: FC<{
       style={{
         ...CONTAINER_STYLE,
         background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorderSecondary}`,
-        borderRadius: token.borderRadiusLG,
+        ...(!docked && {
+          border: `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: token.borderRadiusLG,
+        }),
       }}
     >
       <Tabs

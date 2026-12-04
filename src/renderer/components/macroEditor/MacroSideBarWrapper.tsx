@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Layout, Result, Spin } from 'antd';
+import { Button, Flex, Result, Spin } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import useAppApi from '../../hooks/useAppApi';
 import { MacroInfo } from '../macros/types';
@@ -67,15 +67,11 @@ const MacroSidebarWrapper: React.FC = () => {
     });
   }, [params.id, navigate, snackbar]);
 
-  return (
-    <Layout style={{ minHeight: '100vh' }}>
-      {components && macroInfo ? (
-        <RecipeEditor
-          document={components}
-          pluginInfo={macroInfo}
-          pluginId={params.id!}
-        />
-      ) : legacyReasons.length ? (
+  return components && macroInfo ? (
+    <RecipeEditor document={components} pluginInfo={macroInfo} pluginId={params.id!} />
+  ) : (
+    <Flex justify="center" align="center" style={{ height: '100%' }}>
+      {legacyReasons.length ? (
         <Result
           status="warning"
           title="This old canvas plugin cannot be converted"
@@ -83,19 +79,9 @@ const MacroSidebarWrapper: React.FC = () => {
           extra={<Button onClick={() => navigate(-1)}>Back to plugins</Button>}
         />
       ) : (
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            height: '100vw',
-            width: '100vw',
-          }}
-        >
-          <Spin size="large" />
-        </div>
+        <Spin size="large" />
       )}
-    </Layout>
+    </Flex>
   );
 };
 

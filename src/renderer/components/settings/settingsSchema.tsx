@@ -90,7 +90,7 @@ export function getSettingsSchema(): SettingTab[] {
             section: 'Appearance',
             description: 'Theme of the app',
             type: 'select',
-            default: Themes.BASALT,
+            default: Themes.GRAPHITE,
             options: Object.values(Themes).map((val) => ({
               label: val.charAt(0).toUpperCase() + val.slice(1),
               value: val,

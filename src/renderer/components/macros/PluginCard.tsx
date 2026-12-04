@@ -18,6 +18,7 @@ import {
   selectPluginMetadata,
 } from '../../redux/settings';
 import { usePluginActions } from './usePluginActions';
+import { preloadEditor } from '../../routing/editorPages';
 import BannerHero from './BannerHero';
 import RunningControls from './RunningControls';
 import ExtensionToggle from '../uiExtension/ExtensionToggle';
@@ -98,6 +99,7 @@ const PluginCard: React.FC<Props> = ({ plugin, viewMode, updateAvailable }) => {
         size="small"
         type="text"
         icon={<EditOutlined />}
+        onMouseEnter={() => preloadEditor(plugin.language)}
         onClick={() => actions.editCode(plugin)}
       />
       <Button

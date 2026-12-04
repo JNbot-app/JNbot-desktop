@@ -32,6 +32,7 @@ import {
   type ProfileScript,
 } from '../../../../common/profileScripts';
 import type { MacroInfo, MacroScriptType } from '../../../../main/src/types';
+import { preloadEditor } from '../../../routing/editorPages';
 
 const { Text } = Typography;
 
@@ -205,7 +206,7 @@ const ProfileActionPicker: FC<Props> = ({
       )}
       <Space wrap>
         {editablePluginId && (
-          <Button icon={<EditOutlined />} onClick={editCode}>
+          <Button icon={<EditOutlined />} onMouseEnter={() => preloadEditor('js')} onClick={editCode}>
             Edit code
           </Button>
         )}

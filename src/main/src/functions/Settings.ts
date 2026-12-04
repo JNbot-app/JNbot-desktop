@@ -130,7 +130,7 @@ class Settings_ extends EventEmitter {
       // Persist directly — setAppSettings would broadcast, but global.broadcast
       // isn't wired up until main() runs (after this constructor).
       const appSettings = this.appSettingsStorage.get();
-      appSettings.theme = Themes.BASALT;
+      appSettings.theme = Themes.GRAPHITE;
       this.appSettingsStorage.set(appSettings);
     }
 

@@ -147,7 +147,7 @@ const createWindow = async () => {
     height: screenSize.height ?? 900,
     title: 'JNbot',
     icon: isMac ? getAssetPath('icon.icns') : getAssetPath('icon.png'),
-    backgroundColor: '#141414',
+    backgroundColor: '#070708', // default (Graphite) theme
     transparent: isMac,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -155,16 +155,16 @@ const createWindow = async () => {
     ...(process.platform === 'darwin'
       ? {
           titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 22, y: 22 },
+          trafficLightPosition: { x: 18, y: 13 },
         }
       : {}),
     ...(process.platform === 'win32'
       ? {
           titleBarStyle: 'hidden' as const,
           titleBarOverlay: {
-            color: '#141414',
+            color: '#111112', // Graphite frame
             symbolColor: '#ffffff',
-            height: 32,
+            height: 40, // HEADER_HEIGHT in Sidebar.tsx
           },
         }
       : {}),

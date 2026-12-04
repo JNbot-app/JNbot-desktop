@@ -1,7 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { Dropdown, Button, Flex, MenuProps, Space, theme as antTheme } from 'antd';
+import { Dropdown, Button, Flex, MenuProps } from 'antd';
 import {
-  MoreOutlined,
   FileSearchOutlined,
   AlertOutlined,
   BugOutlined,
@@ -16,7 +15,8 @@ import UpdateApp from './other/UpdateApp';
 import Notifications from './other/Notifications';
 import ServerStatus from './other/dialogs/ServerStatus';
 import { usePanelContext } from './other/botSideBar/SidePanelContextProvider';
-import { VscLayoutSidebarRightOff } from 'react-icons/vsc';
+import { LuEllipsis, LuPanelRight } from 'react-icons/lu';
+import { TOP_BAR_GAP } from './PageHeader';
 import DropboxStorageIndicator from './other/DropboxStorageIndicator';
 import HelpNavButton from './other/HelpNavButton';
 import ConnectRemote from './connections/ConnectRemote';
@@ -27,11 +27,6 @@ const Nav: React.FC = () => {
   const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   const serverStatusRef = useRef<any>(null);
   const sidePanel = usePanelContext();
-
-  const {
-    token: { colorBgContainer, colorBorderSecondary, controlHeight },
-  } = antTheme.useToken();
-  const sized = { width: controlHeight, height: controlHeight, minWidth: 0 };
 
   const toggleBugReport = () => {
     setOpenDialog((c) => (c ? null : 1));
@@ -131,48 +126,26 @@ const Nav: React.FC = () => {
   ];
 
   return (
-    <Space className="no-drag">
-      <DropboxStorageIndicator />
-      <HelpNavButton style={sized} />
-
+    <Flex className="no-drag" align="center" gap={TOP_BAR_GAP}>
       <UpdateApp />
-
-      <Flex
-        align="center"
-        gap={4}
-        style={{
-          boxSizing: 'border-box',
-          padding: '0 3px',
-          background: colorBgContainer,
-          boxShadow: `inset 0 0 0 1px ${colorBorderSecondary}`,
-          borderRadius: controlHeight / 2,
-          height: controlHeight,
-        }}
-      >
-        <Notifications />
-        <Dropdown menu={{ items }} trigger={['click']}>
-          <Button
-            icon={<MoreOutlined />}
-            type="text"
-            shape="circle"
-            size="small"
-            aria-label="More options"
-          />
-        </Dropdown>
-      </Flex>
-
+      <DropboxStorageIndicator />
+      <HelpNavButton />
+      <Notifications />
+      <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
+        <Button type="text" size="small" icon={<LuEllipsis />} aria-label="More options" />
+      </Dropdown>
       <Button
-        className="rounded-button"
-        shape="circle"
-        icon={<VscLayoutSidebarRightOff />}
-        style={{ ...sized, marginLeft: 'auto' }}
-        onClick={() => openTerminal()}
+        type="text"
+        size="small"
+        icon={<LuPanelRight />}
+        aria-label="Toggle side panel"
+        onClick={openTerminal}
       />
 
       <ServerStatus ref={serverStatusRef} />
       <BugReport open={openDialog} toggle={toggleBugReport} />
       <ConnectRemote open={connectRemoteOpen} onClose={() => setConnectRemoteOpen(false)} />
-    </Space>
+    </Flex>
   );
 };
 

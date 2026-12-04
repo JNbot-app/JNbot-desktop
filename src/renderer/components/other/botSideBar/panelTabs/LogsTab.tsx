@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Space } from 'antd';
+import { Button, Flex, Input, Tooltip, theme } from 'antd';
 import {
   CopyOutlined,
   DeleteOutlined,
@@ -13,6 +13,7 @@ const LogsTab = () => {
   const consoleBoxRef = useRef<ConsoleLogRef>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const app = useAppApi();
+  const { token } = theme.useToken();
 
   useEffect(() => {
     window.ipcRenderer.get('GET_LOGS').then((data) => {
@@ -49,57 +50,39 @@ const LogsTab = () => {
   };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        height: '100%',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          flexWrap: 'wrap',
-        }}
-      >
+    <Flex vertical gap={token.marginXS} style={{ height: '100%' }}>
+      <Flex align="center" gap={2}>
         <Input
           aria-label="Search logs"
-          placeholder="Search messages or scripts"
-          prefix={<SearchOutlined />}
+          placeholder="Search logs"
+          prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
           allowClear
-          size="small"
+          variant="filled"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
-          style={{ flex: '1 1 180px', minWidth: 0 }}
+          style={{ flex: 1, minWidth: 0, marginRight: token.marginXXS }}
         />
-        <Space size={4}>
-          <Button size="small" icon={<DeleteOutlined />} onClick={clear}>
-            Clear
-          </Button>
-          <Button size="small" icon={<CopyOutlined />} onClick={copyLogs}>
-            Copy
-          </Button>
-        </Space>
-      </div>
+        <Tooltip title="Clear">
+          <Button type="text" icon={<DeleteOutlined />} onClick={clear} aria-label="Clear logs" />
+        </Tooltip>
+        <Tooltip title="Copy">
+          <Button type="text" icon={<CopyOutlined />} onClick={copyLogs} aria-label="Copy logs" />
+        </Tooltip>
+      </Flex>
 
       <div
         style={{
           flex: 1,
           minHeight: 0,
-          borderRadius: 8,
-          border: '1px solid rgba(128,128,128,0.18)',
-          background: 'rgba(0,0,0,0.15)',
-          padding: 8,
+          borderRadius: token.borderRadiusLG,
+          background: token.colorBgLayout,
+          padding: token.paddingXS,
           overflow: 'hidden',
         }}
       >
         <ConsoleLog ref={consoleBoxRef} searchQuery={searchQuery} />
       </div>
-    </div>
+    </Flex>
   );
 };
 

@@ -15,6 +15,7 @@ import { nightTheme } from "../../themes/nightTheme";
 import { goldTheme } from "../../themes/goldTheme";
 import { sculkTheme } from "../../themes/sculkTheme";
 import { basaltTheme } from "../../themes/basaltTheme";
+import { graphiteTheme } from "../../themes/graphiteTheme";
 import { Themes } from "common/CommonEnums";
 import { withSharedTheme } from "../../themes/sharedTheme";
 import { selectAppSettings, useSettingsStore } from "../../redux/settings";
@@ -34,6 +35,7 @@ const rawThemes: Record<Themes, ThemeConfig> = {
   [Themes.GOLD]: goldTheme,
   [Themes.SCULK]: sculkTheme,
   [Themes.BASALT]: basaltTheme,
+  [Themes.GRAPHITE]: graphiteTheme,
 }
 
 // Full-screen backdrop blur is costly to repaint while the modal animates

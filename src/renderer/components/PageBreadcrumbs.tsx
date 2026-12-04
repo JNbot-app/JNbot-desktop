@@ -2,6 +2,7 @@ import { Breadcrumb } from 'antd';
 import { useMemo } from 'react';
 import { NavigationKey } from './Sidebar';
 import { useLocation } from 'react-router-dom';
+import { useHeaderSlots } from './PageHeader';
 
 const pageNames: Partial<Record<NavigationKey, string>> = {
   dashboard: 'Dashboard',
@@ -20,6 +21,7 @@ const pageNames: Partial<Record<NavigationKey, string>> = {
 const PageBreadCrumbs: React.FC = () => {
 
   const location = useLocation();
+  const customTitle = useHeaderSlots((s) => s.customTitle);
   const breadcrumbs = useMemo(() => {
     let pieces = location.pathname.split('/').slice(1)
     pieces = pieces.map(
@@ -29,7 +31,7 @@ const PageBreadCrumbs: React.FC = () => {
     );
     return pieces.map((p) => ({ title: <span style={{ fontWeight: '600' }}>{p}</span> }));
   }, [location.pathname]);
-  if(breadcrumbs.length === 0 ) return null;
+  if (customTitle || breadcrumbs.length === 0) return null;
   return (
       <Breadcrumb items={breadcrumbs} />
   );

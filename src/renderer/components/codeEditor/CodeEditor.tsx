@@ -1,10 +1,9 @@
 import './monaco';
 import Editor, { OnChange, OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { useEffect, FC, useCallback, useRef } from 'react';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import { useEffect, FC, useCallback, useMemo, useRef } from 'react';
 import useApp from '../../hooks/useApp';
-import { Spin } from 'antd';
+import { Flex, Spin } from 'antd';
 import { LoadingOutlined } from '@ant-design/icons';
 import { MacroInfo } from '../../../main/src/types';
 import { chainIdFromPluginId } from '../../../common/chains';
@@ -12,7 +11,7 @@ import { chainIdFromPluginId } from '../../../common/chains';
 import autoCompleteText from '../../assets/autoComplete/fullApiTypes.txt?raw';
 //@ts-ignore
 import { PROFILE_UI_TYPES } from '../../../common/profileUiTypesSource';
-import SidePanel from '../other/botSideBar/SidePanel';
+import { usePageTabs } from '../other/botSideBar/SidePanelContextProvider';
 import useLlm from '../../hooks/useLlm';
 import LlmCodePanel, { LLM_CODE_TAB } from './LlmCodePanel';
 
@@ -31,10 +30,10 @@ type CodeEditorProps = {
   codeRef: React.MutableRefObject<string>;
   /** Stores the code; called on Ctrl/Cmd+S, every so often, and when leaving. */
   onSave: (code: string) => void;
+  /** Called on every edit. */
+  onEdit: () => void;
   editorRef: React.MutableRefObject<EditorInstance | null>;
 
-  activeTab: string | null;
-  setActiveTab: (tab: string | null) => void;
   /** Bumped by the Run button to re-run the profile-UI preview. */
   previewNonce: number;
 
@@ -52,10 +51,9 @@ const CodeEditor: FC<CodeEditorProps> = ({
   code,
   codeRef,
   onSave,
+  onEdit,
   editorRef,
-  activeTab,
   editorDetails,
-  setActiveTab,
   previewNonce,
 }) => {
   const { theme } = useApp();
@@ -66,6 +64,29 @@ const CodeEditor: FC<CodeEditorProps> = ({
   const chainSetup = !!chainIdFromPluginId(macroInfo.pluginId);
 
   useEffect(() => () => libsRef.current.forEach((lib) => lib.dispose()), []);
+
+  // The AI and profile-UI preview tabs live in the app's side panel.
+  const showAi = llm.configured && !chainSetup;
+  usePageTabs(
+    useMemo(
+      () => ({
+        extraTabs: showAi
+          ? [
+            {
+              key: LLM_CODE_TAB,
+              label: 'AI',
+              content: <LlmCodePanel pluginInfo={macroInfo} codeRef={codeRef} editorRef={editorRef} setMacroInfo={setMacroInfo} />,
+            },
+          ]
+          : undefined,
+        preview:
+          macroInfo.scriptType === 'profileUi'
+            ? { codeRef, macroInfo, nonce: previewNonce }
+            : undefined,
+      }),
+      [showAi, macroInfo, codeRef, editorRef, setMacroInfo, previewNonce],
+    ),
+  );
 
   // Mark the line a runtime error came from and scroll it into view.
   useEffect(
@@ -114,6 +135,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
   const handleEditorChange: OnChange = (value) => {
     editorDetails.current.needUpdate = true;
     codeRef.current = value ?? '';
+    onEdit();
     const model = editorRef.current?.getModel();
     if (hasRuntimeMarker.current && model) {
       hasRuntimeMarker.current = false;
@@ -156,77 +178,39 @@ const CodeEditor: FC<CodeEditorProps> = ({
       ? `${macroInfo.pluginId}.${macroInfo.language === 'ts' ? 'tsx' : 'jsx'}`
       : undefined;
 
-  return (
-    <PanelGroup direction="horizontal" style={{ height: '100%' }}>
-      <Panel defaultSize={70} id="editor-panel" order={1}>
-        <div className="editor-text" style={{ height: '100%', overflow: 'hidden' }}>
-          {code === null ? (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                height: '100%',
-              }}
-            >
-              <Spin indicator={<LoadingOutlined style={{ fontSize: 36 }} spin />} />
-            </div>
-          ) : (
-            <Editor
-              height="100%"
-              width="100%"
-              language={editorLanguage}
-              path={editorPath}
-              value={code}
-              theme={theme === 'light' ? 'light' : 'vs-dark'}
-              defaultValue=""
-              onChange={handleEditorChange}
-              onMount={handleEditorDidMount}
-              options={{
-                accessibilitySupport: 'off',
-                fontFamily: 'Menlo Regular',
-                fontSize: 13,
-                renderWhitespace: 'none',
-                minimap: { enabled: false },
-                padding: { top: 12 },
-                scrollBeyondLastLine: false,
-                smoothScrolling: true,
-                renderLineHighlight: 'gutter',
-              }}
-            />
-          )}
-        </div>
-      </Panel>
+  if (code === null) {
+    return (
+      <Flex justify="center" align="center" style={{ height: '100%' }}>
+        <Spin indicator={<LoadingOutlined style={{ fontSize: 36 }} spin />} />
+      </Flex>
+    );
+  }
 
-      {activeTab && (
-        <>
-          <PanelResizeHandle style={{ width: 4 }} />
-          <Panel defaultSize={30} minSize={15} id="terminal-panel" order={2}>
-            <SidePanel
-              activeTab={activeTab}
-              onClose={() => setActiveTab(null)}
-              onTabChange={setActiveTab}
-              extraTabs={
-                llm.configured && !chainSetup
-                  ? [
-                    {
-                      key: LLM_CODE_TAB,
-                      label: 'AI',
-                      content: <LlmCodePanel pluginInfo={macroInfo} codeRef={codeRef} editorRef={editorRef} setMacroInfo={setMacroInfo} />,
-                    },
-                  ]
-                  : undefined
-              }
-              preview={
-                macroInfo.scriptType === 'profileUi'
-                  ? { codeRef, macroInfo, nonce: previewNonce }
-                  : undefined
-              }
-            />
-          </Panel>
-        </>
-      )}
-    </PanelGroup>
+  return (
+    <div className="editor-text" style={{ height: '100%', overflow: 'hidden' }}>
+      <Editor
+        height="100%"
+        width="100%"
+        language={editorLanguage}
+        path={editorPath}
+        value={code}
+        theme={theme === 'light' ? 'light' : 'vs-dark'}
+        defaultValue=""
+        onChange={handleEditorChange}
+        onMount={handleEditorDidMount}
+        options={{
+          accessibilitySupport: 'off',
+          fontFamily: 'Menlo Regular',
+          fontSize: 13,
+          renderWhitespace: 'none',
+          minimap: { enabled: false },
+          padding: { top: 12 },
+          scrollBeyondLastLine: false,
+          smoothScrolling: true,
+          renderLineHighlight: 'gutter',
+        }}
+      />
+    </div>
   );
 };
 

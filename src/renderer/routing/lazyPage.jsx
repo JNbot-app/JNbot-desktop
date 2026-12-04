@@ -17,6 +17,7 @@ export default function lazyPage(factory, { preload = true } = {}) {
   const Lazy = lazy(load);
   const Page = (props) => (Loaded ? <Loaded {...props} /> : <Lazy {...props} />);
   if (preload) preloaders.push(load);
+  Page.preload = () => load().catch(() => {});
   return Page;
 }
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createContext, useContext } from 'react';
+import type { ReactNode } from 'react';
 import { useSettingsStore, selectActiveServerId } from 'renderer/redux/settings';
+import type { PreviewProps } from './panelTabs/ProfileUiPreviewTab';
 
 export type PanelState = {
   active: boolean;
@@ -14,9 +16,18 @@ export type PanelState = {
  */
 export type OptionErrorMap = Record<string, Record<string, string>>;
 
+/** Tabs a page (an editor) adds to the side panel while it is open. */
+export type PageTabs = {
+  extraTabs?: Array<{ key: string; label: ReactNode; content: ReactNode }>;
+  /** Profile-UI preview, shown as the `preview` tab. */
+  preview?: PreviewProps;
+};
+
 export type PanelContextType = {
   panel: PanelState;
   setPanel: React.Dispatch<React.SetStateAction<PanelState>>;
+  pageTabs: PageTabs | null;
+  setPageTabs: (tabs: PageTabs | null) => void;
   optionErrors: OptionErrorMap;
   setOptionError: (pluginId: string, field: string, message: string) => void;
   clearOptionError: (pluginId: string, field?: string) => void;
@@ -40,6 +51,7 @@ const SidePanelContextProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     tab: 'logs',
   });
   const [optionErrors, setOptionErrors] = useState<OptionErrorMap>({});
+  const [pageTabs, setPageTabs] = useState<PageTabs | null>(null);
 
   // The panel's contents (selected bot, inventory, plugin data, ...) are
   // per-profile, so they go stale when the user switches profile. Rather than
@@ -84,14 +96,33 @@ const SidePanelContextProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const value = useMemo(
-    () => ({ panel, setPanel, optionErrors, setOptionError, clearOptionError }),
-    [panel, optionErrors, setOptionError, clearOptionError],
+    () => ({ panel, setPanel, pageTabs, setPageTabs, optionErrors, setOptionError, clearOptionError }),
+    [panel, pageTabs, optionErrors, setOptionError, clearOptionError],
   );
 
   return (
     <PanelContext.Provider value={value}>
       {children}
     </PanelContext.Provider>
+  );
+};
+
+/**
+ * Adds `tabs` to the side panel while the calling page is mounted. Pass a
+ * memoized value. On leaving, a panel showing one of these tabs closes.
+ */
+export const usePageTabs = (tabs: PageTabs) => {
+  const { setPanel, setPageTabs } = usePanelContext();
+  const keys = useRef<string[]>([]);
+  keys.current = [...(tabs.extraTabs ?? []).map((tab) => tab.key), ...(tabs.preview ? ['preview'] : [])];
+
+  useEffect(() => setPageTabs(tabs), [tabs, setPageTabs]);
+  useEffect(
+    () => () => {
+      setPageTabs(null);
+      setPanel((p) => (keys.current.includes(p.tab) ? { active: false, tab: 'logs' } : p));
+    },
+    [setPageTabs, setPanel],
   );
 };
 

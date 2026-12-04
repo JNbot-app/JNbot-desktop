@@ -35,12 +35,12 @@ import {
 import AutomationSessionStrip from '../components/automations/AutomationSessionStrip';
 import PageLoading from '../components/common/PageLoading';
 import lazyPage, { preloadPages } from './lazyPage';
+import { CodeEditor, MacroSidebarWrapper } from './editorPages';
 
 const Alts = lazyPage(() => import('../pages/Alts'));
 const Bot = lazyPage(() => import('../pages/Bot'));
 const Macros = lazyPage(() => import('../pages/Macros'));
 const Discord = lazyPage(() => import('../pages/Discord'));
-const CodeEditor = lazyPage(() => import('../pages/CodeEditor'), { preload: false });
 const Connections = lazyPage(() => import('../pages/Connections'));
 const JNbotProxy = lazyPage(() => import('../pages/JNbotProxy'));
 const Recording = lazyPage(() => import('../pages/Recording'), { preload: false });
@@ -56,7 +56,6 @@ const Triggers = lazyPage(() => import('../pages/Triggers'));
 const Marketplace = lazyPage(() => import('../pages/Marketplace'));
 const Builder = lazyPage(() => import('../pages/Builder'), { preload: false });
 const ExtensionPage = lazyPage(() => import('../pages/ExtensionPage'), { preload: false });
-const MacroSidebarWrapper = lazyPage(() => import('../components/macroEditor/MacroSideBarWrapper'), { preload: false });
 
 const RouteLoading = () => {
   const { pathname } = useLocation();
@@ -123,17 +122,9 @@ const MainRouterContent = () => {
   return (
     <div style={{ width: '100vw', overflow: 'hidden' }}>
       <Sidebar>
-        <div
-          style={{
-            maxWidth: '1500px',
-            width: 'calc(100% - 1rem)',
-            margin: '0 auto',
-          }}
-        >
-          <Suspense fallback={<RouteLoading />}>
-            <Outlet />
-          </Suspense>
-        </div>
+        <Suspense fallback={<RouteLoading />}>
+          <Outlet />
+        </Suspense>
       </Sidebar>
       {!window.web && <GettingStartedChecklist />}
     </div>
@@ -257,9 +248,9 @@ const AppRoutes = () => {
               <Route path="/profiles/:id/edit" element={window.web ? <Navigate to="/" replace /> : <ProfileWizard />} />
             </Route>
 
-            <Route path="/macros/:id" element={<MacroSidebarWrapper />} />
-            <Route path="/code/:id" element={<CodeEditor />} />
             <Route path="/" element={<MainRouterContent />}>
+              <Route path="/macros/:id" element={<MacroSidebarWrapper />} />
+              <Route path="/code/:id" element={<CodeEditor />} />
               <Route path="/" element={<Dashboard />} />
               <Route path="/alts" element={<Alts />} />
               <Route path="/settings" element={<Dashboard />} />
