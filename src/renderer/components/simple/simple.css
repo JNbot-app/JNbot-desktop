@@ -49,9 +49,9 @@
   user-select: none;
 }
 
-/* The pet breathes: a slow two-pixel bob. */
+/* The pet breathes: a two-pixel bob that snaps between whole pixels, like the game. */
 .sp-idle {
-  animation: sp-idle 3.2s ease-in-out infinite alternate;
+  animation: sp-idle 1.6s steps(1, end) infinite alternate;
 }
 @keyframes sp-idle {
   to {

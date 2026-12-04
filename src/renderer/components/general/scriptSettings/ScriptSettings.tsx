@@ -9,7 +9,7 @@ import {
   ScriptSettingsSection,
 } from './ScriptSettingsProps.d';
 import Option from './SettingOptions/Option';
-import { Badge, Collapse, Flex, Form, Input, theme } from 'antd';
+import { Collapse, Flex, Form, Input, theme } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { presetValues } from '../../../../common/pluginPresets';
 
@@ -187,13 +187,6 @@ const ScriptSettings: FC<{
       (option.tooltip?.toLowerCase().includes(term) ?? false),
     [term],
   );
-  const isChanged = useCallback(
-    (option: ScriptSettingProps) =>
-      sourceSettings[option.id] !== undefined &&
-      JSON.stringify(getSettingValue(option)) !== JSON.stringify(option.defaultValue),
-    [sourceSettings, getSettingValue],
-  );
-
   const [activeSections, setActiveSections] = useState<string[]>(() =>
     (sections ?? []).filter((s) => !s.collapsed).map((s) => s.name),
   );
@@ -262,42 +255,35 @@ const ScriptSettings: FC<{
           onChange={(keys) => {
             if (!term) setActiveSections(Array.isArray(keys) ? keys : [keys]);
           }}
-          items={shownSections.map((section) => {
-            const changed = section.options.filter(isChanged).length;
-            return {
-              label: section.name,
-              key: section.name,
-              className: section.className,
-              // How many options differ from their default, so closed sections still say something.
-              extra: changed ? (
-                <Badge count={changed} color={token.colorWarning} title={`${changed} changed`} />
-              ) : undefined,
-              children: (
-                <div className={section.className}>
-                  {section.options.map((option) => {
-                    if (!visible(option)) return null;
+          items={shownSections.map((section) => ({
+            label: section.name,
+            key: section.name,
+            className: section.className,
+            children: (
+              <div className={section.className}>
+                {section.options.map((option) => {
+                  if (!visible(option)) return null;
 
-                    const resolvedOption =
-                      'options' in option && typeof option.options === 'function'
-                        ? {
-                            ...option,
-                            options: option.options(settings) as any,
-                          }
-                        : option;
+                  const resolvedOption =
+                    'options' in option && typeof option.options === 'function'
+                      ? {
+                          ...option,
+                          options: option.options(settings) as any,
+                        }
+                      : option;
 
-                    return (
-                      <Option
-                        key={resolvedOption.id}
-                        option={resolvedOption}
-                        onChange={onChange}
-                        value={getSettingValue(resolvedOption)}
-                      />
-                    );
-                  })}
-                </div>
-              ),
-            };
-          })}
+                  return (
+                    <Option
+                      key={resolvedOption.id}
+                      option={resolvedOption}
+                      onChange={onChange}
+                      value={getSettingValue(resolvedOption)}
+                    />
+                  );
+                })}
+              </div>
+            ),
+          }))}
         />
       </Form>
     </Flex>

@@ -45,14 +45,12 @@ const Bubbles: React.FC<{ botId: number }> = ({ botId }) => {
             fontSize: 14,
             lineHeight: 1.45,
             overflowWrap: 'anywhere',
-            // Long server broadcasts stay a glance; the full text is in Chat.
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: 3,
-            overflow: 'hidden',
           }}
         >
-          <ChatMessage line={line} onClick={noop} />
+          {/* Long server broadcasts stay a glance; the full text is in Chat. */}
+          <div style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden' }}>
+            <ChatMessage line={line} onClick={noop} />
+          </div>
         </div>
       ))}
     </Flex>
