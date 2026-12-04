@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const SIZE = 32; // icon size in the sprite
+const SIZE = 64; // icon size in the sprite (32x textures stay sharp on 3D blocks)
 const SS = 4; // supersampling for 3D renders
 const RES = SIZE * SS;
 const COLS = 40;
@@ -53,7 +53,7 @@ const tintFor = (tex) =>
 
 /** Blocks the game shows as a flat icon even though the block is 3D. */
 const FLAT_BLOCK =
-  /torch$|rail$|^ladder$|vine|lily_pad|waterlily|^lever$|tripwire_hook|_pane$|^thin_glass$|iron_bars|_bars$|cobweb|^web$|sugar_cane|^reeds$|^chain$|kelp|seagrass|dead_bush|deadbush|hanging_roots|glow_lichen|sculk_vein|pointed_dripstone|^bamboo$|_coral$|_coral_fan$|spore_blossom|^redstone$|tall_grass|^fern$|^short_grass$|tallgrass|double_plant|sapling|mushroom$|propagule|frogspawn|^pale_hanging_moss$|^bush$|firefly_bush|leaf_litter|wildflowers|cactus_flower|_grass$/;
+  /torch$|rail$|^ladder$|vine|lily_pad|waterlily|^lever$|tripwire_hook|_pane$|^thin_glass$|iron_bars|_bars$|cobweb|^web$|sugar_cane|^reeds$|^chain$|kelp|seagrass|dead_bush|deadbush|hanging_roots|glow_lichen|sculk_vein|pointed_dripstone|^bamboo$|_coral$|_coral_fan$|spore_blossom|^redstone$|tall_grass|^fern$|^short_grass$|tallgrass|double_plant|sapling|mushroom$|propagule|frogspawn|^pale_hanging_moss$|^bush$|firefly_bush|leaf_litter|wildflowers|cactus_flower|^small_dripleaf$|_grass$/;
 
 // ---------------------------------------------------------------- images
 
@@ -175,9 +175,10 @@ function render3D(elements, display) {
   const scale = display.scale[0] * (RES / 16);
   const color = new Float32Array(RES * RES * 4);
   const depth = new Float32Array(RES * RES).fill(-Infinity);
+  const [tx, ty] = (display.translation ?? [0, 0]).map((t) => t * (RES / 16));
   const project = (p) => {
     const [x, y, z] = rot([p[0] - 8, p[1] - 8, p[2] - 8]);
-    return [RES / 2 + x * scale, RES / 2 - y * scale, z];
+    return [RES / 2 + tx + x * scale, RES / 2 - ty - y * scale, z];
   };
   for (const el of elements) {
     for (const [dir, face] of Object.entries(el.faces)) {
@@ -251,6 +252,14 @@ function boxFaces(img, [u, v], [w, h, d], base = [64, 64]) {
   };
 }
 
+/** An entity-model box (y pointing down) at entity position `at`, moved by `offset` into model space. */
+const entityCube = (img, base, offset, [x, y, z], [w, h, d], uv) =>
+  cube(
+    [x + offset[0], offset[1] - y - h, z + offset[2]],
+    [x + w + offset[0], offset[1] - y, z + d + offset[2]],
+    boxFaces(img, uv, [w, h, d], base),
+  );
+
 const DYES = {
   white: 0xf9fffe, orange: 0xf9801d, magenta: 0xc74ebd, light_blue: 0x3ab3da,
   yellow: 0xfed83d, lime: 0x80c71f, pink: 0xf38baa, gray: 0x474f52,
@@ -259,7 +268,7 @@ const DYES = {
 };
 
 /** Old names whose closest modern icon is another item (1.8 skulls in menus are usually player heads). */
-const ALIASES = { skull: 'player_head', banner: 'white_banner', bed: 'red_bed' };
+const ALIASES = { skull: 'player_head', banner: 'white_banner', bed: 'red_bed', trapdoor: 'oak_trapdoor' };
 
 const BLOCK_DISPLAY = { rotation: [30, 225, 0], scale: [0.625, 0.625, 0.625] };
 
@@ -297,7 +306,8 @@ function createVersion({ faithful, assets, blockItems }) {
       textures,
       parents,
       elements: chain.find((c) => c.elements)?.elements,
-      display: chain.find((c) => c.display?.gui)?.display.gui ?? BLOCK_DISPLAY,
+      // Without translation: it centers the vanilla item model, which can differ from the block model.
+      display: { ...(chain.find((c) => c.display?.gui)?.display.gui ?? BLOCK_DISPLAY), translation: undefined },
     };
   }
   const resolveTex = (textures, ref) => {
@@ -325,9 +335,10 @@ function createVersion({ faithful, assets, blockItems }) {
   function specialIcon(name) {
     const entity = (p) => loadImage(path.join(texRoot, 'entity', p + '.png'));
     const item = (n) => texture(`item/${n}`);
-    const chest = /^(trapped_|ender_)?chest$/.exec(name);
+    const chest = /^(trapped_|ender_|(exposed_|weathered_|oxidized_)?copper_)?chest$/.exec(name);
     if (chest) {
-      const img = entity(`chest/${{ trapped_: 'trapped', ender_: 'ender' }[chest[1]] ?? 'normal'}`);
+      const copper = chest[1]?.endsWith('copper_') && `copper${chest[2] ? '_' + chest[2].slice(0, -1) : ''}`;
+      const img = entity(`chest/${copper || { trapped_: 'trapped', ender_: 'ender' }[chest[1]] || 'normal'}`);
       if (!img) return null;
       return render3D([
         cube([1, 0, 1], [15, 10, 15], boxFaces(img, [0, 19], [14, 10, 14])),
@@ -344,6 +355,25 @@ function createVersion({ faithful, assets, blockItems }) {
         cube([0, 4, 0], [16, 16, 16], boxFaces(img, [0, 0], [16, 12, 16])),
       ], BLOCK_DISPLAY);
     }
+    const bed = /^(\w+)_bed$/.exec(name);
+    if (bed && DYES[bed[1]]) {
+      const img = entity(`bed/${bed[1]}`);
+      if (!img) return null;
+      const r = (x, y, w, h) => [x / 4, y / 4, (x + w) / 4, (y + h) / 4];
+      // The entity's 16x16x6 halves, laid flat: the big face is the top, the 6 wide strips the sides.
+      const half = (z, v) => cube([0, 3, z], [16, 9, z + 16], {
+        up: { img, uv: r(6, v + 6, 16, 16) },
+        east: { img, uv: r(0, v + 6, 6, 16), rotation: 90 },
+        west: { img, uv: r(22, v + 6, 6, 16), rotation: 270 },
+        north: { img, uv: r(6, v, 16, 6) },
+        south: { img, uv: r(22, v, 16, 6) },
+      });
+      const leg = (x, z, v) => cube([x, 0, z], [x + 3, 3, z + 3], boxFaces(img, [50, v], [3, 3, 3]));
+      return render3D(
+        [half(-8, 0), half(8, 22), leg(0, -8, 0), leg(13, -8, 6), leg(0, 21, 12), leg(13, 21, 18)],
+        { rotation: [30, 340, 0], translation: [0, 1.5, 0], scale: [0.46] },
+      );
+    }
     const head = {
       player_head: 'player/wide/steve', skeleton_skull: 'skeleton/skeleton',
       wither_skeleton_skull: 'skeleton/wither_skeleton', zombie_head: 'zombie/zombie',
@@ -356,6 +386,46 @@ function createVersion({ faithful, assets, blockItems }) {
       const parts = [cube([2, 2, 2], [14, 14, 14], boxFaces(img, [0, 0], [8, 8, 8], base))];
       if (name === 'player_head') parts.push(cube([1.4, 1.4, 1.4], [14.6, 14.6, 14.6], boxFaces(img, [32, 0], [8, 8, 8], base)));
       return render3D(parts, { rotation: [30, 225, 0], scale: [0.9, 0.9, 0.9] });
+    }
+    if (name === 'piglin_head') {
+      const img = entity('piglin/piglin');
+      if (!img) return null;
+      const box = (...args) => entityCube(img, [64, 64], [8, 4, 8], ...args);
+      return render3D([
+        box([-5, -8, -4], [10, 8, 8], [0, 0]),
+        box([-2, -4, -5], [4, 4, 1], [31, 1]),
+        box([2, -2, -5], [1, 2, 1], [2, 4]),
+        box([-3, -2, -5], [1, 2, 1], [2, 0]),
+      ], { rotation: [30, 225, 0], scale: [0.9] });
+    }
+    if (name === 'dragon_head') {
+      const img = entity('enderdragon/dragon');
+      if (!img) return null;
+      const box = (...args) => entityCube(img, [256, 256], [8, 6, 17], ...args);
+      return render3D([
+        box([-8, -8, -10], [16, 16, 16], [112, 30]),
+        box([-6, -1, -24], [12, 5, 16], [176, 44]),
+        box([-6, 4, -24], [12, 4, 16], [176, 65]),
+        box([-5, -12, -4], [2, 4, 6], [0, 0]),
+        box([3, -12, -4], [2, 4, 6], [0, 0]),
+        box([-5, -3, -22], [2, 2, 4], [112, 0]),
+        box([3, -3, -22], [2, 2, 4], [112, 0]),
+      ], { rotation: [30, 225, 0], scale: [0.5] });
+    }
+    if (name === 'conduit') {
+      const img = entity('conduit/base');
+      return img && render3D([cube([5, 5, 5], [11, 11, 11], boxFaces(img, [0, 0], [6, 6, 6], [32, 16]))], { rotation: [30, 225, 0], scale: [1.4] });
+    }
+    if (name === 'decorated_pot') {
+      const img = entity('decorated_pot/decorated_pot_base');
+      const side = entity('decorated_pot/decorated_pot_side');
+      if (!img || !side) return null;
+      const s = { img: side, uv: [1, 0, 15, 16] };
+      return render3D([
+        cube([1, 0, 1], [15, 16, 15], { north: s, south: s, east: s, west: s, up: { img, uv: [0, 6.5, 7, 13.5] } }),
+        cube([4, 16, 4], [12, 19, 12], boxFaces(img, [0, 0], [8, 3, 8], [32, 32])),
+        cube([5, 19, 5], [11, 20, 11], boxFaces(img, [0, 5], [6, 1, 6], [32, 32])),
+      ], { rotation: [30, 225, 0], translation: [0, -1, 0], scale: [0.625] });
     }
     const banner = /^(\w+)_banner$/.exec(name);
     if (banner && DYES[banner[1]]) {
@@ -387,12 +457,17 @@ function createVersion({ faithful, assets, blockItems }) {
   }
 
   function icon(name, entry) {
-    const special = specialIcon(name);
+    // Waxed and infested blocks look like the block they are made from.
+    const base = name.replace(/^(waxed|infested)_/, '');
+    const special = specialIcon(base);
     if (special) return special;
     // Blocks with their own item sprite (doors, lanterns, hoppers...) are flat in game too.
-    const own = itemTexture(name) ?? (/^(minecraft:)?items?\//.test(entry?.texture ?? '') && texture(entry.texture));
+    const own = itemTexture(base) ?? (/^(minecraft:)?items?\//.test(entry?.texture ?? '') && texture(entry.texture));
     if (own) return flatIcon([{ img: own }]);
-    const m = model(`${name}_inventory`) ?? model(entry?.model) ?? model(name);
+    // Item model variants: trapdoors lie flat, bee nests are empty, anchors uncharged...
+    const m = ['_inventory', '', '_bottom', '_empty', '_0', '_stable']
+      .map((suffix) => model(base + suffix))
+      .find((c) => c?.parent || c?.elements) ?? model(entry?.model);
     if (m && !FLAT_BLOCK.test(name)) {
       const out = blockIcon(m);
       if (out) return out;

@@ -1,4 +1,4 @@
-*       text    eol=lf
+*       text=auto eol=lf
 *.exe   binary
 *.jar   binary
 *.png   binary
@@ -11,3 +11,7 @@
 *.ttf   binary
 *.woff  binary
 *.woff2 binary
+*.webp  binary
+*.gif   binary
+*.mp3   binary
+*.wasm  binary
