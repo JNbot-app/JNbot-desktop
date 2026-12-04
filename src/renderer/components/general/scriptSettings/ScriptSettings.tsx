@@ -9,7 +9,8 @@ import {
   ScriptSettingsSection,
 } from './ScriptSettingsProps.d';
 import Option from './SettingOptions/Option';
-import { Collapse, Form } from 'antd';
+import { Badge, Collapse, Flex, Form, Input, theme } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
 import { presetValues } from '../../../../common/pluginPresets';
 
 const ScriptSettings: FC<{
@@ -172,6 +173,27 @@ const ScriptSettings: FC<{
     return obj;
   }, [sections, getSettingValue]);
 
+  const { token } = theme.useToken();
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const optionCount = useMemo(
+    () => (sections ?? []).reduce((n, s) => n + s.options.length, 0),
+    [sections],
+  );
+  const matches = useCallback(
+    (option: ScriptSettingProps) =>
+      !term ||
+      option.label.toLowerCase().includes(term) ||
+      (option.tooltip?.toLowerCase().includes(term) ?? false),
+    [term],
+  );
+  const isChanged = useCallback(
+    (option: ScriptSettingProps) =>
+      sourceSettings[option.id] !== undefined &&
+      JSON.stringify(getSettingValue(option)) !== JSON.stringify(option.defaultValue),
+    [sourceSettings, getSettingValue],
+  );
+
   const [activeSections, setActiveSections] = useState<string[]>(() =>
     (sections ?? []).filter((s) => !s.collapsed).map((s) => s.name),
   );
@@ -216,53 +238,69 @@ const ScriptSettings: FC<{
 
   if (!sections) return null;
 
+  const visible = (option: ScriptSettingProps) =>
+    (!option.visible || option.visible(sourceSettings)) && matches(option);
+  const shownSections = term ? sections.filter((s) => s.options.some(visible)) : sections;
+
   return (
-    <Form
-      form={form}
-      style={{ height: '100%' }}
-      layout="vertical"
-      initialValues={optionValues}
-    >
-      <Collapse
-        className={className}
-        style={{ width: '100%' }}
-        activeKey={activeSections}
-        onChange={(keys) =>
-          setActiveSections(Array.isArray(keys) ? keys : [keys])
-        }
-        items={sections.map((section) => ({
-          label: section.name,
-          key: section.name,
-          className: section.className,
-          children: (
-            <div className={section.className}>
-              {section.options.map((option) => {
-                if (option.visible && !option.visible(sourceSettings)) {
-                  return null;
-                }
+    <Flex vertical gap={token.marginSM} style={{ height: '100%' }}>
+      {/* Long option lists get a search; matching sections open while searching. */}
+      {optionCount > 8 && (
+        <Input
+          allowClear
+          prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+          placeholder="Find an option"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      <Form form={form} layout="vertical" initialValues={optionValues}>
+        <Collapse
+          className={className}
+          style={{ width: '100%' }}
+          activeKey={term ? shownSections.map((s) => s.name) : activeSections}
+          onChange={(keys) => {
+            if (!term) setActiveSections(Array.isArray(keys) ? keys : [keys]);
+          }}
+          items={shownSections.map((section) => {
+            const changed = section.options.filter(isChanged).length;
+            return {
+              label: section.name,
+              key: section.name,
+              className: section.className,
+              // How many options differ from their default, so closed sections still say something.
+              extra: changed ? (
+                <Badge count={changed} color={token.colorWarning} title={`${changed} changed`} />
+              ) : undefined,
+              children: (
+                <div className={section.className}>
+                  {section.options.map((option) => {
+                    if (!visible(option)) return null;
 
-                const resolvedOption =
-                  'options' in option && typeof option.options === 'function'
-                    ? {
-                        ...option,
-                        options: option.options(settings) as any,
-                      }
-                    : option;
+                    const resolvedOption =
+                      'options' in option && typeof option.options === 'function'
+                        ? {
+                            ...option,
+                            options: option.options(settings) as any,
+                          }
+                        : option;
 
-                return (
-                  <Option
-                    key={resolvedOption.id}
-                    option={resolvedOption}
-                    onChange={onChange}
-                    value={getSettingValue(resolvedOption)}
-                  />
-                );
-              })}
-            </div>
-          ),
-        }))}
-      />
-    </Form>
+                    return (
+                      <Option
+                        key={resolvedOption.id}
+                        option={resolvedOption}
+                        onChange={onChange}
+                        value={getSettingValue(resolvedOption)}
+                      />
+                    );
+                  })}
+                </div>
+              ),
+            };
+          })}
+        />
+      </Form>
+    </Flex>
   );
 };
 

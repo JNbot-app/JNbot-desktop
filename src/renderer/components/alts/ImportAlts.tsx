@@ -75,7 +75,8 @@ const DeleteCell = memo(function DeleteCell({
   );
 });
 
-const ImportAlts: React.FC = () => {
+/** `trigger` replaces the default Import button, for surfaces with their own button style. */
+const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> = ({ trigger }) => {
   const { token } = theme.useToken();
   const { message } = useAppApi();
 
@@ -922,9 +923,13 @@ const ImportAlts: React.FC = () => {
 
   return (
     <>
-      <Button type="default" onClick={() => setOpen(true)}>
-        <ImportOutlined style={{ marginRight: 8 }} /> Import
-      </Button>
+      {trigger ? (
+        trigger(() => setOpen(true))
+      ) : (
+        <Button type="default" onClick={() => setOpen(true)}>
+          <ImportOutlined style={{ marginRight: 8 }} /> Import
+        </Button>
+      )}
       <Modal
         title={`Import alts into ${destinationMeta.shortName || destinationProfileId}`}
         open={open}

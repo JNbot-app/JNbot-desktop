@@ -322,6 +322,9 @@ type AppSettingOption = Partial<
     /** Whether the primary application sidebar is collapsed. */
     sidebarCollapsed?: boolean;
 
+    /** Simple mode: a game-launcher style app with only the core features. */
+    simpleMode?: boolean;
+
     theme: Themes;
     worker_optimize_for_size?: boolean;
     render_distance?: number;

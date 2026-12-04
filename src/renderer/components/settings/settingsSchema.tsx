@@ -131,6 +131,16 @@ export function getSettingsSchema(): SettingTab[] {
               'Prevent your PC from going to sleep while the app is open.',
           },
           {
+            name: 'Simple mode',
+            key: 'simpleMode',
+            tab: 'general',
+            section: 'Appearance',
+            type: 'switch',
+            default: false,
+            description:
+              'A simpler, game-like JNbot with only bots, playing, accounts and plugins.',
+          },
+          {
             name: 'Reduce motion',
             key: 'reduceMotion',
             tab: 'general',

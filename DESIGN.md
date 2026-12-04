@@ -25,14 +25,38 @@ typography:
     fontWeight: 400
   mono:
     fontFamily: "'IBM Plex Mono', 'Menlo Regular', monospace"
+  simple-display:
+    fontSize: "56px"
+    fontWeight: 600
+    lineHeight: 1.1
+    letterSpacing: "-1px"
+  simple-button-big:
+    fontSize: "20px"
+    fontWeight: 700
+    letterSpacing: "0.06em"
+  simple-sheet-title:
+    fontSize: "20px"
+    fontWeight: 700
+  simple-body:
+    fontSize: "15px"
+    fontWeight: 600
+  simple-small:
+    fontSize: "13px"
+    fontWeight: 600
 rounded:
   sm: "6px"
   md: "8px"
   lg: "10px"
   panel: "12px"
+  simple-tile: "22px"
+  simple-sheet: "28px"
 spacing:
   control: "40px"
   header: "48px"
+  simple-header: "64px"
+  simple-rail: "84px"
+  simple-press-big: "64px"
+  simple-press: "44px"
 components:
   button-primary:
     backgroundColor: "{colors.gold-primary}"
@@ -42,6 +66,22 @@ components:
   card:
     backgroundColor: "{colors.night-container}"
     rounded: "{rounded.md}"
+  simple-press-primary:
+    backgroundColor: "{colors.gold-primary}"
+    textColor: "#1a1200"
+    typography: "{typography.simple-button-big}"
+    rounded: "20px"
+    height: "{spacing.simple-press-big}"
+    padding: "0 29px"
+  simple-press-plain:
+    backgroundColor: "{colors.night-elevated}"
+    rounded: "14px"
+    height: "{spacing.simple-press}"
+    padding: "0 20px"
+  simple-sheet:
+    backgroundColor: "{colors.night-elevated}"
+    rounded: "{rounded.simple-sheet}"
+    padding: "24px"
 ---
 
 # Design System: JNbot
@@ -168,3 +208,69 @@ Console logs, scripts, and code use mono-oriented typography and denser spacing 
 - **Don't** make every surface equally elevated; reserve the strongest depth for dialogs, drawers, and important focus areas.
 - **Don't** optimize for phone layouts or compress the desktop workspace until it becomes ambiguous.
 - **Don't** use color as the sole indicator of active, error, running, or stopped state.
+
+## Simple mode
+
+Simple mode (`src/renderer/components/simple/`, routed by `src/renderer/routing/SimpleApp.jsx`) is a separate world inside the same app: every bot is a pocket pet standing in the Minecraft world, with its body, its hearts, and a few big care buttons. Everything above describes the full (advanced) app and stays in force there. This section is the system for simple mode only.
+
+**Scope of the Minecraft rule.** The full app's "Don't add Minecraft decoration" rule applies to the full app. Simple mode deliberately uses the game world: the version's pixel scene, skins, hearts and hunger pips are its material, not decoration.
+
+**The Active Theme Rule holds in both modes.** Every simple-mode colour is read from the active Ant Design theme token at render time (`colorPrimary`, `colorBgElevated`, `colorFillSecondary`, `colorError`, `colorWarning`, preset hues). Simple mode adds no palette of its own; the frontmatter's `simple-*` entries show Gold/Night values only as a rendering example.
+
+### World and surfaces
+- **The world behind every page.** `VersionScene` for the selected launcher version fills the window behind every simple page. On Bots (`/`) it is clear, animated, and fades to `colorBgLayout` at 92% along its bottom 45% so the stage text reads. On every other page it is static and scrimmed by `colorBgLayout` at about 85% opacity, so lists sit on a quiet ground. Editors (`/code`, `/macros`, `/recordings`) and the launcher draw their own ground and get no scene.
+- **Flat theme panels, no blur.** Surfaces are flat token fills: `colorBgElevated` for sheets and plain buttons, `colorFillQuaternary` for plugin and account tiles, `colorFillTertiary` for rail tiles, `colorBgContainer` at 80% for the bot rail with a `colorBorderSecondary` hairline. No `backdrop-filter` anywhere.
+- **Text on the world** uses `onWorld`: a soft `colorBgLayout` halo (`0 2px 24px` plus `0 1px 2px`), never a panel behind it.
+- **Skins carry their own lift** with `drop-shadow(0 8px 20px colorBgLayout)`; sheets use the theme `boxShadow`, speech bubbles `boxShadowSecondary`. Nothing else is shadowed apart from Press ledges.
+
+### Layout
+A 64px transparent top bar (server chip, four pill tabs Bots / Play / Accounts / Plugins, settings gear); below `lg` the tabs collapse to icons and the side slots shrink from 220px to 56px. Bots has an 84px left rail (Home tile, one 56px head tile per bot, a dashed + tile to join) and a stage: bottom-left the 56px title, status and big buttons; right the standing skin. List pages use `Page`: centred, max 1200px, `paddingLG` sides. Spacing comes from theme tokens (`marginXS`, `marginSM`, `paddingSM`, `paddingLG`, `paddingXL`).
+
+### Type ramp
+Size carries importance on a fixed ramp; the family is the active theme's.
+- **Display** (56px, 600, line-height 1.1, -1px tracking; 36px below `md`): the picked plugin on Home and the bot's name on its stage. Nothing else.
+- **Big button labels** (20px, 700, 0.06em): Press at 56px and taller, e.g. START / STOP.
+- **Sheet titles** (20px, 700).
+- **Everything else** (13 to 15px): 15px for status lines, tile names, plugin descriptions and labels at 44 to 55px buttons; 14px for small buttons, chat and speech bubbles; 13px for account names under heads.
+
+### Shapes
+Round and chunky. Press radius is 0.32 of its height (20px at 64, 14px at 44). Sheets 28px; plugin tiles 22px; rail tiles 18px; account tiles and the chat log 16 to 18px; plugin emblems 12px (16px when fluid). Add-tiles (+ join, + plugin) are transparent with a 2px dashed `colorBorder`. Skin heads sit in 6 to 8px rounded corners; the active rail tile takes a 3px `colorPrimary` ring.
+
+### Components
+
+#### Press
+Simple mode's only button: a pill on a ledge that sinks when pressed.
+- **Ledge:** a solid `0 Npx 0` shadow, 4px at 56px and taller, 3px below, none on ghost. Pressed, it translates down by the ledge and the shadow drops out (90ms). Hover lifts brightness by 8%.
+- **Tones:** `primary` (`colorPrimary`, ledge `colorPrimaryActive`, text from the theme's `components.Button.primaryColor`, else `colorTextLightSolid`); `plain` (`colorBgElevated` on `colorBorder`, for buttons on the world); `soft` (`colorFillSecondary` on `colorFill`, for buttons inside a sheet); `danger` (`colorError` on `colorErrorActive`); `ghost` (transparent, no ledge; tabs, gear, close).
+- **Sizes:** 64 for stage actions, 44 for tabs and list actions, 40 inside sheets, 36 for chips. Square when it has only an icon.
+- **Progress:** `fill` paints the ledge colour across the button from the left, so START shows its run percentage in place.
+- **Focus:** 2px `colorPrimary` outline, 2px offset. **Disabled:** 60% opacity, 40% saturation.
+
+#### Sheet
+Anything that would open the side panel, a drawer or a modal opens as a Sheet in simple mode (`PanelSheet` routes plugin, account, alt-editor and extra page tabs into one). A centred `colorBgElevated` card, 28px radius, default 560px wide (640 and 720 for wider content), over a `colorBgMask` backdrop; Escape or a backdrop click closes it; a 40px ghost close sits in the header.
+
+#### Pips
+Ten 7x6 game hearts (`colorError`) or drumsticks (`colorWarning`) for a value out of 20, halves clipped, empties in `colorFillSecondary`, drawn crisp at 21x18 with 3px gaps. Labelled for screen readers as "N of 10".
+
+#### Skin
+Minecraft skins drawn with `image-rendering: pixelated` at whole multiples so each skin pixel lands on whole screen pixels: bodies at multiples of 32 tall (288 / 224 on the stage, 256 in the account sheet), heads at multiples of 8 (32 in the rail, 48 on account tiles).
+
+#### Plugin art
+A plugin's banner as a square, or, when it has none, a mirrored 5x5 pixel emblem hashed from its name: the shape in the theme preset hue step 6 on a step 2 tile, the hue picked from green, gold, cyan, volcano, purple, lime, magenta, geekblue, orange. Tiles read as faces, never as empty slots.
+
+### Motion
+- **Press sink:** 90ms `cubic-bezier(0.2, 0.8, 0.2, 1)`; colour and brightness 120ms ease-out.
+- **Sheet rise:** 200ms `cubic-bezier(0.16, 1, 0.3, 1)` up 10px with opacity; backdrop fades in 160ms ease-out.
+- **Idle bob:** standing skins breathe 2px up over 3.2s, ease-in-out, alternating.
+- **The scene** animates only on Bots.
+- **Calm:** the OS reduced-motion setting, or the app's Less motion setting (`.sp-calm` on the shell), turns off every press, rise, fade and idle animation and stills the scene.
+
+### Simple mode Do's and Don'ts
+- **Do** put every simple page over the version scene: clear on Bots, scrimmed behind lists.
+- **Do** use Press for every simple-mode button, `soft` inside sheets and `plain` on the world.
+- **Do** open sheets, never the side panel, drawers or modals, in simple mode.
+- **Do** keep skins at multiples of 32 (bodies) and 8 (heads).
+- **Do** keep to the ramp: 56 display, 20 big labels and sheet titles, 13 to 15 everything else.
+- **Don't** blur or frost simple-mode panels; they are flat theme fills.
+- **Don't** introduce colours outside the active theme tokens, including in emblems and pips.
+- **Don't** add motion that `.sp-calm` and reduced motion don't switch off.
