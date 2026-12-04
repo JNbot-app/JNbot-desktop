@@ -253,9 +253,9 @@ export default class MinecraftLauncher {
               minecraftRoot,
               taskRunner,
             }),
-        launcherFlags === MinecraftLauncherTypes.LUNAR
+        launcherFlags === MinecraftLauncherTypes.LUNAR || !options.mods
           ? []
-          : this.modHandler.loadAllActiveMods(requestedVersionId),
+          : this.modHandler.loadMods(requestedVersionId, options.mods),
       ]);
       const resolvedName = session?.name ?? username;
       version?.addMods(activeMods);

@@ -15,7 +15,6 @@ import type {
   JNbotServerStatus,
   UpdateData,
   MacroInfo,
-  LaunchMinecraftOptions,
 } from '../../main/src/types';
 import { UpdateState } from '../../common/CommonEnums';
 import { CustomProfile } from '../../common/profiles';
@@ -23,6 +22,7 @@ import type { RemoteAccessCapabilities } from '../../common/clientPermissions';
 import type { ProxyInfo as SharedProxyInfo } from '../../common/types/proxyApi';
 import type { NotificationButton } from '../../common/mobileClientContract';
 import { STATIC_JNDATA } from '../../common/jndata';
+import { defaultLauncherSettings, type LauncherSettings } from '../../common/launcher';
 
 // Store State Types
 export interface NotificationType {
@@ -60,7 +60,7 @@ export interface SettingsState {
   sharedAlts: Alt[];
   /** Local plugin-library metadata from shared.json. */
   pluginMetadata: PluginMetadata;
-  launcherOptions: LaunchMinecraftOptions | null;
+  launcherOptions: LauncherSettings;
   appSettings: AppSettings;
   activeScripts: ActiveScriptsType;
   activeBots: ActiveBotsType;
@@ -163,15 +163,7 @@ const initialState: SettingsState = {
   alts: [],
   sharedAlts: [],
   pluginMetadata: {},
-  launcherOptions: {
-    minMemoryMB: 512,
-    maxMemoryMB: 2048,
-    version: '1.21.11',
-    username: '',
-    minecraftDirectory: undefined,
-    window: { fullscreen: false },
-    gamemode: null,
-  },
+  launcherOptions: defaultLauncherSettings(),
   appSettings: {},
   activeScripts: {},
   activeBots: [],

@@ -1618,34 +1618,33 @@ class ClientEvents_ {
     return this.scriptHandler.minecraftManager.clearLaunchLogs(bridgeInstanceId);
   }
 
-  LAUNCHER_MODS(mcVersion: string) {
-    const mods =
-      this.scriptHandler.minecraftManager.listMinecraftMods(mcVersion);
-    global.send('LAUNCHER_MODS', mods);
+  LAUNCHER_MODS(installationId: string) {
+    return this.scriptHandler.minecraftManager.listInstallationMods(installationId);
   }
 
   ADD_MINECRAFT_MOD(params: {
+    installationId: string;
     modId: string;
     type: 'mod' | 'modpack';
-    version: string;
     isProject: boolean;
-    loader: string;
   }) {
-    return this.scriptHandler.minecraftManager.addMinecraftMods(params);
+    return this.scriptHandler.minecraftManager.addInstallationMod(params);
   }
 
   REMOVE_MINECRAFT_MOD(params: {
+    installationId: string;
     modId: string;
     type: 'mod' | 'modpack';
-    version: string;
-    isProject: boolean;
-    loader: string;
   }) {
-    return this.scriptHandler.minecraftManager.removeMinecraftMod(params);
+    return this.scriptHandler.minecraftManager.removeInstallationMod(params);
   }
 
-  GET_FEATURED_MINECRAFT_MODS(version: string) {
-    return this.scriptHandler.minecraftManager.getFeaturedMods(version);
+  RETARGET_INSTALLATION(params: {
+    installationId: string;
+    version?: string;
+    launcherFlags?: number;
+  }) {
+    return this.scriptHandler.minecraftManager.retargetInstallation(params);
   }
 
   GET_MOD_PROJECT(projectId: string) {

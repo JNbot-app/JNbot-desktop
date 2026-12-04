@@ -82,7 +82,7 @@ const SIDE_PANEL_SIZE = 35; // default width (% of the split) when expanded
 // Matches the macOS traffic light position in main.ts (y: 13 centres them here).
 const HEADER_HEIGHT = 40;
 // Editors fill the whole surface: no page padding, width cap or footer.
-const FULL_BLEED = /^\/(code|macros)\//;
+const FULL_BLEED = /^\/(code\/|macros\/|launcher$)/;
 const PAGE_WIDTH = {
   maxWidth: 1500,
   width: 'calc(100% - 1rem)',

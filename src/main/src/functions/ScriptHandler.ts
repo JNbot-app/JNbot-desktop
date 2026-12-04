@@ -28,7 +28,6 @@ import MinecraftInstances from './minecraft/MinecraftInstances';
 import MinecraftSessions from './minecraft/MinecraftSessions';
 import MinecraftManager from './minecraft/MinecraftManager';
 import MinecraftBridgeManager from './minecraft/MinecraftBridgeManager';
-import MinecraftBridgeEvents from './minecraft/bridge/MinecraftBridgeEvents';
 import MinecraftServerManager from './minecraftServer/MinecraftServerManager';
 import { getMcBridgeServer } from './minecraft/bridge';
 import {
@@ -96,7 +95,6 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
   minecraftSessions: MinecraftSessions;
   minecraftManager: MinecraftManager;
   minecraftBridgeManager: MinecraftBridgeManager;
-  minecraftBridgeEvents: MinecraftBridgeEvents;
   minecraftServerManager: MinecraftServerManager;
 
   private cloudStorage: CloudStorage | null = null;
@@ -141,16 +139,6 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     this.minecraftInstances = new MinecraftInstances();
     this.minecraftSessions = new MinecraftSessions();
 
-    this.minecraftBridgeEvents = new MinecraftBridgeEvents(
-      this.settings,
-      (instanceId) => {
-        const profileId = instanceId
-          ? this.minecraftManager?.profileIdForInstance(instanceId)
-          : undefined;
-        return profileId ? this.getRuntime(profileId).profileKey : undefined;
-      },
-    );
-
     this.minecraftBridgeManager = new MinecraftBridgeManager(
       this.minecraftInstances,
       this.minecraftSessions,
@@ -160,7 +148,6 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
           : undefined;
         return profileId ? this.getRuntime(profileId).activeBots : undefined;
       },
-      this.minecraftBridgeEvents,
     );
 
     this.on('PROGRESS_UPDATE', (progress, script) => {

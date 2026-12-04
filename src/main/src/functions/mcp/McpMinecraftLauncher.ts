@@ -1,17 +1,25 @@
 import type ScriptHandler from '../ScriptHandler';
 import { McpInputError } from '../../../../common/mcp';
 import type { LaunchMinecraftOptions } from '../../types';
+import { selectedInstallation } from '../../../../common/launcher';
 
 export class McpMinecraftLauncher {
   constructor(private readonly scriptHandler: ScriptHandler) {}
 
+  private get manager() {
+    return this.scriptHandler.minecraftManager;
+  }
+
+  private installationId(id?: string) {
+    return id ?? selectedInstallation(this.manager.launcherSettings).id;
+  }
+
   status() {
     const instances = this.scriptHandler.minecraftInstances.list();
     const clients = this.scriptHandler.minecraftBridgeManager.getClients();
-    const options = this.scriptHandler.settings.shared.launcherOptions ?? null;
-    const lastCrash = this.scriptHandler.minecraftManager.getLastCrash();
+    const lastCrash = this.manager.getLastCrash();
     return {
-      options,
+      launcher: this.manager.launcherSettings,
       instances: Object.values(instances),
       connectedClients: clients.map((c) => ({
         clientId: c.clientId,
@@ -33,10 +41,8 @@ export class McpMinecraftLauncher {
     };
   }
 
-  mods(version?: string) {
-    const v = version || this.scriptHandler.settings.shared.launcherOptions?.version;
-    if (!v) throw new McpInputError('Provide version (e.g. "1.21.4").', { field: 'version' });
-    return { version: v, ...this.scriptHandler.minecraftManager.listMinecraftMods(v) };
+  mods(installationId?: string) {
+    return this.manager.listInstallationMods(this.installationId(installationId));
   }
 
   async searchMods(args: { query: string; version?: string; type?: 'mod' | 'modpack'; limit?: number }) {
@@ -60,56 +66,56 @@ export class McpMinecraftLauncher {
     };
   }
 
-  async installMod(args: { modId: string; version: string; type?: 'mod' | 'modpack'; isProject?: boolean; loader?: string }) {
-    await this.scriptHandler.minecraftManager.addMinecraftMods({
+  installMod(args: { modId: string; installationId?: string; type?: 'mod' | 'modpack'; isProject?: boolean }) {
+    return this.manager.addInstallationMod({
+      installationId: this.installationId(args.installationId),
       modId: args.modId,
       type: args.type ?? 'mod',
-      version: args.version,
       isProject: args.isProject ?? true,
-      loader: args.loader ?? 'fabric',
     });
-    return { installed: true, modId: args.modId, version: args.version, mods: this.scriptHandler.minecraftManager.listMinecraftMods(args.version) };
   }
 
-  async removeMod(args: { modId: string; version: string; type?: 'mod' | 'modpack'; isProject?: boolean; loader?: string }) {
-    await this.scriptHandler.minecraftManager.removeMinecraftMod({
+  removeMod(args: { modId: string; installationId?: string; type?: 'mod' | 'modpack' }) {
+    return this.manager.removeInstallationMod({
+      installationId: this.installationId(args.installationId),
       modId: args.modId,
       type: args.type ?? 'mod',
-      version: args.version,
-      isProject: args.isProject ?? true,
-      loader: args.loader ?? 'fabric',
     });
-    return { removed: true, modId: args.modId, version: args.version, mods: this.scriptHandler.minecraftManager.listMinecraftMods(args.version) };
   }
 
-  configure(options: Partial<LaunchMinecraftOptions>) {
-    const current = this.scriptHandler.settings.shared.launcherOptions ?? {
-      gamemode: null,
-      username: '',
-      version: '1.21.11',
+  /** Picks the alt and installation to play, and edits that installation's version or memory. */
+  configure(options: { installationId?: string; username?: string; version?: string; ram?: number }) {
+    const launcher = this.manager.launcherSettings;
+    const id = this.installationId(options.installationId);
+    if (!launcher.installations.some((i) => i.id === id)) {
+      throw new McpInputError('Unknown installationId; see status.', { field: 'installationId' });
+    }
+    const next = {
+      ...launcher,
+      selected: id,
+      ...(options.username !== undefined ? { username: options.username } : {}),
+      installations: launcher.installations.map((i) =>
+        i.id === id
+          ? {
+              ...i,
+              ...(options.version !== undefined ? { version: options.version } : {}),
+              ...(options.ram !== undefined ? { maxMemoryMB: options.ram } : {}),
+            }
+          : i,
+      ),
     };
-    const next: LaunchMinecraftOptions = { ...current, ...options };
-    this.scriptHandler.settings.updateShared({ launcherOptions: next });
-    return { options: next };
+    this.scriptHandler.settings.updateShared({ launcherOptions: next }, true);
+    return { launcher: next };
   }
 
-  async launch(
-    options: Partial<LaunchMinecraftOptions>,
+  launch(
+    options: Partial<Pick<LaunchMinecraftOptions, 'installationId' | 'username' | 'version'>>,
     profile?: { profileId: number; profileKey: string },
   ) {
-    const current = this.scriptHandler.settings.shared.launcherOptions ?? {
-      gamemode: null,
-      username: '',
-      version: '1.21.11',
-    };
-    const merged: LaunchMinecraftOptions = { ...current, ...options };
-    if (!merged.username) {
+    if (!options.username && !this.manager.launcherSettings.username) {
       throw new McpInputError('Provide username (an alt name) to launch Minecraft.', { field: 'username' });
     }
-    if (!merged.version) {
-      throw new McpInputError('Provide version (e.g. "1.21.4") to launch Minecraft.', { field: 'version' });
-    }
-    return this.scriptHandler.minecraftManager.launchMinecraft(merged, profile);
+    return this.manager.launchMinecraft(options as LaunchMinecraftOptions, profile);
   }
 
   async stop(instanceId: string, profileId: number) {

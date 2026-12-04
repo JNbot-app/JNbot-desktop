@@ -19,7 +19,7 @@ import ActiveScripts from '../components/dashboard/ActiveScripts';
 import PlayerStats from '../components/dashboard/PlayerStats';
 import DashboardScripts from '../components/dashboard/profileScripts/DashboardScripts';
 import Chains from '../components/dashboard/scriptChain/Chains';
-import PlayMcCard from '../components/mcLauncher/PlayMcCard';
+import QuickPlayCard from '../components/mcLauncher/QuickPlayCard';
 import DashboardExtension from '../components/dashboard/DashboardExtension';
 // import McLauncher from '../components/dashboard/McLauncher';
 
@@ -81,7 +81,7 @@ const Dashboard: React.FC = () => {
               <SectionHeading>Other</SectionHeading>
               <Row gutter={[16, 16]}>
                 <Col span={halfSpan}>
-                  <PlayMcCard />
+                  <QuickPlayCard />
                 </Col>
                 <Col span={halfSpan}>
                   <PlayerStats />

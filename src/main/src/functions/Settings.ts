@@ -25,10 +25,7 @@ import zlib from 'zlib';
 import fs from './storage/portableFs';
 import { promisify } from 'util';
 import EventEmitter from 'node:events';
-import {
-  MinecraftLauncherTypes,
-  Themes,
-} from '../../../common/CommonEnums';
+import { Themes } from '../../../common/CommonEnums';
 import { STATIC_JNDATA } from '../../../common/jndata';
 import { getServerMeta } from '../../../common/serverInfo';
 import { migrateLegacySettings } from './storage/migrateSettings';
@@ -44,6 +41,10 @@ import { normalizePermissions } from '../../../common/clientPermissions';
 import { removeMinecraftAuth } from './minecraft/MinecraftAccountService';
 import { devicePath, portablePath, portableRoot } from './storage/portablePaths';
 import { migrateLauncherOptions } from './storage/migrateLauncherOptions';
+import {
+  defaultLauncherSettings,
+  normalizeLauncherSettings,
+} from '../../../common/launcher';
 import { migrateLegacyTriggers } from '../../../common/triggers';
 import { sharedAltLookup, type AltRename } from '../../../common/sharedAlts';
 
@@ -146,7 +147,8 @@ class Settings_ extends EventEmitter {
     );
     this.launcherStorage = new StorageModule(
       devicePath('launcherOptions.json'),
-      generateLauncherOptions,
+      defaultLauncherSettings,
+      { afterRead: normalizeLauncherSettings },
     );
 
     // 4. Remember the bootstrap profile without opening its profile store.
@@ -482,7 +484,9 @@ class Settings_ extends EventEmitter {
       normalizedShared.launcherOptions &&
       normalizedShared.launcherOptions !== this.launcherStorage.get()
     ) {
-      this.launcherStorage.set(normalizedShared.launcherOptions);
+      this.launcherStorage.set(
+        normalizeLauncherSettings(normalizedShared.launcherOptions),
+      );
     }
     delete normalizedShared.launcherOptions;
 
@@ -1101,18 +1105,6 @@ function generateShared(): SharedSettings {
     devices: [],
     pluginMetadata: {},
     version: SHARED_VERSION,
-  };
-}
-
-function generateLauncherOptions(): NonNullable<SharedSettings['launcherOptions']> {
-  return {
-    username: '',
-    version: '1.21.11',
-    launcherFlags: MinecraftLauncherTypes.JNBOT_CLIENT,
-    minMemoryMB: 512,
-    maxMemoryMB: 2048,
-    window: { fullscreen: false },
-    gamemode: 'SkyblockDream',
   };
 }
 

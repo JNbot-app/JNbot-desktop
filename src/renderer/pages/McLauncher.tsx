@@ -1,211 +1,130 @@
-import React, { useState, useMemo } from 'react';
-import { Tabs, Typography, theme as antTheme } from 'antd';
-import { FaPlay, FaCube, FaCog } from 'react-icons/fa';
-import LauncherBackground from '../components/mcLauncher/LauncherBackground';
-import PlayTab from '../components/mcLauncher/tabs/PlayTab';
-import VersionsTab from '../components/mcLauncher/tabs/VersionsTab';
-import InstallationsTab from '../components/mcLauncher/tabs/ModInstallationsTab';
-import SettingsTab from '../components/mcLauncher/tabs/SettingsTab';
-import {
-  useSettingsStore,
-  RootState,
-  setLauncherOptions,
-} from '../redux/settings';
-import { LaunchMinecraftOptions } from '../../main/src/types';
-import { MinecraftLauncherTypes } from '../../common/CommonEnums';
-import useAppApi from '../hooks/useAppApi';
-import { useVersions } from '../hooks/useVersions';
-import { MdExtension } from 'react-icons/md';
+import React, { useMemo } from 'react';
+import { Flex, Grid, Typography, theme } from 'antd';
+import InstallationRail from '../components/mcLauncher/InstallationRail';
+import AccountButton from '../components/mcLauncher/AccountButton';
+import AltShowcase from '../components/mcLauncher/AltShowcase';
+import ServerButton from '../components/mcLauncher/ServerButton';
+import PlayButton from '../components/mcLauncher/PlayButton';
+import InstallationDock from '../components/mcLauncher/InstallationDock';
+import RunningClients from '../components/mcLauncher/RunningClients';
+import ModsPanel from '../components/mcLauncher/ModsPanel';
+import InstallationPanel from '../components/mcLauncher/InstallationPanel';
+import VersionScene from '../components/mcLauncher/VersionScene';
+import TargetPicker from '../components/mcLauncher/TargetPicker';
+import { useLauncherSettings } from '../hooks/useLauncherSettings';
+import { usePageTabs, usePanelContext } from '../components/other/botSideBar/SidePanelContextProvider';
+
+const MODS_TAB = 'launcher-mods';
+const INSTALLATION_TAB = 'launcher-installation';
 
 const McLauncher: React.FC = () => {
-  const { token } = antTheme.useToken();
-  const { message } = useAppApi();
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
+  const { setPanel } = usePanelContext();
+  const { launcher, installation, update, addInstallation } = useLauncherSettings();
+  // The skin needs room beside the controls; narrow windows get the compact picker.
+  const wide = !!screens.lg;
+  const roomy = !!screens.md;
 
-  const [activeTab, setActiveTab] = useState('play');
-
-  const launcherOptions = useSettingsStore(
-    (state: RootState) =>
-      state.launcherOptions ??
-      ({
-        username: '',
-        version: '1.21.11',
-        launcherFlags: MinecraftLauncherTypes.JNBOT_CLIENT,
-        minMemoryMB: 512,
-        maxMemoryMB: 2048,
-        window: {
-          fullscreen: false,
-        },
-        gamemode: '',
-      } satisfies LaunchMinecraftOptions),
+  usePageTabs(
+    useMemo(
+      () => ({
+        extraTabs: [
+          { key: MODS_TAB, label: 'Mods', content: <ModsPanel /> },
+          { key: INSTALLATION_TAB, label: 'Installation', content: <InstallationPanel /> },
+        ],
+      }),
+      [],
+    ),
   );
+  const openTab = (tab: string) => setPanel({ active: true, tab });
+  const pickAlt = (username: string) => update({ username });
 
-  const selectedVersion = {
-    id: launcherOptions?.version ?? '1.21.11',
-    launcherFlags:
-      launcherOptions?.launcherFlags ?? MinecraftLauncherTypes.JNBOT_CLIENT,
-  };
-
-  // Event handlers for version, account, and gamemode selection
-  const updateSelectedVersion = (selection: {
-    versionId: string;
-    launcherFlags: number;
-  }) => {
-    setLauncherOptions({
-      ...launcherOptions,
-      version: selection.versionId,
-      launcherFlags: selection.launcherFlags,
-    });
-  };
-
-  const { versions, versionsLoading } = useVersions({
-    selectedVersionId: selectedVersion?.id,
-    selectedLauncherFlags: selectedVersion?.launcherFlags as
-      | MinecraftLauncherTypes
-      | undefined,
-    onVersionSelect: updateSelectedVersion,
-    message,
-  });
-
-  const selectedVersionData = useMemo(
-    () =>
-      versions.find(
-        (v) =>
-          v.id === selectedVersion?.id &&
-          v.launcherType ===
-            (selectedVersion?.launcherFlags as
-              | MinecraftLauncherTypes
-              | undefined),
-      ),
-    [versions, selectedVersion?.id, selectedVersion?.launcherFlags],
-  );
-
-  const onLauncherOptionsChange = (
-    options: Partial<LaunchMinecraftOptions>,
-  ) => {
-    setLauncherOptions({
-      ...launcherOptions,
-      ...options,
-    });
-  };
-
-  // Tab items using extracted components
-  const tabItems = [
-    {
-      key: 'play',
-      label: (
-        <span>
-          <FaPlay style={{ marginRight: 8 }} />
-          Play
-        </span>
-      ),
-      children: <PlayTab versions={versions} />,
-    },
-    {
-      key: 'versions',
-      label: (
-        <span>
-          <FaCube style={{ marginRight: 8 }} />
-          Versions
-        </span>
-      ),
-      children: (
-        <VersionsTab
-          versions={versions}
-          versionsLoading={versionsLoading}
-          selectedVersion={selectedVersion}
-          onSelect={updateSelectedVersion}
-        />
-      ),
-    },
-    {
-      key: 'installations',
-      label: (
-        <span>
-          <MdExtension size={18} style={{ marginRight: 8 }} />
-          Mods
-        </span>
-      ),
-      children: (
-        <InstallationsTab
-          canManageMods={!!(launcherOptions?.username && selectedVersion?.id)}
-          mcVersion={selectedVersion.id}
-          loader={selectedVersion.launcherFlags}
-        />
-      ),
-    },
-    {
-      key: 'settings',
-      label: (
-        <span>
-          <FaCog style={{ marginRight: 8 }} />
-          Settings
-        </span>
-      ),
-      children: (
-        <SettingsTab
-          launcherOptions={launcherOptions}
-          onLauncherOptionsChange={onLauncherOptionsChange}
-        />
-      ),
-    },
-  ];
+  const bg = token.colorBgLayout;
 
   return (
-    <LauncherBackground imageUrl={selectedVersionData?.backgroundImage}>
+    <Flex style={{ position: 'relative', height: '100%', overflow: 'hidden', background: token.colorBgLayout }}>
+      <VersionScene version={installation.version} animated fade />
+      {/* Darkens the world just where text and the skin sit, so both stay readable. */}
       <div
-        className="mc-launcher-container"
-        style={{ padding: 24, height: '100%', overflowY: 'auto' }}
-      >
-        <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-          <div
-            className="mc-launcher-header"
-            style={{ marginBottom: 24, animation: 'fadeIn 0.6s ease-out' }}
-          >
-            <Typography.Title
-              level={2}
-              style={{
-                margin: 0,
-                color: token.colorTextLightSolid,
-                textShadow: `2px 2px 8px ${token.colorBgMask}`,
-                fontWeight: 700,
-                letterSpacing: '2px',
-              }}
-            >
-              MINECRAFT LAUNCHER{' '}
-            </Typography.Title>
-            <Typography.Text
-              style={{
-                color: token.colorTextLightSolid,
-                textShadow: `1px 1px 4px ${token.colorBgMask}`,
-                fontSize: 14,
-                letterSpacing: '1px',
-                opacity: 0.9,
-              }}
-            >
-              Java Edition
-            </Typography.Text>
-          </div>
+        aria-hidden
+        style={{
+          position: 'absolute',
+          inset: 0,
+          pointerEvents: 'none',
+          background: `linear-gradient(90deg, ${bg}b3 0%, ${bg}66 30%, ${bg}00 60%)`,
+        }}
+      />
+      <InstallationRail
+        installations={launcher.installations}
+        selected={installation.id}
+        onSelect={(selected) => update({ selected })}
+        onAdd={() => {
+          addInstallation();
+          openTab(INSTALLATION_TAB);
+        }}
+      />
 
-          <Tabs
-            activeKey={activeTab}
-            onChange={setActiveTab}
-            items={tabItems}
-            size="large"
-            style={{
-              backgroundColor: 'transparent',
-            }}
-            tabBarStyle={{
-              backgroundColor: `${token.colorBgContainer}dd`,
-              backdropFilter: 'blur(10px)',
-              padding: '0 16px',
-              borderRadius: token.borderRadiusLG,
-              border: `1px solid ${token.colorBorderSecondary}`,
-              marginBottom: 24,
-            }}
-          />
-        </div>
-      </div>
-    </LauncherBackground>
+      <Flex
+        vertical
+        gap={token.marginLG}
+        style={{
+          position: 'relative',
+          flex: 1,
+          minWidth: 0,
+          padding: roomy
+            ? `${token.paddingLG}px ${token.paddingXL}px ${token.paddingXL + token.paddingSM}px`
+            : `${token.padding}px ${token.paddingMD}px`,
+        }}
+      >
+        <Flex justify="space-between" align="center" gap={token.margin} style={{ minHeight: 40 }}>
+          <RunningClients />
+          {!wide && (
+            <div style={{ marginInlineStart: 'auto' }}>
+              <AccountButton size="middle" username={launcher.username} onSelect={pickAlt} />
+            </div>
+          )}
+        </Flex>
+
+        <Flex flex={1} align="flex-end" justify="space-between" gap={token.marginXL} style={{ minHeight: 0 }}>
+          <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
+            <Flex vertical gap={token.marginSM}>
+              <Typography.Title
+                level={1}
+                ellipsis
+                style={{
+                  margin: 0,
+                  fontSize: roomy ? 56 : 36,
+                  lineHeight: 1.1,
+                  letterSpacing: -1,
+                  textShadow: `0 2px 24px ${bg}, 0 1px 2px ${bg}`,
+                }}
+              >
+                {installation.name}
+              </Typography.Title>
+              <TargetPicker installation={installation} />
+            </Flex>
+            <Flex gap={token.marginSM} wrap align="center">
+              <PlayButton installationId={installation.id} username={launcher.username} />
+              <ServerButton value={launcher.server} onChange={(server) => update({ server })} />
+              <InstallationDock
+                installation={installation}
+                onOpenMods={() => openTab(MODS_TAB)}
+                onOpenSettings={() => openTab(INSTALLATION_TAB)}
+              />
+            </Flex>
+          </Flex>
+
+          {wide && (
+            <AltShowcase
+              username={launcher.username}
+              onSelect={pickAlt}
+              height={screens.xl ? 280 : 220}
+            />
+          )}
+        </Flex>
+      </Flex>
+    </Flex>
   );
 };
 

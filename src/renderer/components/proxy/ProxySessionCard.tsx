@@ -107,7 +107,6 @@ const ProxySessionCard: React.FC<ProxySessionCardProps> = ({
         username: session.account,
         version: session.version,
         server: `127.0.0.1:${port}`,
-        gamemode: null,
       } satisfies LaunchMinecraftOptions);
     } catch (error) {
       message.error(

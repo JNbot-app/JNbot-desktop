@@ -9,6 +9,7 @@ import {
 import type { AltWithData, ServerAltInfo } from '../../src/main/src/types';
 import { makeEmptyProfile } from '../../src/common/profiles';
 import { normalizePermissions } from '../../src/common/clientPermissions';
+import { normalizeLauncherSettings } from '../../src/common/launcher';
 
 // Settings.fetchJNdata() hits GitHub on boot. Stub axios so tests never touch
 // the network — the real code already falls back to bundled defaults on error.
@@ -213,7 +214,7 @@ describe('Settings_ remote access devices', () => {
   test('applies a renderer field update without replacing unrelated shared state', () => {
     const { instance } = bootSettings();
     const alts = [{ username: 'Steve', UID: null }];
-    const launcherOptions = { username: 'Steve', version: '1.21.11' };
+    const launcherOptions = normalizeLauncherSettings({ username: 'Steve' });
     instance.updateShared({ alts, launcherOptions });
 
     instance.updateShared({ pluginMetadata: { example: {} } });

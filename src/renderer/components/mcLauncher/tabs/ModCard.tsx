@@ -1,9 +1,5 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
-import {
-  AppstoreOutlined,
-  DeleteOutlined,
-  PlusOutlined,
-} from '@ant-design/icons';
+import type { MouseEvent, ReactNode } from 'react';
+import { AppstoreOutlined } from '@ant-design/icons';
 import {
   Avatar,
   Button,
@@ -14,7 +10,6 @@ import {
   Typography,
   theme,
 } from 'antd';
-import type { ModInfo, ModpackInfo } from '../../../../main/src/types';
 
 export interface MinecraftContentCardProps {
   title: string;
@@ -144,56 +139,3 @@ export const MinecraftContentCard = ({
     </Card>
   );
 };
-
-interface ModCardProps {
-  modInfo: ModInfo | ModpackInfo;
-  type: 'mod' | 'modpack';
-  isActive: boolean;
-  onAdd: (modId: string, type: 'mod' | 'modpack') => Promise<void>;
-  onRemove: (modId: string, type: 'mod' | 'modpack') => Promise<void>;
-  onClick: () => void;
-  canManage: boolean;
-}
-
-const ModCard = ({
-  modInfo,
-  type,
-  isActive,
-  onAdd,
-  onRemove,
-  onClick,
-  canManage,
-}: ModCardProps) => {
-  const [actionLoading, setActionLoading] = useState(false);
-
-  const handleAction = async () => {
-    setActionLoading(true);
-    try {
-      if (isActive) await onRemove(modInfo.id, type);
-      else await onAdd(modInfo.id, type);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  return (
-    <MinecraftContentCard
-      title={modInfo.name}
-      iconUrl={modInfo.iconUrl}
-      category={type === 'modpack' ? 'Modpack' : 'Mod'}
-      metadata={`Minecraft ${modInfo.mcVersion}`}
-      status={isActive ? <Tag color="success">Active</Tag> : undefined}
-      actionLabel={canManage ? (isActive ? 'Deactivate' : 'Use') : undefined}
-      actionIcon={
-        canManage ? isActive ? <DeleteOutlined /> : <PlusOutlined /> : undefined
-      }
-      actionDanger={isActive}
-      actionPrimary={!isActive}
-      actionLoading={actionLoading}
-      onAction={handleAction}
-      onClick={onClick}
-    />
-  );
-};
-
-export default ModCard;

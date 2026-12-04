@@ -1647,7 +1647,7 @@ export class McpManager {
     }
     if (mode === 'mods') {
       this.assertObserve(client);
-      return this.mcLauncher.mods(args.version as string | undefined);
+      return this.mcLauncher.mods(args.installationId as string | undefined);
     }
     if (mode === 'search_mods') {
       this.assertObserve(client);
@@ -1666,13 +1666,13 @@ export class McpManager {
     const profileKey = args.profileKey as string | undefined;
     const runtime = profileKey ? this.runtimeFor(client, profileKey) : undefined;
     const summary = mode === 'launch'
-      ? `Launch Minecraft ${args.version ?? ''} as ${args.username ?? 'saved alt'}`.trim()
+      ? `Launch Minecraft as ${args.username ?? 'saved alt'}`
       : mode === 'stop'
         ? `Stop Minecraft instance ${args.instanceId}`
         : mode === 'install_mod'
-          ? `Install ${args.type ?? 'mod'} ${args.modId} for MC ${args.version}`
+          ? `Install ${args.type ?? 'mod'} ${args.modId}`
           : mode === 'remove_mod'
-            ? `Remove ${args.type ?? 'mod'} ${args.modId} from MC ${args.version}`
+            ? `Remove ${args.type ?? 'mod'} ${args.modId}`
             : 'Update Minecraft launcher settings';
 
     return this.submit(
@@ -1684,39 +1684,33 @@ export class McpManager {
       async () => {
         if (mode === 'configure') {
           return this.mcLauncher.configure({
-            ...(args.version !== undefined ? { version: String(args.version) } : {}),
-            ...(args.username !== undefined ? { username: String(args.username) } : {}),
-            ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
-            ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
-            ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+            installationId: args.installationId as string | undefined,
+            username: args.username as string | undefined,
+            version: args.version as string | undefined,
+            ram: args.ram as number | undefined,
           });
         }
         if (mode === 'install_mod') {
           return this.mcLauncher.installMod({
             modId: String(args.modId),
-            version: String(args.version),
+            installationId: args.installationId as string | undefined,
             type: args.type as 'mod' | 'modpack' | undefined,
             isProject: args.isProject as boolean | undefined,
-            loader: args.loader as string | undefined,
           });
         }
         if (mode === 'remove_mod') {
           return this.mcLauncher.removeMod({
             modId: String(args.modId),
-            version: String(args.version),
+            installationId: args.installationId as string | undefined,
             type: args.type as 'mod' | 'modpack' | undefined,
-            isProject: args.isProject as boolean | undefined,
-            loader: args.loader as string | undefined,
           });
         }
         if (mode === 'launch') {
           return this.mcLauncher.launch(
             {
-              ...(args.version !== undefined ? { version: String(args.version) } : {}),
-              ...(args.username !== undefined ? { username: String(args.username) } : {}),
-              ...(args.gamemode !== undefined ? { gamemode: args.gamemode as string | null } : {}),
-              ...(args.ram !== undefined ? { ram: Number(args.ram) } : {}),
-              ...(args.autoJoin !== undefined ? { autoJoin: Boolean(args.autoJoin) } : {}),
+              installationId: args.installationId as string | undefined,
+              username: args.username as string | undefined,
+              version: args.version as string | undefined,
             },
             runtime ? { profileId: runtime.profileId, profileKey: runtime.profileKey } : undefined,
           );

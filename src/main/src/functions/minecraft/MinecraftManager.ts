@@ -1,9 +1,7 @@
 import type {
   AltWithData,
   LaunchMinecraftOptions,
-  ModInfo,
   ModList,
-  ModpackInfo,
   MinecraftLaunchLogSnapshot,
 } from '../../types';
 import MinecraftLauncher from './MinecraftLauncher';
@@ -22,6 +20,15 @@ import { SearchProjectOptions } from '@xmcl/modrinth';
 import { backendMessaging } from '../../messaging';
 import { MinecraftLauncherTypes } from '../../../../common/CommonEnums';
 import { offlineUuid } from './minecraftPaths';
+import {
+  createInstallation,
+  DEFAULT_MAX_MEMORY_MB,
+  type LauncherInstallation,
+  type LauncherSettings,
+  modLoader,
+  normalizeLauncherSettings,
+  selectedInstallation,
+} from '../../../../common/launcher';
 
 const toClientAccount = (alt: AltWithData) => ({
   name: alt.username,
@@ -43,10 +50,6 @@ class MinecraftManager {
   private readonly cancelledInstances = new Set<string>();
   private readonly crashesByInstance = new Map<string, unknown>();
   private lastCrash?: { instanceId: string; crash: unknown };
-
-  private static readonly FEATURED_MODS = [
-    { projectId: 'BYfVnHa7', isModPack: true, name: 'Simply Optimized' },
-  ];
 
   constructor(
     settings: Settings_,
@@ -104,18 +107,94 @@ class MinecraftManager {
     });
 
     this.minecraftAccounts = new MinecraftAccountService();
+    this.adoptLegacyModLists();
+  }
+
+  get launcherSettings(): LauncherSettings {
+    return normalizeLauncherSettings(this.settings.shared.launcherOptions);
+  }
+
+  private saveLauncherSettings(next: LauncherSettings) {
+    this.settings.updateShared({ launcherOptions: next }, true);
+  }
+
+  private installation(id: string): LauncherInstallation {
+    const installation = this.launcherSettings.installations.find(
+      (i) => i.id === id,
+    );
+    if (!installation) throw new Error('This installation no longer exists.');
+    return installation;
+  }
+
+  private updateInstallation(
+    id: string,
+    update: (installation: LauncherInstallation) => LauncherInstallation,
+  ) {
+    const launcher = this.launcherSettings;
+    this.saveLauncherSettings({
+      ...launcher,
+      installations: launcher.installations.map((i) =>
+        i.id === id ? update(i) : i,
+      ),
+    });
+  }
+
+  /** Mods used to be turned on per Minecraft version; give each installation its version's list. */
+  private adoptLegacyModLists() {
+    const legacy = this.minecraftLauncher.modHandler.takeLegacyActive();
+    if (!legacy) return;
+    const installations = [...this.launcherSettings.installations];
+    for (const [version, lists] of Object.entries(legacy)) {
+      if (!lists.mods.length && !lists.modPacks.length) continue;
+      // Into an empty modded installation of that version, else a new one.
+      const index = installations.findIndex(
+        (i) =>
+          i.version === version &&
+          modLoader(i.launcherFlags) &&
+          !i.mods.length &&
+          !i.modPacks.length,
+      );
+      if (index >= 0) installations[index] = { ...installations[index], ...lists };
+      else
+        installations.push(
+          createInstallation({
+            version,
+            launcherFlags: MinecraftLauncherTypes.JNBOT_CLIENT,
+            ...lists,
+          }),
+        );
+    }
+    this.saveLauncherSettings({ ...this.launcherSettings, installations });
   }
 
   async launchMinecraft(
     options?: LaunchMinecraftOptions,
     profile?: { profileId: number; profileKey: string },
   ) {
+    const launcher = this.launcherSettings;
+    const selected = selectedInstallation(launcher);
+    // An explicit version (e.g. joining a proxy session) only reuses the
+    // selected installation when it matches, so its mods fit the game.
+    const installation = options?.installationId
+      ? this.installation(options.installationId)
+      : !options?.version || options.version === selected.version
+        ? selected
+        : undefined;
     const launchOptions: LaunchMinecraftOptions = {
-      ...(this.settings.shared.launcherOptions ?? {
-        gamemode: null,
-        username: '',
-        version: '1.21.11',
-      }),
+      username: launcher.username,
+      version: installation?.version ?? '',
+      launcherFlags: installation?.launcherFlags ?? MinecraftLauncherTypes.JNBOT_CLIENT,
+      maxMemoryMB: installation?.maxMemoryMB ?? DEFAULT_MAX_MEMORY_MB,
+      ...(launcher.minecraftDirectory ? { minecraftDirectory: launcher.minecraftDirectory } : {}),
+      ...(launcher.server !== undefined ? { server: launcher.server } : {}),
+      ...(installation
+        ? {
+            installationId: installation.id,
+            mods: { mods: installation.mods, modPacks: installation.modPacks },
+            window: { fullscreen: installation.fullscreen ?? false },
+            extraJvmArgs: installation.extraJvmArgs,
+          }
+        : {}),
       ...options,
     };
     if (!launchOptions.version || !launchOptions.username) {
@@ -181,6 +260,11 @@ class MinecraftManager {
         bridgeInstanceId,
         result.minecraftRoot,
       );
+      if (launchOptions.installationId)
+        this.updateInstallation(launchOptions.installationId, (i) => ({
+          ...i,
+          lastPlayed: Date.now(),
+        }));
       this.scheduleMcBridgeIdleStop();
       return result;
     } catch (err) {
@@ -286,108 +370,92 @@ class MinecraftManager {
     return this.minecraftLauncher.clearRecentLogs(bridgeInstanceId);
   }
 
-  listMinecraftMods(minecraftVersion: string): ModList {
-    return this.minecraftLauncher.modHandler.getModList(minecraftVersion);
-  }
-
-  async addMinecraftMods(params: {
-    modId: string;
-    type: 'mod' | 'modpack';
-    version: string;
-    isProject: boolean;
-    loader: string;
-  }): Promise<void> {
-    if (params.type === 'modpack') {
-      if (params.isProject) {
-        return this.minecraftLauncher.modHandler.addModPackByProjectId(
-          params.modId,
-          params.version,
-          params.loader,
-        );
-      }
-      return this.minecraftLauncher.modHandler.addModPackById(
-        params.modId,
-        params.version,
-      );
-    } else {
-      if (params.isProject) {
-        return this.minecraftLauncher.modHandler.addModByProjectId(
-          params.modId,
-          params.version,
-          params.loader,
-        );
-      }
-      return this.minecraftLauncher.modHandler.addModById(
-        params.modId,
-        params.version,
-      );
-    }
-  }
-
-  async removeMinecraftMod(params: {
-    modId: string;
-    type: 'mod' | 'modpack';
-    version: string;
-    isProject: boolean;
-    loader: string;
-  }): Promise<void> {
-    if (params.type === 'modpack') {
-      if (params.isProject) {
-        return this.minecraftLauncher.modHandler.removeModPackByProjectId(
-          params.modId,
-          params.version,
-          params.loader,
-        );
-      }
-      return this.minecraftLauncher.modHandler.removeModPack(
-        params.modId,
-        params.version,
-      );
-    } else {
-      if (params.isProject) {
-        return this.minecraftLauncher.modHandler.removeModByProjectId(
-          params.modId,
-          params.version,
-          params.loader,
-        );
-      }
-      return this.minecraftLauncher.modHandler.removeMod(
-        params.modId,
-        params.version,
-      );
-    }
-  }
-
-  async getFeaturedMods(version: string) {
-    const result = {
-      mcVersion: version,
-      mods: [] as ModInfo[],
-      modpacks: [] as ModpackInfo[],
+  listInstallationMods(installationId: string): ModList & { installationId: string } {
+    const installation = this.installation(installationId);
+    return {
+      ...this.minecraftLauncher.modHandler.getModList(installation.version, installation),
+      installationId,
     };
+  }
 
-    const promisses = MinecraftManager.FEATURED_MODS.map((mod) =>
-      Modrinth.fromProjectId(mod.projectId, version, ['fabric']),
+  /** Turns a Modrinth mod or modpack on for an installation, downloading its metadata. */
+  async addInstallationMod(params: {
+    installationId: string;
+    modId: string;
+    type: 'mod' | 'modpack';
+    isProject: boolean;
+  }) {
+    const installation = this.installation(params.installationId);
+    const loader = modLoader(installation.launcherFlags);
+    if (!loader) throw new Error(`Mods can't be added to this installation.`);
+    const id = await this.minecraftLauncher.modHandler.resolve({
+      ...params,
+      mcVersion: installation.version,
+      loader,
+    });
+    const key = params.type === 'modpack' ? 'modPacks' : 'mods';
+    this.updateInstallation(installation.id, (i) =>
+      i[key].includes(id) ? i : { ...i, [key]: [...i[key], id] },
     );
-    const projects = await Promise.all(promisses);
+    return this.listInstallationMods(installation.id);
+  }
 
-    let i = 0;
-    for (const project of projects) {
-      if (!project) {
-        console.warn(
-          `Could not fetch featured mod with project ID ${MinecraftManager.FEATURED_MODS[i].projectId} given MC version ${version}`,
-        );
-        i++;
-        continue;
-      }
+  /**
+   * Moves an installation to another version and/or loader, finding each of
+   * its mods again for the new target. Mods without a matching release are
+   * turned off; their names are returned.
+   */
+  async retargetInstallation(params: {
+    installationId: string;
+    version?: string;
+    launcherFlags?: MinecraftLauncherTypes;
+  }): Promise<{ dropped: string[] }> {
+    const installation = this.installation(params.installationId);
+    const version = params.version ?? installation.version;
+    const launcherFlags = params.launcherFlags ?? installation.launcherFlags;
+    const loader = modLoader(launcherFlags);
+    const handler = this.minecraftLauncher.modHandler;
+    const dropped: string[] = [];
 
-      if (MinecraftManager.FEATURED_MODS[i].isModPack) {
-        result.modpacks.push(project.toModPackInfo());
-      } else {
-        result.mods.push(project.toModInfo());
-      }
-      i++;
-    }
-    return result;
+    const move = async (ids: string[], type: 'mod' | 'modpack') => {
+      const moved = await Promise.all(
+        ids.map(async (id) => {
+          const info = handler.info(id, type, installation.version);
+          const name = info?.name ?? id;
+          if (!loader || !info?.projectId) return void dropped.push(name);
+          return handler
+            .resolve({ modId: info.projectId, type, isProject: true, mcVersion: version, loader })
+            .catch(() => void dropped.push(name));
+        }),
+      );
+      return moved.filter((id): id is string => !!id);
+    };
+    const [mods, modPacks] = await Promise.all([
+      move(installation.mods, 'mod'),
+      move(installation.modPacks, 'modpack'),
+    ]);
+
+    this.updateInstallation(installation.id, (i) => ({ ...i, version, launcherFlags, mods, modPacks }));
+    return { dropped };
+  }
+
+  removeInstallationMod(params: {
+    installationId: string;
+    modId: string;
+    type: 'mod' | 'modpack';
+  }) {
+    const installation = this.installation(params.installationId);
+    const ids = this.minecraftLauncher.modHandler.matchingIds(
+      params.modId,
+      params.type,
+      installation.version,
+    );
+    const key = params.type === 'modpack' ? 'modPacks' : 'mods';
+    this.updateInstallation(installation.id, (i) => ({
+      ...i,
+      [key]: i[key].filter((id) => !ids.has(id)),
+    }));
+    return this.listInstallationMods(installation.id);
   }
 
   getModProject(projectId: string) {

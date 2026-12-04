@@ -2,6 +2,7 @@ import type { Worker } from 'worker_threads';
 import type { BrowserWindow } from 'electron';
 import type Statistics from './functions/Stats';
 import type { WeeklySeries } from '../../common/statsHistory';
+import type { LauncherSettings } from '../../common/launcher';
 import type { Socket } from './functions/peer2peer/Socket';
 import type { Address } from '../../common/messaging/Address';
 import type Console from './functions/Console';
@@ -367,6 +368,10 @@ export interface DeviceObj extends Device {
 export type LaunchMinecraftOptions = {
   username: string;
   version: string;
+  /** Installation to launch; its version, loader, mods and settings fill unset fields. */
+  installationId?: string;
+  /** Active mod and modpack ids to load (from the installation). */
+  mods?: { mods: string[]; modPacks: string[] };
   /** Optional custom Minecraft root directory (e.g. an existing .minecraft). */
   minecraftDirectory?: string;
   /**
@@ -384,7 +389,6 @@ export type LaunchMinecraftOptions = {
     height?: number;
   };
 
-  gamemode: Gamemode | null;
   extraJvmArgs?: string;
   /** Server to join on start (`host:port`). Default: the profile's server. */
   server?: string;
@@ -444,7 +448,7 @@ export interface SharedSettings {
   devices: Device[];
   /** Local plugin-library metadata; intentionally separate from plugin info. */
   pluginMetadata: PluginMetadata;
-  launcherOptions?: LaunchMinecraftOptions;
+  launcherOptions?: LauncherSettings;
   /** Schema version for shared.json. */
   version: number;
 }
@@ -517,7 +521,7 @@ export class Settings extends EventEmitter {
 export type WorkerSettings = SettingsObj & {
   alts: AltWithData[];
   devices: Device[];
-  launcherOptions?: LaunchMinecraftOptions;
+  launcherOptions?: LauncherSettings;
 };
 
 export type WorkerDataType = {

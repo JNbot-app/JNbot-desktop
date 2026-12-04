@@ -13,7 +13,6 @@ import type {
   JNbotServerStatus,
   UpdateData,
   JNdataDataSection,
-  LaunchMinecraftOptions,
   MacroInfo,
   ActiveProfileObj,
 } from '../../main/src/types';
@@ -24,6 +23,7 @@ import {
 } from '../services/ActiveScriptsService';
 import { CustomProfile, mergeProfilesIntoJNdata } from '../../common/profiles';
 import { STATIC_JNDATA } from '../../common/jndata';
+import { normalizeLauncherSettings } from '../../common/launcher';
 import { getInstalledServerMeta, getServerMeta, ServerMeta } from '../../common/serverInfo';
 import { useSettingsStore, set, mergeAlts, type SettingsState } from './store';
 import type { ProfilePublication } from '../../common/messaging';
@@ -155,7 +155,8 @@ export const setShared = (shared: SharedSettings) =>
       state.alts = mergeAlts(shared.alts, state.settings.altData);
     }
     if (shared.pluginMetadata) state.pluginMetadata = shared.pluginMetadata;
-    if (shared.launcherOptions) state.launcherOptions = shared.launcherOptions;
+    if (shared.launcherOptions)
+      state.launcherOptions = normalizeLauncherSettings(shared.launcherOptions);
   });
 
 export const setActiveScript = (payload: ActiveScriptsType) =>
@@ -410,9 +411,6 @@ export const selectActiveBots = (state: SettingsState): ActiveBotsType =>
 export const selectNotifications = (state: SettingsState) =>
   state.notifications;
 
-export const selectLauncherOptions = (
-  state: SettingsState,
-): LaunchMinecraftOptions | null => state.launcherOptions;
 
 /**
  * reselect-style single-slot memoizer. Recomputes only when one of the

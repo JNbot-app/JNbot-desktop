@@ -57,9 +57,10 @@ export type ModSettings = {
       [modpackId: string]: ModpackInfo
     };
   };
-  active: {
-    [mcVersion: string]: {mods: string[], modPacks: string[]} // active 
-  }
+  /** Pre-installation active lists per version; moved onto installations once. */
+  active?: {
+    [mcVersion: string]: { mods: string[]; modPacks: string[] };
+  };
 };
 
 export interface ModpackIndex {

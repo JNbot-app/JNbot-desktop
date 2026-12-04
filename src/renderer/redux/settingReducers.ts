@@ -12,7 +12,6 @@ import type {
   ServerAltInfo,
   SettingsObj,
   SettingsPatch,
-  LaunchMinecraftOptions,
   SharedSettingsUpdate,
 } from '../../main/src/types';
 import { set, useSettingsStore, type SettingsState } from './store';
@@ -20,6 +19,7 @@ import type { ServerTypes } from '../../main/src/types';
 import type { AltUpdates } from '../components/other/AltUpdateRequests';
 import { persistSelectedProfileKey } from './profileSelection';
 import { isProfileSpecificSetting } from '../../common/appSettingsSchema';
+import type { LauncherSettings } from '../../common/launcher';
 import { sharedAltLookup, type AltRename } from '../../common/sharedAlts';
 import {
   DEFAULT_PRESET,
@@ -607,9 +607,8 @@ export const setTagAlts = ({
     pushSettings(state, [{ path: ['altTags'] }]);
   });
 
-export const setLauncherOptions = (data: LaunchMinecraftOptions) =>
+export const setLauncherOptions = (data: LauncherSettings) =>
   set((state) => {
-    if (!data) return console.error('No launcher options provided');
     state.launcherOptions = data;
     pushShared({ launcherOptions: data });
   });

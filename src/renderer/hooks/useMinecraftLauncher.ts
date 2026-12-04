@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { MinecraftLauncherTypes } from '../../common/CommonEnums';
 import type {
-  Gamemode,
   LaunchMinecraftOptions,
   MinecraftLaunchLogSnapshot,
 } from '../../main/src/types';
@@ -18,10 +16,8 @@ import {
 } from './launcherState';
 
 interface UseMinecraftLauncherProps {
-  selectedAccount: string;
-  selectedVersion: { id: string; launcherFlags: number } | null;
-  selectedGamemode: Gamemode | null;
-  minecraftDirectory: string;
+  installationId: string;
+  username: string;
   message: {
     warning: (_content: string) => void;
     info: (_content: string) => void;
@@ -33,10 +29,8 @@ const currentBridgeInstanceId = (state: LauncherState): string | null =>
   state.kind === 'idle' ? null : state.bridgeInstanceId;
 
 export const useMinecraftLauncher = ({
-  selectedAccount,
-  selectedVersion,
-  selectedGamemode,
-  minecraftDirectory,
+  installationId,
+  username,
   message,
 }: UseMinecraftLauncherProps) => {
   const [launchState, dispatch] = useReducer(
@@ -104,11 +98,10 @@ export const useMinecraftLauncher = ({
   }, []);
 
   const handlePlay = useCallback(async () => {
-    if (!selectedAccount) {
-      message.warning('Please select an account first');
+    if (!username) {
+      message.warning('Pick an account first');
       return;
     }
-    if (!selectedVersion) return;
 
     const bridgeInstanceId = crypto.randomUUID();
     dispatch({ type: 'request', bridgeInstanceId });
@@ -116,23 +109,12 @@ export const useMinecraftLauncher = ({
     setIsCrashReportOpen(false);
 
     try {
-      message.info(
-        `Launching Minecraft ${selectedVersion.id} with ${selectedAccount}...`,
-      );
-
-      const options: LaunchMinecraftOptions = {
-        username: selectedAccount,
-        version: selectedVersion.id,
+      // The main process fills version, loader, mods and settings from the installation.
+      const options: Partial<LaunchMinecraftOptions> = {
+        installationId,
+        username,
         bridgeInstanceId,
-        launcherFlags:
-          selectedVersion.launcherFlags ?? MinecraftLauncherTypes.VANILLA,
-        gamemode: selectedGamemode,
-        minecraftDirectory: minecraftDirectory || undefined,
-        minMemoryMB: 512,
-        maxMemoryMB: 2048,
-        window: { fullscreen: false },
       };
-
       await window.ipcRenderer.get('LAUNCH_MINECRAFT', options);
     } catch (error: unknown) {
       const errorMessage =
@@ -140,13 +122,7 @@ export const useMinecraftLauncher = ({
       dispatch({ type: 'request-failed', message: errorMessage });
       message.error(errorMessage);
     }
-  }, [
-    selectedAccount,
-    selectedVersion,
-    selectedGamemode,
-    minecraftDirectory,
-    message,
-  ]);
+  }, [installationId, username, message]);
 
   const openLogs = useCallback(async () => {
     logsOpenRef.current = true;
