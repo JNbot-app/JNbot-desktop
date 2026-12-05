@@ -49,7 +49,7 @@ const renderModal = (onSave: jest.Mock, overrides: Partial<MacroInfo> = {}) =>
 test('renaming an AI-made plugin saves the new name and keeps its description', async () => {
   const onSave = jest.fn();
   renderModal(onSave);
-  fireEvent.change(screen.getByLabelText('Plugin Name'), {
+  fireEvent.change(screen.getByLabelText('Name'), {
     target: { value: '  Renamed (AI) plugin!  ' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));

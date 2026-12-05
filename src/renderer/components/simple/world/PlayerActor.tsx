@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Popover, theme } from 'antd';
+import { DownOutlined } from '@ant-design/icons';
 import { AltGrid } from '../../mcLauncher/AccountButton';
 import BotModel, { P } from './BotModel';
 import { lookHead, turnModel, useLife, type Spot } from './BotActor';
@@ -30,36 +31,50 @@ const PlayerActor: React.FC<{
 
   return (
     <div className="jn-actor" style={{ transform: `translate(${spot.x}px, ${spot.y}px)` }}>
-      <Popover
-        open={open}
-        onOpenChange={onOpenChange}
-        trigger="click"
-        placement="top"
-        destroyOnHidden
-        content={
-          <AltGrid
-            username={username}
-            onSelect={(name) => {
-              onOpenChange(false);
-              onPick(name);
-            }}
-          />
+      <div
+        className={`jn-bot${launching ? '' : ' jn-you'}${open ? ' jn-open' : ''}`}
+        data-world="player"
+        style={
+          {
+            left: -8 * P,
+            top: -32 * P,
+            width: 16 * P,
+            height: 32 * P,
+            '--jn-pill-bg': `${token.colorBgContainer}e6`,
+            '--jn-pill-text': token.colorText,
+            '--jn-pill-border': token.colorBorderSecondary,
+            '--jn-pill-accent': token.colorPrimary,
+            '--jn-pill-on-accent': token.colorBgContainer,
+          } as React.CSSProperties
         }
       >
-        <div
-          className={`jn-bot${launching ? '' : ' jn-you'}${open ? ' jn-open' : ''}`}
-          data-world="player"
-          style={{ left: -8 * P, top: -32 * P, width: 16 * P, height: 32 * P }}
+        <span className="jn-shadow" />
+        {/* Looks like the app's account picker, so it reads as one. The picker hangs off it, whether you click it or yourself. */}
+        <Popover
+          open={open}
+          onOpenChange={onOpenChange}
+          trigger="click"
+          placement="top"
+          destroyOnHidden
+          content={
+            <AltGrid
+              username={username}
+              onSelect={(name) => {
+                onOpenChange(false);
+                onPick(name);
+              }}
+            />
+          }
         >
-          <span className="jn-shadow" />
-          <span className="jn-nameplate" style={{ background: token.colorBgSpotlight, color: token.colorTextLightSolid }}>
+          <span className="jn-picker">
             {username || 'Pick an alt'}
+            <DownOutlined />
           </span>
-          <div className="jn-view">
-            <BotModel ref={model} username={username || 'MHF_Steve'} />
-          </div>
+        </Popover>
+        <div className="jn-view">
+          <BotModel ref={model} username={username || 'MHF_Steve'} />
         </div>
-      </Popover>
+      </div>
     </div>
   );
 };

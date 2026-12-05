@@ -12,6 +12,7 @@ import HomeDock from './HomeDock';
 import { Press, onWorld } from './ui';
 import { useRunnables, type Runnable } from './useRunnables';
 import { useRunState } from './useRunState';
+import { dragAction } from './dropAction';
 
 /** The run controls that take the options button's place. */
 const STEPS = ScriptControl.PREVIOUS | ScriptControl.SKIP | ScriptControl.PAUSE | ScriptControl.RESUME;
@@ -45,10 +46,12 @@ const ShelfTile: React.FC<{ runnable: Runnable; active: boolean; onPick: () => v
   const { info } = useResolvedScript(runnable.script, runnable.info);
   const { running } = useRunState(info ?? undefined);
   const name = info?.name ?? runnable.script.pluginId ?? '';
+  const action = info?.scriptType === 'action' || info?.scriptType === 'botExtension';
 
   return (
     <button
       type="button"
+      {...(action && info ? dragAction(info.pluginId) : undefined)}
       className="sp-press"
       aria-pressed={active}
       aria-label={running ? `${name} · Running` : name}

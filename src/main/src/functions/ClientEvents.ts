@@ -1,4 +1,5 @@
 import type { BrainLearnSettings } from '../../../common/brainSpec';
+import type { McClientControlRequest } from './minecraft/McClientControls';
 import {
   MacroInfo,
   MacroCode,
@@ -1672,6 +1673,11 @@ class ClientEvents_ {
     if (!server) return { ok: false };
     const ok = server.sendCommand(params.clientId, params.name, params.params);
     return { ok };
+  }
+
+  /** Chat, held mouse buttons and the auto clicker of a player's own JNbot client. */
+  MC_CLIENT_CONTROL(request: McClientControlRequest) {
+    return this.scriptHandler.mcClientControls.handle(request);
   }
 
   MC_LOGIN_MICROSOFT(_username?: string) {

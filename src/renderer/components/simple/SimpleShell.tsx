@@ -5,7 +5,7 @@ import { LuBot, LuGamepad2 } from 'react-icons/lu';
 import { MdOutlineExtension } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLauncherSettings } from '../../hooks/useLauncherSettings';
-import { useLaunchStore } from '../../hooks/launchStore';
+import { useLaunching } from '../../hooks/launchStore';
 import { useSettingsStore } from '../../redux/settings';
 import ServerChip from './ServerChip';
 import ModeSwitch from '../general/ModeSwitch';
@@ -32,9 +32,9 @@ const SimpleShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const compact = Grid.useBreakpoint().lg === false;
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null);
+  const [sheetHost, setSheetHost] = useState<HTMLElement | null>(null);
   const { launcher, installation, update } = useLauncherSettings();
-  const launching = useLaunchStore((s) => s.state.kind === 'preparing' || s.state.kind === 'downloading' || s.state.kind === 'starting');
+  const launching = useLaunching();
   const reduceMotion = useSettingsStore((s) => s.appSettings?.reduceMotion === true);
   // Placeholders read at full secondary strength on simple mode's darker fields.
   const fields = useMemo(() => ({ token: { colorTextPlaceholder: token.colorTextSecondary } }), [token.colorTextSecondary]);

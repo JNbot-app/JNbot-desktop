@@ -12,7 +12,7 @@ export const useRunState = (info: Pick<MacroInfo, 'pluginId' | 'name'> | undefin
   const progressById = useScriptProgress();
   const [busy, setBusy] = useState(false);
   // The runner doesn't report pausing, so it is kept here, per run.
-  const [pausedRun, setPausedRun] = useState<string>();
+  const [pausedRun, setPausedRun] = useState<number>();
 
   const instance = info
     ? Object.values(scripts.raw).find((s) => (s.pluginId ?? s.scriptId) === info.pluginId)

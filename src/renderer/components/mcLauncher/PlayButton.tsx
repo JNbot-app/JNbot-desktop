@@ -4,13 +4,8 @@ import { CaretRightFilled, FileTextOutlined, WarningFilled } from '@ant-design/i
 import LaunchLogsModal from './LaunchLogsModal';
 import CrashReportModal from './CrashReportModal';
 import { useMinecraftLauncher } from '../../hooks/useMinecraftLauncher';
-import type { LauncherState } from '../../hooks/launcherState';
+import { useLaunchProgress } from '../../hooks/launchStore';
 import useAppApi from '../../hooks/useAppApi';
-
-const LABELS: Partial<Record<LauncherState['kind'], string>> = {
-  preparing: 'Preparing',
-  starting: 'Starting',
-};
 
 interface PlayButtonProps {
   installationId: string;
@@ -27,19 +22,16 @@ const PlayButton: React.FC<PlayButtonProps> = ({ installationId, username, size 
   const { launchState, isLaunching } = launcher;
   const large = size === 'large';
 
-  const label =
-    launchState.kind === 'downloading'
-      ? `${Math.round(launchState.percent)}%`
-      : (isLaunching && LABELS[launchState.kind]) || 'Play';
-  const percent = launchState.kind === 'downloading' ? launchState.percent : 0;
+  const progress = useLaunchProgress(installationId);
+  const percent = isLaunching ? (progress ?? 0) : 0;
+  const label = isLaunching ? `${Math.round(percent)}%` : 'Play';
 
   return (
     <Flex gap={token.marginXS} align="stretch" style={large ? undefined : { width: '100%' }}>
       <Button
         type="primary"
-        onClick={launcher.handlePlay}
+        onClick={isLaunching ? undefined : launcher.handlePlay}
         disabled={window.web || !username}
-        loading={isLaunching && launchState.kind !== 'downloading'}
         icon={!isLaunching && <CaretRightFilled />}
         style={{
           flex: large ? undefined : 1,
@@ -49,7 +41,7 @@ const PlayButton: React.FC<PlayButtonProps> = ({ installationId, username, size 
           fontWeight: 700,
           letterSpacing: large ? 2 : 0.5,
           textTransform: 'uppercase',
-          // Download progress fills the button from the left.
+          // Launch progress fills the button from the left.
           backgroundImage: percent
             ? `linear-gradient(90deg, ${token.colorPrimaryActive} ${percent}%, transparent ${percent}%)`
             : undefined,

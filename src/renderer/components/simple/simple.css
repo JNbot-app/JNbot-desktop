@@ -86,3 +86,8 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* Friendly plugin options: an option's help sits right under its field. */
+.sp-option .ant-form-item {
+  margin-bottom: 4px;
+}

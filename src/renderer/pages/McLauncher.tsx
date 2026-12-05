@@ -2,16 +2,17 @@ import React, { useMemo } from 'react';
 import { Flex, Grid, Typography, theme } from 'antd';
 import InstallationRail from '../components/mcLauncher/InstallationRail';
 import AccountButton from '../components/mcLauncher/AccountButton';
-import AltShowcase from '../components/mcLauncher/AltShowcase';
 import ServerButton from '../components/mcLauncher/ServerButton';
 import PlayButton from '../components/mcLauncher/PlayButton';
 import InstallationDock from '../components/mcLauncher/InstallationDock';
 import RunningClients from '../components/mcLauncher/RunningClients';
 import ModsPanel from '../components/mcLauncher/ModsPanel';
 import InstallationPanel from '../components/mcLauncher/InstallationPanel';
-import VersionScene from '../components/mcLauncher/VersionScene';
+import LivingWorld from '../components/simple/world/LivingWorld';
 import TargetPicker from '../components/mcLauncher/TargetPicker';
 import { useLauncherSettings } from '../hooks/useLauncherSettings';
+import { useLaunching } from '../hooks/launchStore';
+import { useSettingsStore } from '../redux/settings';
 import { usePageTabs, usePanelContext } from '../components/other/botSideBar/SidePanelContextProvider';
 
 const MODS_TAB = 'launcher-mods';
@@ -22,7 +23,9 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
   const screens = Grid.useBreakpoint();
   const { setPanel } = usePanelContext();
   const { launcher, installation, update, addInstallation } = useLauncherSettings();
-  // The skin needs room beside the controls; narrow windows get the compact picker.
+  const launching = useLaunching();
+  const reduceMotion = useSettingsStore((s) => s.appSettings?.reduceMotion === true);
+  // Narrow windows also get the compact picker, as you stand behind the controls there.
   const wide = !!screens.lg;
   const roomy = !!screens.md;
 
@@ -43,12 +46,18 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
   const bg = token.colorBgLayout;
 
   return (
-    // Without its own scene the page lies over simple mode's world, which shows you as a figure you can click.
+    // You stand in the world as a figure you can click; simple mode draws that world itself.
     <Flex data-world-through style={{ position: 'relative', height: '100%', overflow: 'hidden', background: ownScene ? token.colorBgLayout : undefined }}>
       {ownScene && (
         <>
-          <VersionScene version={installation.version} animated fade />
-          {/* Darkens the world just where text and the skin sit, so both stay readable. */}
+          <LivingWorld
+            version={installation.version}
+            animated={!reduceMotion}
+            clear
+            bots={false}
+            player={{ username: launcher.username, launching, onPick: pickAlt }}
+          />
+          {/* Darkens the world just where the text sits, so it stays readable. */}
           <div
             aria-hidden
             style={{
@@ -92,7 +101,7 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
           )}
         </Flex>
 
-        <Flex data-world-through flex={1} align="flex-end" justify="space-between" gap={token.marginXL} style={{ minHeight: 0 }}>
+        <Flex data-world-through flex={1} align="flex-end" style={{ minHeight: 0 }}>
           <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
             <Flex vertical gap={token.marginSM}>
               <Typography.Title
@@ -120,14 +129,6 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
               />
             </Flex>
           </Flex>
-
-          {wide && ownScene && (
-            <AltShowcase
-              username={launcher.username}
-              onSelect={pickAlt}
-              height={screens.xl ? 280 : 220}
-            />
-          )}
         </Flex>
       </Flex>
     </Flex>

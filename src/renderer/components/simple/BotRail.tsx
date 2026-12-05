@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Flex, Popover, Tooltip, theme } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { LuHouse } from 'react-icons/lu';
+import { LuArrowLeft, LuHouse } from 'react-icons/lu';
 import type { ActiveBotsType } from '../../../main/src/types';
 import { AltGrid } from '../mcLauncher/AccountButton';
 import { formatJoinCountdown } from '../../utils/joinQueue';
 import { Press, Skin, glass } from './ui';
 import { useJoin, useJoinAccount } from './useJoin';
+import { carriesAction, runDroppedAction } from './dropAction';
 
 type Bot = ActiveBotsType[number];
 
@@ -69,13 +70,29 @@ const Ring: React.FC<{ start: number; end: number; color: string }> = ({ start, 
   );
 };
 
-const Tile: React.FC<{ active: boolean; label: string; onClick: () => void; children: React.ReactNode }> = ({
+const Tile: React.FC<{ active: boolean; label: string; onClick: () => void; bot?: Bot; children: React.ReactNode }> = ({
   active,
   label,
   onClick,
+  bot,
   children,
 }) => {
   const { token } = theme.useToken();
+  // A bot's head takes actions dropped on it, like the bot in the world.
+  const [target, setTarget] = useState(false);
+  const drop = bot && {
+    onDragOver: (e: React.DragEvent) => {
+      if (!carriesAction(e, bot)) return;
+      e.preventDefault();
+      setTarget(true);
+    },
+    onDragLeave: () => setTarget(false),
+    onDrop: (e: React.DragEvent) => {
+      setTarget(false);
+      if (runDroppedAction(e, bot)) e.preventDefault();
+    },
+  };
+  const lit = active || target;
   return (
     <Tooltip title={label} placement="right">
       <button
@@ -84,6 +101,7 @@ const Tile: React.FC<{ active: boolean; label: string; onClick: () => void; chil
         aria-label={label}
         aria-pressed={active}
         onClick={onClick}
+        {...drop}
         style={{
           position: 'relative',
           display: 'grid',
@@ -96,8 +114,8 @@ const Tile: React.FC<{ active: boolean; label: string; onClick: () => void; chil
           borderRadius: 18,
           color: token.colorText,
           fontSize: 22,
-          background: active ? token.colorPrimaryBg : token.colorFillTertiary,
-          border: `3px solid ${active ? token.colorPrimary : 'transparent'}`,
+          background: lit ? token.colorPrimaryBg : token.colorFillTertiary,
+          border: `3px solid ${lit ? token.colorPrimary : 'transparent'}`,
         }}
       >
         {children}
@@ -144,11 +162,12 @@ const BotRail: React.FC<{ bots: ActiveBotsType; selected?: number; onSelect: (bo
           ...glass(token),
         }}
       >
-      <Tile active={selected === undefined} label="Home" onClick={() => onSelect(null)}>
-        <LuHouse />
+      {/* On a bot it turns into the way back to all of them. */}
+      <Tile active={selected === undefined} label={selected === undefined ? 'Home' : 'Back to all bots'} onClick={() => onSelect(null)}>
+        {selected === undefined ? <LuHouse /> : <LuArrowLeft />}
       </Tile>
       {bots.map((bot) => (
-        <Tile key={bot.botId} active={bot.botId === selected} label={`${bot.username} · ${botStatus(bot)}`} onClick={() => onSelect(bot)}>
+        <Tile key={bot.botId} active={bot.botId === selected} label={`${bot.username} · ${botStatus(bot)}`} bot={bot} onClick={() => onSelect(bot)}>
           <Skin username={bot.username} size={32} style={{ borderRadius: 6, opacity: bot.status === 'connected' ? 1 : 0.6 }} />
           <StatusDot bot={bot} />
         </Tile>

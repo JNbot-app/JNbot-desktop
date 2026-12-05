@@ -17,6 +17,8 @@ interface VersionSceneProps {
   sky?: Sky;
 }
 
+const FILL: React.CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' };
+
 const starField = (() => {
   const rand = seeded('stars');
   return Array.from({ length: 70 }, () => ({ x: Math.round(rand() * W), y: Math.round(rand() * 520), o: 0.35 + rand() * 0.65 }));
@@ -32,52 +34,46 @@ const VersionScene: React.FC<VersionSceneProps> = ({ version, scene: chosen, see
   const lit = lightScene(scene, sky);
   const season = sky && scene.seasonal ? sky.season : 'summer';
 
+  const box = { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMax slice', style: FILL } as const;
+
+  // The sky and the land are two layers: the land's day-night filter then sits on its own element,
+  // which the GPU applies, instead of being redrawn on every frame a cloud or particle moves.
   return (
-    <svg
-      aria-hidden
-      className={animated && !active ? 'jn-paused' : undefined}
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMax slice"
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
-    >
-      <defs>
-        <linearGradient id={`${id}sky`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={lit.sky[0]} />
-          <stop offset="1" stopColor={lit.sky[1]} />
-        </linearGradient>
-        {fade && (
-          <linearGradient id={`${id}fade`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0.55" stopColor={token.colorBgLayout} stopOpacity="0" />
-            <stop offset="1" stopColor={token.colorBgLayout} stopOpacity="0.92" />
+    <div aria-hidden className={animated && !active ? 'jn-paused' : undefined} style={{ position: 'absolute', inset: 0 }}>
+      <svg {...box}>
+        <defs>
+          <linearGradient id={`${id}sky`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={lit.sky[0]} />
+            <stop offset="1" stopColor={lit.sky[1]} />
           </linearGradient>
+        </defs>
+        <rect width={W} height={H} fill={`url(#${id}sky)`} />
+        {lit.stars > 0.02 && (
+          <g opacity={lit.stars} fill="#ffffff">
+            {starField.map((s, i) => (
+              <rect key={i} x={s.x} y={s.y} width={4} height={4} opacity={s.o} />
+            ))}
+          </g>
         )}
-      </defs>
-      <rect width={W} height={H} fill={`url(#${id}sky)`} />
-      {lit.stars > 0.02 && (
-        <g opacity={lit.stars} fill="#ffffff">
-          {starField.map((s, i) => (
-            <rect key={i} x={s.x} y={s.y} width={4} height={4} opacity={s.o} />
-          ))}
-        </g>
-      )}
-      {scene.sun && lit.sun?.shown && (
-        <rect data-world="sun" x={lit.sun.x - scene.sun.size / 2} y={lit.sun.y - scene.sun.size / 2} width={scene.sun.size} height={scene.sun.size} fill={scene.sun.color} />
-      )}
-      {lit.moon?.shown && (
-        <g data-world="sun">
-          <rect x={lit.moon.x - 36} y={lit.moon.y - 36} width={72} height={72} fill="#e8ecf4" />
-          <rect x={lit.moon.x - 20} y={lit.moon.y - 16} width={16} height={16} fill="#c8ccd8" />
-          <rect x={lit.moon.x + 8} y={lit.moon.y + 12} width={12} height={12} fill="#c8ccd8" />
-        </g>
-      )}
-      <g style={lit.filter ? { filter: lit.filter } : undefined}>
+        {scene.sun && lit.sun?.shown && (
+          <rect data-world="sun" x={lit.sun.x - scene.sun.size / 2} y={lit.sun.y - scene.sun.size / 2} width={scene.sun.size} height={scene.sun.size} fill={scene.sun.color} />
+        )}
+        {lit.moon?.shown && (
+          <g data-world="sun">
+            <rect x={lit.moon.x - 36} y={lit.moon.y - 36} width={72} height={72} fill="#e8ecf4" />
+            <rect x={lit.moon.x - 20} y={lit.moon.y - 16} width={16} height={16} fill="#c8ccd8" />
+            <rect x={lit.moon.x + 8} y={lit.moon.y + 12} width={12} height={12} fill="#c8ccd8" />
+          </g>
+        )}
+      </svg>
+      <svg {...box} style={lit.filter ? { ...FILL, filter: lit.filter, willChange: 'filter' } : FILL}>
         {scene.sun && scene.realm === 'overworld' && (
           <Clouds seed={seed ?? version} animated={animated} rain={sky?.weather === 'rain' || sky?.weather === 'thunder' || sky?.weather === 'snow'} />
         )}
         <SeasonContext.Provider value={season}>{art}</SeasonContext.Provider>
-      </g>
-      {fade && <rect width={W} height={H} fill={`url(#${id}fade)`} />}
-    </svg>
+      </svg>
+      {fade && <div style={{ ...FILL, background: `linear-gradient(transparent 55%, ${token.colorBgLayout}eb)` }} />}
+    </div>
   );
 };
 

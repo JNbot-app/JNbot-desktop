@@ -186,7 +186,6 @@ const BotActor: React.FC<{
   /** Counts drops: a new count lets it fall onto its (new) spot. */
   drop?: number;
 }> = ({ bot, path, home, moving, focused, open, onOpenChange, arriving, leaving, held, drop = 0 }) => {
-  const { token } = theme.useToken();
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const model = useRef<HTMLDivElement>(null);
@@ -332,8 +331,12 @@ const BotActor: React.FC<{
         >
           <div className={`jn-bot ${state}`} data-world={`bot:${bot.botId}`} style={{ left: -8 * P, top: -32 * P, width: 16 * P, height: 32 * P }}>
             <span className="jn-shadow" />
-            <span className="jn-nameplate" style={{ background: token.colorBgSpotlight, color: token.colorTextLightSolid }}>
-              {bot.username}
+            <span className="jn-nameplate">{bot.username}</span>
+            {/* Shown when it is petted; see LivingWorld. */}
+            <span aria-hidden className="jn-hearts">
+              <i />
+              <i />
+              <i />
             </span>
             <div className="jn-view">
               <BotModel ref={model} username={bot.username} armor={online ? info.armor : undefined} held={online ? info.held : undefined} />

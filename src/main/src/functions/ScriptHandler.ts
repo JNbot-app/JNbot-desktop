@@ -28,6 +28,7 @@ import MinecraftInstances from './minecraft/MinecraftInstances';
 import MinecraftSessions from './minecraft/MinecraftSessions';
 import MinecraftManager from './minecraft/MinecraftManager';
 import MinecraftBridgeManager from './minecraft/MinecraftBridgeManager';
+import McClientControls from './minecraft/McClientControls';
 import MinecraftServerManager from './minecraftServer/MinecraftServerManager';
 import { getMcBridgeServer } from './minecraft/bridge';
 import {
@@ -95,6 +96,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
   minecraftSessions: MinecraftSessions;
   minecraftManager: MinecraftManager;
   minecraftBridgeManager: MinecraftBridgeManager;
+  mcClientControls: McClientControls;
   minecraftServerManager: MinecraftServerManager;
 
   private cloudStorage: CloudStorage | null = null;
@@ -149,6 +151,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
         return profileId ? this.getRuntime(profileId).activeBots : undefined;
       },
     );
+    this.mcClientControls = new McClientControls(this.minecraftBridgeManager);
 
     this.on('PROGRESS_UPDATE', (progress, script) => {
       const mcBridge = getMcBridgeServer();

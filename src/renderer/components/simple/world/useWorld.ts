@@ -8,17 +8,13 @@ import { SCENES, localTime, sceneById, sceneFor, sceneOfDay, seasonOf, seeded, t
 
 type BotWorld = NonNullable<InfoData['world']> & { at: number };
 
-/** Time of day of a bot's world, run forward from when it was last heard. */
-const worldTime = (w: BotWorld, now: number) => Math.round((w.time + (w.cycle ? (now - w.at) / 50 : 0)) % 24000);
-
-/** Changes in the sky must hold this long before the world follows, so bots joining, leaving or switching servers don't flicker it. */
+/** Changes in the weather must hold this long before the world follows, so bots joining, leaving or switching servers don't flicker it. */
 const SETTLE_MS = 10_000;
 
-const sameWorld = (a: BotWorld, b: InfoData['world'] & {}, now: number) =>
-  a.raining === b.raining && a.thunder === b.thunder && a.dimension === b.dimension && Math.abs(worldTime(a, now) - b.time) < 600;
+const sameWorld = (a: BotWorld, b: InfoData['world'] & {}) => a.raining === b.raining && a.thunder === b.thunder && a.dimension === b.dimension;
 
 /**
- * The world (time, weather, dimension) of one online bot. It keeps the last
+ * The world (weather, dimension) of one online bot. It keeps the last
  * world while the source changes or goes away, and only takes a different one
  * once it has held for a while; only real changes re-render.
  */
@@ -44,8 +40,8 @@ const useBotWorld = (botId: number | undefined) => {
         const prev = shown.current;
         const wait = pending.current;
         if (!prev) show({ ...next, at: now });
-        else if (sameWorld(prev, next, now)) pending.current = undefined;
-        else if (!wait || !sameWorld(wait, next, now)) pending.current = { ...next, at: now };
+        else if (sameWorld(prev, next)) pending.current = undefined;
+        else if (!wait || !sameWorld(wait, next)) pending.current = { ...next, at: now };
         else if (now - wait.at >= SETTLE_MS) show({ ...next, at: now });
       },
       { throttle: 2000, ignorePrevious: true },
@@ -76,8 +72,8 @@ const localWeather = (day: string, hour: number): Weather => {
 
 /**
  * Simple mode's world: the chosen scene with a layout that changes daily, the
- * clock and the weather (from the active bot's server when one is online, else
- * the local clock), and the season. A bot in the Nether or the End takes the
+ * local clock, the weather (from the active bot's server when one is online)
+ * and the season. The clock never follows a bot, so joins don't flip day and night. A bot in the Nether or the End takes the
  * world there with it.
  */
 const useWorld = (version: string, bots: ActiveBotsType) => {
@@ -100,10 +96,8 @@ const useWorld = (version: string, bots: ActiveBotsType) => {
   if (scene.climate === 'dry') weather = 'clear';
   else if (weather !== 'clear' && (scene.climate === 'cold' || season === 'winter')) weather = 'snow';
 
-  // The last bot's world stays after it leaves, until the next one reports its own.
-  const mirrored = !!world && !away;
   const sky: Sky = {
-    time: mirrored ? (worldTime(world, now) + (source === undefined ? skip : 0)) % 24000 : (localTime(date) + skip) % 24000,
+    time: (localTime(date) + skip) % 24000,
     weather: scene.realm === 'overworld' ? weather : 'clear',
     season,
   };
@@ -112,8 +106,8 @@ const useWorld = (version: string, bots: ActiveBotsType) => {
     scene,
     seed: `${scene.id}|${day}`,
     sky,
-    /** Clicking the sun or moon jumps half a day, unless a bot's server sets the time. */
-    skipTime: (mirrored && source !== undefined) || !scene.sun ? undefined : () => setSkip((s) => s + 12000),
+    /** Clicking the sun or moon jumps half a day. */
+    skipTime: scene.sun ? () => setSkip((s) => s + 12000) : undefined,
   };
 };
 

@@ -2,12 +2,13 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import VersionScene from '../../mcLauncher/VersionScene';
 import { H, W, drawScene, seeded, type Walk, type Weather } from '../../mcLauncher/scenes';
 import useWindowActive from '../../../hooks/useWindowActive';
-import { useSettingsStore, selectActiveBots, selectSelectedBot } from '../../../redux/settings';
+import { useSettingsStore, selectActiveBots, selectSelectedBot, setSelectedBot } from '../../../redux/settings';
 import type { ActiveBotsType } from '../../../../main/src/types';
 import BotActor, { type Spot } from './BotActor';
 import PlayerActor from './PlayerActor';
 import useWorld from './useWorld';
 import Visitors from './Visitors';
+import { carriesAction, runDroppedAction } from '../dropAction';
 import './world.css';
 
 /** At most this many bots walk around; the rest stay in the bot rail. */
@@ -320,6 +321,20 @@ const useFocus = (
     el.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
   }, [target, view, ...deps]);
 
+/** Pointer turns over the same bot, close together, that count as petting it. */
+const PET_TURNS = 4;
+const PET_GAP_MS = 600;
+
+const replays = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+/** Plays a one-shot class on a world element again, even while it still runs, and takes it off once done. */
+const replay = (el: Element, name: string) => {
+  el.classList.remove(name);
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add(name);
+  clearTimeout(replays.get(el));
+  replays.set(el, setTimeout(() => el.classList.remove(name), 1800));
+};
+
 /** What in the world is under the pointer, when nothing on the page is. */
 const worldAt = (e: MouseEvent, host: Element) => {
   if (!isThrough(e.target, host)) return undefined;
@@ -387,6 +402,10 @@ const LivingWorld: React.FC<{
   skip.current = skipTime;
   const place = useRef({ frame, runs, moveSlot });
   place.current = { frame, runs, moveSlot };
+  const botsNow = useRef(bots);
+  botsNow.current = bots;
+  const focused = useRef(focus);
+  focused.current = focus;
   useEffect(() => {
     const host = root.current?.parentElement;
     if (!host) return;
@@ -394,7 +413,64 @@ const LivingWorld: React.FC<{
     let pending = 0;
     let drag: Carried | undefined;
     let dragged = false;
+    /** Rubbing back and forth over a bot pets it, like feeding an animal: it hops and hearts float up. */
+    let pet = { bot: undefined as Element | undefined, x: 0, dir: 0, turns: 0, at: 0 };
+    const petting = (hit: Element | undefined, x: number) => {
+      if (!hit?.getAttribute('data-world')?.startsWith('bot:')) return;
+      if (pet.bot !== hit) pet = { bot: hit, x, dir: 0, turns: 0, at: 0 };
+      if (Math.abs(x - pet.x) < 8) return;
+      const dir = Math.sign(x - pet.x);
+      const now = performance.now();
+      if (pet.dir && dir !== pet.dir) pet.turns = now - pet.at < PET_GAP_MS ? pet.turns + 1 : 1;
+      if (pet.dir !== dir) pet.at = now;
+      pet.dir = dir;
+      pet.x = x;
+      if (pet.turns < PET_TURNS) return;
+      pet.turns = 0;
+      replay(hit, 'jn-loved');
+    };
     const live = (hit: Element | undefined) => (hit?.getAttribute('data-world') === 'sun' && !skip.current ? undefined : hit);
+    const hover = (hit: Element | undefined) => {
+      if (hit === hovered) return;
+      hovered?.classList.remove('jn-hover');
+      hit?.classList.add('jn-hover');
+      hovered = hit;
+    };
+    /** The online bot under a dragged action, if any. */
+    const botAt = (e: DragEvent) => {
+      const hit = worldAt(e, host);
+      const id = Number(hit?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1]);
+      const bot = botsNow.current.find((b) => b.botId === id);
+      return bot && carriesAction(e, bot) ? { hit: hit!, bot } : undefined;
+    };
+    const dragOver = (e: DragEvent) => {
+      if (!carriesAction(e)) return;
+      const target = botAt(e);
+      hover(target?.hit);
+      if (!target) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const dragEnd = () => hover(undefined);
+    // Scrolling up over a bot zooms in on it; scrolling down over the world zooms back out to every bot.
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) < 20 || !isThrough(e.target, host)) return;
+      if (e.deltaY > 0) {
+        if (focused.current !== undefined) setSelectedBot(null);
+        return;
+      }
+      const id = Number(worldAt(e, host)?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1]);
+      const bot = botsNow.current.find((b) => b.botId === id);
+      if (bot && bot.botId !== focused.current) setSelectedBot(bot);
+    };
+    const dropOn = (e: DragEvent) => {
+      const target = botAt(e);
+      hover(undefined);
+      if (!target || !runDroppedAction(e, target.bot)) return;
+      e.preventDefault();
+      // A happy hop says it got the job.
+      replay(target.hit, 'jn-loved');
+    };
     /** The pointer in the world's own units. */
     const toWorld = (e: MouseEvent) => {
       const f = place.current.frame;
@@ -451,10 +527,9 @@ const LivingWorld: React.FC<{
       pending = requestAnimationFrame(() => {
         pending = 0;
         const hit = live(worldAt(e, host));
+        petting(hit, e.clientX);
         if (hit === hovered) return;
-        hovered?.classList.remove('jn-hover');
-        hit?.classList.add('jn-hover');
-        hovered = hit;
+        hover(hit);
         host.style.cursor = hit ? 'pointer' : '';
       });
     };
@@ -470,9 +545,7 @@ const LivingWorld: React.FC<{
       if (what === 'sun') skip.current?.();
       else if (what === 'player') setPicking(true);
       else if (what === 'visitor') {
-        hit?.classList.remove('jn-poked');
-        void (hit as HTMLElement | undefined)?.offsetWidth;
-        hit?.classList.add('jn-poked');
+        if (hit) replay(hit, 'jn-poked');
       } else if (what?.startsWith('bot:')) setOpenBot(Number(what.slice(4)));
     };
     host.addEventListener('pointerdown', down);
@@ -480,6 +553,10 @@ const LivingWorld: React.FC<{
     host.addEventListener('pointerup', up);
     host.addEventListener('pointercancel', up);
     host.addEventListener('click', click, true);
+    host.addEventListener('dragover', dragOver);
+    host.addEventListener('dragleave', dragEnd);
+    host.addEventListener('drop', dropOn);
+    host.addEventListener('wheel', wheel, { passive: true });
     return () => {
       cancelAnimationFrame(pending);
       host.removeEventListener('pointerdown', down);
@@ -487,6 +564,10 @@ const LivingWorld: React.FC<{
       host.removeEventListener('pointerup', up);
       host.removeEventListener('pointercancel', up);
       host.removeEventListener('click', click, true);
+      host.removeEventListener('dragover', dragOver);
+      host.removeEventListener('dragleave', dragEnd);
+      host.removeEventListener('drop', dropOn);
+      host.removeEventListener('wheel', wheel);
       hovered?.classList.remove('jn-hover');
       host.style.cursor = '';
     };
