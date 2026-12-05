@@ -127,6 +127,8 @@ export interface BotActions {
   }) => void;
   tossItems: (count?: number) => Promise<void>;
   activateItem: () => Promise<void>;
+  /** Clicks, presses or releases a mouse button; returns which buttons are held. */
+  mouse: (data?: { button: 'left' | 'right'; mode: 'click' | 'press' | 'release' }) => { left: boolean; right: boolean };
   toggleMovement: (
     movement:
       | 'forward'

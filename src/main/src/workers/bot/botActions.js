@@ -145,6 +145,10 @@ const inject = (bot) => {
     publishInventory();
   });
   bot.inventory.on('updateSlot', publishInventory);
+  // Armor slots (helmet, chestplate, leggings, boots) show on the bot in simple mode.
+  bot.inventory.on('updateSlot', (slot) => {
+    if (slot >= 5 && slot <= 8) infoPacket();
+  });
 
   bot.on('message', chatHandler);
   bot.on('move', moveHandler);
@@ -575,6 +579,17 @@ const inject = (bot) => {
       xpProgress: bot.experience?.progress,
       uuid: UID ?? bot.player?.uuid,
       ping: bot.player?.ping ?? 0,
+      held: bot.heldItem?.name,
+      armor: [5, 6, 7, 8].map((slot) => bot.inventory?.slots[slot]?.name ?? null),
+      world: bot.time
+        ? {
+            time: bot.time.timeOfDay,
+            cycle: bot.time.doDaylightCycle !== false,
+            raining: !!bot.isRaining,
+            thunder: (bot.thunderState ?? 0) > 0.5,
+            dimension: bot.game?.dimension,
+          }
+        : undefined,
     };
     bot.messenger?.publish('info', payload);
   }
@@ -991,6 +1006,9 @@ const inject = (bot) => {
   bot.on('heldItemChanged', publishInventory);
   bot.once('end', cleanup);
   bot.on('experience', infoPacket);
+  bot.on('heldItemChanged', infoPacket);
+  bot.on('rain', infoPacket);
+  bot.on('game', infoPacket);
   bot.on('physicsTick', publishMovementChange);
 
   function cleanup() {
@@ -1009,6 +1027,9 @@ const inject = (bot) => {
     bot.removeListener('gamemodeChanged', infoPacket);
     bot.removeListener('heldItemChanged', publishInventory);
     bot.removeListener('experience', infoPacket);
+    bot.removeListener('heldItemChanged', infoPacket);
+    bot.removeListener('rain', infoPacket);
+    bot.removeListener('game', infoPacket);
     bot.removeListener('physicsTick', publishMovementChange);
     bot.removeListener('game', resetMapWindow);
     bot.removeListener('game', clearSelectedItem);

@@ -76,3 +76,13 @@
   transition: none;
   animation: none;
 }
+
+/* A queued bot's ring fills up until it is its turn; see StatusDot. */
+.sp-ring {
+  animation: sp-ring linear forwards;
+}
+@keyframes sp-ring {
+  to {
+    stroke-dashoffset: 0;
+  }
+}

@@ -52,25 +52,40 @@ const InstallationRail: React.FC<InstallationRailProps> = ({
   const tile: React.CSSProperties = {
     width: 52,
     height: 52,
-    borderRadius: token.borderRadiusLG,
+    borderRadius: 16,
   };
 
   return (
-    <Flex
-      vertical
-      align="center"
-      gap={token.margin}
+    <div
       style={{
-        width: 80,
-        flexShrink: 0,
-        padding: `${token.paddingLG}px 0`,
-        overflowY: 'auto',
         position: 'relative',
-        background: `${token.colorBgContainer}d9`,
-        backdropFilter: 'blur(12px)',
-        borderRight: `1px solid ${token.colorBorderSecondary}`,
+        display: 'flex',
+        alignItems: 'flex-start',
+        flexShrink: 0,
+        height: '100%',
+        boxSizing: 'border-box',
+        padding: `${token.padding}px 0 ${token.padding}px ${token.padding}px`,
       }}
     >
+      <Flex
+        vertical
+        align="center"
+        gap={token.marginSM}
+        className="sp-scroll"
+        style={{
+          width: 80,
+          maxHeight: '100%',
+          boxSizing: 'border-box',
+          padding: `${token.paddingSM}px 0`,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          borderRadius: 24,
+          background: `${token.colorBgContainer}cc`,
+          backdropFilter: 'blur(12px)',
+          border: `1px solid ${token.colorBorderSecondary}`,
+          boxShadow: token.boxShadowSecondary,
+        }}
+      >
       {installations.map((installation) => {
         const active = installation.id === selected;
         return (
@@ -101,7 +116,8 @@ const InstallationRail: React.FC<InstallationRailProps> = ({
           style={{ ...tile, flexShrink: 0, background: 'transparent' }}
         />
       </Tooltip>
-    </Flex>
+      </Flex>
+    </div>
   );
 };
 

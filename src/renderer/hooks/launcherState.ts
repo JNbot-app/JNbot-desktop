@@ -27,7 +27,7 @@ export type LauncherState =
       crashInfo?: MinecraftCrashInfo;
     };
 
-type LauncherAction =
+export type LauncherAction =
   | { type: 'request'; bridgeInstanceId: string }
   | { type: 'request-failed'; message: string }
   | { type: 'status'; payload: MinecraftLaunchStatusPayload }

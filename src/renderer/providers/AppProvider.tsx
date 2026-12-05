@@ -29,11 +29,16 @@ const SUPPORTED_LANGUAGES = [Language.EN, Language.FR, Language.NL];
 const THEME_CLASSNAMES = SUPPORTED_THEMES.map((value) => `${value}-theme`);
 const MODE_CLASSNAMES = ['light-theme', 'dark-theme'];
 
-/** Apply a theme to the document and remember it on this device. */
-const applyTheme = (theme: Themes) => {
+/** Apply a theme to the document. */
+export const applyThemeClass = (theme: Themes) => {
   document.body.classList.remove(...THEME_CLASSNAMES, ...MODE_CLASSNAMES);
   const modeClass = theme === Themes.LIGHT ? 'light-theme' : 'dark-theme';
   document.body.classList.add(`${theme}-theme`, modeClass);
+};
+
+/** Apply a theme and remember it on this device. */
+const applyTheme = (theme: Themes) => {
+  applyThemeClass(theme);
   window.localStorage.setItem('theme', theme);
 };
 

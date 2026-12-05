@@ -15,7 +15,7 @@ const MouseControls: React.FC<{ botId: number }> = ({ botId }) => {
 
   const mouse = async (data?: { button: MouseButton; mode: string }) => {
     const state = await botActionHandler('mouse', data, true);
-    if (state) setHeld(state);
+    if (state) setHeld(state as MouseState);
   };
 
   useEffect(() => {

@@ -9,7 +9,7 @@ import { CodeEditor, MacroSidebarWrapper } from './editorPages';
 
 // Simple mode's own pages are small and ship in this chunk, so switching tabs never flashes a loader.
 const McLauncher = lazyPage(() => import('../pages/McLauncher'));
-const Marketplace = lazyPage(() => import('../pages/Marketplace'));
+const SimpleMarketplace = lazyPage(() => import('../components/simple/SimpleMarketplace'));
 const AutomationEditor = lazyPage(() => import('../pages/AutomationEditor'), { preload: false });
 const ExtensionPage = lazyPage(() => import('../pages/ExtensionPage'), { preload: false });
 
@@ -32,8 +32,8 @@ const SimpleApp = () => (
       <Route path="/" element={<SimpleBots />} />
       <Route path="/alts" element={<SimpleAccounts />} />
       <Route path="/plugins" element={<SimplePlugins />} />
-      <Route path="/launcher" element={<McLauncher />} />
-      <Route path="/marketplace" element={<Marketplace />} />
+      <Route path="/launcher" element={<McLauncher ownScene={false} />} />
+      <Route path="/marketplace" element={<SimpleMarketplace />} />
       <Route path="/macros/:id" element={<MacroSidebarWrapper />} />
       <Route path="/code/:id" element={<CodeEditor />} />
       <Route path="/recordings/:id" element={<AutomationEditor />} />

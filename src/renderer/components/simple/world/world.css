@@ -1,0 +1,647 @@
+/*
+ * Simple mode's living world. Everything here moves with transform or opacity
+ * only, so the compositor does the work; `.jn-paused` (from scenes.css) freezes
+ * it while the window is in the background.
+ */
+.jn-paused *::before,
+.jn-paused *::after {
+  animation-play-state: paused !important;
+}
+
+/* Zooms in on the open bot; see useFocus. */
+.jn-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transition: transform 1100ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* The world's own 1400×880 units, scaled like the scene behind it. */
+.jn-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1400px;
+  height: 880px;
+  transform-origin: 0 0;
+}
+
+/* ---------- Bots ---------- */
+
+.jn-actor {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.jn-actor-y {
+  transition: transform 140ms ease-out;
+}
+.jn-bot {
+  position: absolute;
+}
+.jn-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 22px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.25);
+  transform: translateX(-50%);
+}
+.jn-view {
+  position: absolute;
+  inset: 0;
+  perspective: 600px;
+  perspective-origin: 50% 30%;
+}
+
+/* The 3D figure: six skin-cut boxes posed with transforms. */
+.jn-model,
+.jn-pose,
+.jn-box {
+  transform-style: preserve-3d;
+}
+.jn-model {
+  position: absolute;
+  inset: 0;
+  transform: rotateX(-12deg);
+  transform-origin: 50% 100%;
+  transition: transform 320ms ease-in-out;
+}
+.jn-pose {
+  position: absolute;
+  inset: 0;
+  transition: transform 400ms ease-in-out;
+}
+.jn-box {
+  position: absolute;
+}
+.jn-face {
+  position: absolute;
+  backface-visibility: hidden;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.jn-plate {
+  position: absolute;
+  /* A lit top edge and a shaded bottom edge, like the game's armor. */
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.28), inset 0 -2px 0 rgb(0 0 0 / 0.22);
+}
+.jn-head {
+  transform-origin: 50% 100%;
+  transition: transform 500ms ease-in-out;
+}
+.jn-arm {
+  transform-origin: 50% 4px;
+  animation: jn-breathe 3s ease-in-out infinite alternate;
+}
+.jn-arm-l {
+  animation-direction: alternate-reverse;
+}
+.jn-leg {
+  transform-origin: 50% 0;
+  transition: transform 400ms ease-in-out;
+}
+.jn-held {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform-origin: 0 0;
+  /* Handle (the icon's bottom-left) into the fist, then the diagonal turned to point forward, a little up. */
+  transform: translate3d(0, -3px, 0) rotateY(-90deg) rotateZ(35deg) translate(-2px, -18px);
+}
+.jn-held > * {
+  display: block;
+}
+
+.jn-walking .jn-leg-r,
+.jn-walking .jn-arm-l {
+  animation: jn-step 600ms ease-in-out infinite alternate;
+}
+.jn-walking .jn-leg-l,
+.jn-walking .jn-arm-r {
+  animation: jn-step 600ms ease-in-out infinite alternate-reverse;
+}
+.jn-swinging .jn-arm-r {
+  animation: jn-swing 450ms ease-in-out infinite alternate;
+}
+.jn-fast .jn-arm-r {
+  animation-duration: 300ms;
+}
+.jn-fishing .jn-arm-r {
+  animation: none;
+  transform: rotateX(55deg);
+}
+.jn-sitting .jn-pose {
+  transform: translateY(20px);
+}
+.jn-sitting .jn-leg {
+  transform: rotateX(80deg);
+}
+
+.jn-away {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.jn-hurt .jn-view {
+  animation: jn-hurt 400ms steps(2, jump-none) 1;
+}
+.jn-cheer .jn-view {
+  animation: jn-hop 350ms ease-out 2 alternate;
+}
+/* Turning up, getting in, going away, and being carried. */
+.jn-arrive .jn-view {
+  animation: jn-drop 700ms cubic-bezier(0.5, 0, 0.6, 1) both;
+}
+.jn-arrive .jn-shadow {
+  animation: jn-shadow-in 700ms ease-in both;
+}
+.jn-joined .jn-view {
+  animation: jn-hop 300ms ease-out 2 alternate;
+}
+.jn-leave .jn-view {
+  animation: jn-vanish 700ms ease-in forwards;
+}
+.jn-leave .jn-shadow,
+.jn-leave .jn-nameplate {
+  opacity: 0;
+  transition: opacity 500ms ease-in;
+}
+/* Carried, it swings from the hand (set per frame in LivingWorld). */
+.jn-grabbed .jn-view {
+  transform-origin: 50% 0;
+}
+.jn-land .jn-view {
+  transform-origin: 50% 100%;
+  animation: jn-land 420ms ease-out;
+}
+.jn-grabbed .jn-leg {
+  transform: rotateX(18deg);
+}
+.jn-grabbed .jn-shadow {
+  opacity: 0;
+}
+.jn-grabbed .jn-nameplate {
+  opacity: 1;
+}
+
+.jn-nameplate {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+  pointer-events: none;
+}
+.jn-hover .jn-nameplate,
+.jn-open .jn-nameplate,
+.jn-you .jn-nameplate {
+  opacity: 1;
+}
+.jn-burst,
+.jn-chips {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+}
+.jn-burst i,
+.jn-chips i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  animation: jn-burst 900ms ease-out forwards;
+}
+
+/* ---------- What a bot is doing ---------- */
+
+.jn-prop,
+.jn-line,
+.jn-bobber,
+.jn-zzz {
+  position: absolute;
+  pointer-events: none;
+}
+.jn-crack {
+  animation: jn-crack 3.6s steps(5, jump-none) infinite;
+}
+.jn-dust i {
+  animation: jn-dust 1100ms ease-out forwards;
+}
+.jn-chips i {
+  animation-iteration-count: infinite;
+  animation-delay: 450ms;
+}
+.jn-chips i:nth-child(even) {
+  animation-delay: 1350ms;
+}
+.jn-emerald {
+  animation: jn-sold 2.4s ease-out infinite;
+}
+.jn-stack svg {
+  transform-origin: 50% 100%;
+  animation: jn-place 2.4s ease-out infinite;
+}
+.jn-grow {
+  display: block;
+  transform-origin: 50% 100%;
+  animation: jn-grow 6s steps(4, jump-none) infinite;
+}
+.jn-mob {
+  animation: jn-flinch 600ms ease-out infinite;
+}
+.jn-line {
+  height: 1px;
+  background: rgb(20 20 20 / 0.6);
+  transform-origin: 0 0;
+  transform: rotate(39deg);
+}
+.jn-bobber {
+  background: linear-gradient(#ffffff 50%, #d83a3a 50%);
+  animation: jn-bob 1.6s ease-in-out infinite alternate;
+}
+.jn-zzz svg {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  opacity: 0;
+  animation: jn-doze 2.7s linear infinite;
+}
+
+@keyframes jn-breathe {
+  from {
+    transform: rotateZ(-2deg);
+  }
+  to {
+    transform: rotateZ(2deg);
+  }
+}
+@keyframes jn-step {
+  from {
+    transform: rotateX(-32deg);
+  }
+  to {
+    transform: rotateX(32deg);
+  }
+}
+@keyframes jn-swing {
+  from {
+    transform: rotateX(130deg);
+  }
+  to {
+    transform: rotateX(40deg);
+  }
+}
+@keyframes jn-hurt {
+  from {
+    filter: sepia(1) saturate(8) hue-rotate(-40deg);
+  }
+  to {
+    filter: none;
+  }
+}
+@keyframes jn-hop {
+  to {
+    transform: translateY(-8px);
+  }
+}
+@keyframes jn-drop {
+  from {
+    transform: translateY(-90px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  60% {
+    transform: translateY(0) scale(1.08, 0.88);
+  }
+  80% {
+    transform: translateY(-6px) scale(0.97, 1.03);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes jn-shadow-in {
+  from {
+    transform: translateX(-50%) scale(0.2);
+    opacity: 0;
+  }
+}
+@keyframes jn-vanish {
+  30% {
+    transform: translateY(-4px) scale(1.05);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(6px) scale(0.2);
+    opacity: 0;
+  }
+}
+@keyframes jn-land {
+  from {
+    transform: scale(calc(1 + 0.18 * var(--squash, 0.5)), calc(1 - 0.25 * var(--squash, 0.5)));
+  }
+  45% {
+    transform: scale(0.96, 1.04);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes jn-dust {
+  0%,
+  45% {
+    opacity: 0;
+    transform: none;
+  }
+  46% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--dx), calc(var(--dy) * 0.3 - 4px));
+    opacity: 0;
+  }
+}
+@keyframes jn-burst {
+  to {
+    transform: translate(var(--dx), var(--dy));
+    opacity: 0;
+  }
+}
+@keyframes jn-crack {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes jn-sold {
+  from {
+    transform: translateY(4px);
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+@keyframes jn-place {
+  from {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  12%,
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes jn-grow {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes jn-flinch {
+  0%,
+  40%,
+  to {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+@keyframes jn-bob {
+  to {
+    transform: translateY(2px);
+  }
+}
+@keyframes jn-doze {
+  from {
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(8px, -24px);
+    opacity: 0;
+  }
+}
+
+/* ---------- Weather ---------- */
+
+.jn-weather {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.jn-weather::before {
+  content: '';
+  position: absolute;
+  inset: -160px 0 0 -64px;
+  will-change: transform;
+}
+.jn-rain::before {
+  opacity: 0.5;
+  background-size: 128px 128px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' fill='%23b4cdec'%3E%3Crect x='6' y='10' width='2' height='14'/%3E%3Crect x='30' y='70' width='2' height='14'/%3E%3Crect x='52' y='30' width='2' height='14'/%3E%3Crect x='74' y='96' width='2' height='14'/%3E%3Crect x='94' y='4' width='2' height='14'/%3E%3Crect x='112' y='58' width='2' height='14'/%3E%3Crect x='18' y='104' width='2' height='14'/%3E%3Crect x='64' y='62' width='2' height='10'/%3E%3Crect x='120' y='112' width='2' height='10'/%3E%3C/svg%3E");
+  animation: jn-pour 420ms steps(6) infinite;
+}
+/* Snow: loose flakes that fall and sway at their own pace; see Weather in LivingWorld. */
+.jn-snowfall {
+  transition: opacity 2s ease-in-out;
+}
+.jn-snowfall.jn-off {
+  opacity: 0;
+}
+.jn-snowfall.jn-off * {
+  animation-play-state: paused;
+}
+.jn-snowfall i {
+  position: absolute;
+  top: -8px;
+  animation: jn-snowflake linear infinite;
+  will-change: transform;
+}
+.jn-snowfall b {
+  display: block;
+  background: #ffffff;
+  animation: jn-snow-sway ease-in-out infinite alternate;
+}
+.jn-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  animation: jn-flash 14s linear infinite;
+}
+@keyframes jn-pour {
+  to {
+    transform: translate(0, 128px);
+  }
+}
+@keyframes jn-snowflake {
+  to {
+    transform: translateY(calc(100vh + 16px));
+  }
+}
+@keyframes jn-snow-sway {
+  from {
+    transform: translateX(calc(var(--sway) * -1));
+  }
+  to {
+    transform: translateX(var(--sway));
+  }
+}
+@keyframes jn-flash {
+  0%,
+  93%,
+  100% {
+    opacity: 0;
+  }
+  94% {
+    opacity: 0.22;
+  }
+  95% {
+    opacity: 0.04;
+  }
+  96% {
+    opacity: 0.16;
+  }
+  98% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Sky events ---------- */
+
+.jn-event {
+  position: absolute;
+  left: -100px;
+  pointer-events: none;
+}
+.jn-birds {
+  width: 90px;
+  height: 30px;
+  animation: jn-cross 28s linear 1 forwards;
+}
+.jn-bird {
+  position: absolute;
+  animation: jn-flap 500ms steps(1) infinite alternate;
+}
+.jn-star {
+  width: 64px;
+  height: 3px;
+  left: 1100px;
+  background: linear-gradient(90deg, #ffffff, transparent);
+  animation: jn-shoot 1300ms ease-in 1 forwards;
+}
+.jn-backwards {
+  animation-direction: reverse !important;
+}
+.jn-bee,
+.jn-bat {
+  animation: jn-cross 34s linear 1 forwards;
+}
+.jn-bat {
+  animation-duration: 16s;
+}
+.jn-visitor {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.jn-critter {
+  position: absolute;
+}
+.jn-critter svg {
+  display: block;
+}
+.jn-waddle {
+  animation: jn-waddle 360ms steps(1) infinite alternate;
+}
+.jn-hopping {
+  animation: jn-hopping 700ms ease-out infinite;
+}
+.jn-flutter {
+  animation: jn-flutter 1.8s ease-in-out infinite alternate;
+}
+.jn-bat .jn-flutter {
+  animation-duration: 0.5s;
+}
+.jn-poked {
+  animation: jn-hop 220ms ease-out 2 alternate;
+}
+@keyframes jn-waddle {
+  to {
+    transform: translateY(-1px);
+  }
+}
+@keyframes jn-hopping {
+  0%,
+  60%,
+  to {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes jn-flutter {
+  from {
+    transform: translate(0, -10px);
+  }
+  to {
+    transform: translate(0, 10px);
+  }
+}
+@keyframes jn-cross {
+  to {
+    transform: translate(1600px, -40px);
+  }
+}
+@keyframes jn-flap {
+  to {
+    transform: scaleY(-1);
+  }
+}
+@keyframes jn-shoot {
+  from {
+    opacity: 0;
+    transform: rotate(-22deg) translate(0, 0);
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: rotate(-22deg) translate(-560px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jn-weather::before,
+  .jn-weather *,
+  .jn-flash,
+  .jn-event,
+  .jn-visitor,
+  .jn-actor,
+  .jn-actor * {
+    animation: none !important;
+  }
+}

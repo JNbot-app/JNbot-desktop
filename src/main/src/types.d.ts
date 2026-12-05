@@ -325,6 +325,9 @@ type AppSettingOption = Partial<
     /** Simple mode: a game-launcher style app with only the core features. */
     simpleMode?: boolean;
 
+    /** Simple mode's background world: `version` (default) follows the Minecraft version, `daily` changes every day, or a scene id. */
+    simpleWorld?: string;
+
     theme: Themes;
     worker_optimize_for_size?: boolean;
     render_distance?: number;

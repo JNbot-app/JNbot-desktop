@@ -215,16 +215,18 @@ Simple mode (`src/renderer/components/simple/`, routed by `src/renderer/routing/
 
 **Scope of the Minecraft rule.** The full app's "Don't add Minecraft decoration" rule applies to the full app. Simple mode deliberately uses the game world: the version's pixel scene, skins, hearts and hunger pips are its material, not decoration.
 
+**One theme.** Simple mode always renders Graphite, whatever theme the full app uses; its settings offer no theme choice.
+
 **The Active Theme Rule holds in both modes.** Every simple-mode colour is read from the active Ant Design theme token at render time (`colorPrimary`, `colorBgElevated`, `colorFillSecondary`, `colorError`, `colorWarning`, preset hues). Simple mode adds no palette of its own; the frontmatter's `simple-*` entries show Gold/Night values only as a rendering example.
 
 ### World and surfaces
-- **The world behind every page.** `VersionScene` for the selected launcher version fills the window behind every simple page. On Bots (`/`) it is clear, animated, and fades to `colorBgLayout` at 92% along its bottom 45% so the stage text reads. On every other page it is static and scrimmed by `colorBgLayout` at about 85% opacity, so lists sit on a quiet ground. Editors (`/code`, `/macros`, `/recordings`) and the launcher draw their own ground and get no scene.
+- **The world behind every page.** `VersionScene` for the selected launcher version fills the window behind every simple page. On Bots (`/`) and Play (`/launcher`) it is clear, animated, and fades to `colorBgLayout` at 92% along its bottom 45% so the stage text reads. On every other page it is static and scrimmed by `colorBgLayout` at about 85% opacity, so lists sit on a quiet ground. Editors (`/code`, `/macros`, `/recordings`) draw their own ground and get no scene.
 - **Flat theme panels, no blur.** Surfaces are flat token fills: `colorBgElevated` for sheets and plain buttons, `colorFillQuaternary` for plugin and account tiles, `colorFillTertiary` for rail tiles, `colorBgContainer` at 80% for the bot rail with a `colorBorderSecondary` hairline. No `backdrop-filter` anywhere.
 - **Text on the world** uses `onWorld`: a soft `colorBgLayout` halo (`0 2px 24px` plus `0 1px 2px`), never a panel behind it.
 - **Skins carry their own lift** with `drop-shadow(0 8px 20px colorBgLayout)`; sheets use the theme `boxShadow`, speech bubbles `boxShadowSecondary`. Nothing else is shadowed apart from Press ledges.
 
 ### Layout
-A 64px transparent top bar (server chip, four pill tabs Bots / Play / Accounts / Plugins, settings gear); below `lg` the tabs collapse to icons and the side slots shrink from 220px to 56px. Bots has an 84px left rail (Home tile, one 56px head tile per bot, a dashed + tile to join) and a stage: bottom-left the 56px title, status and big buttons; right the standing skin. List pages use `Page`: centred, max 1200px, `paddingLG` sides. Spacing comes from theme tokens (`marginXS`, `marginSM`, `paddingSM`, `paddingLG`, `paddingXL`).
+A 64px transparent top bar (server chip, four pill tabs Bots / Play / Accounts / Plugins, settings gear); below `lg` the tabs collapse to icons and the side slots shrink from 220px to 56px. Bots has an 84px left rail (Home tile, one 56px head tile per bot, a dashed + tile labelled Join) and a stage. Home: bottom-left the picked plugin's 56px title with START and options, bottom-right a dock: a Cooldowns Press that shows how many are ready (success dot) or when the next is due and unfolds a 340px list above it (remembered per device), and a Logs Press that opens the logs in a sheet, and below both a scrolling shelf of 96px plugin tiles (a dot marks a running one, a dashed + gets more). A bot's stage: bottom-left its name, status, pips and big buttons; right its last three chat lines as speech bubbles, never clamped. When a BotMachine drives the bot, the status line is its active task and status, with the tasks as 28px pills below (active `colorPrimaryBg` with a `colorPrimary` ring and dot, done `colorTextTertiary`, failing `colorErrorBg` with the error as a tooltip) and a `colorWarning` line when it looks stuck. A kicked bot shows `Kicked: reason` in `colorError` until it is back online. No standing skins on Bots: the rail already shows who is there. List pages use `Page`: centred, max 1200px, `paddingLG` sides. Spacing comes from theme tokens (`marginXS`, `marginSM`, `paddingSM`, `paddingLG`, `paddingXL`).
 
 ### Type ramp
 Size carries importance on a fixed ramp; the family is the active theme's.
@@ -247,13 +249,13 @@ Simple mode's only button: a pill on a ledge that sinks when pressed.
 - **Focus:** 2px `colorPrimary` outline, 2px offset. **Disabled:** 60% opacity, 40% saturation.
 
 #### Sheet
-Anything that would open the side panel, a drawer or a modal opens as a Sheet in simple mode (`PanelSheet` routes plugin, account, alt-editor and extra page tabs into one). A centred `colorBgElevated` card, 28px radius, default 560px wide (640 and 720 for wider content), over a `colorBgMask` backdrop; Escape or a backdrop click closes it; a 40px ghost close sits in the header.
+Anything that would open the side panel, a drawer or a modal opens as a Sheet in simple mode (`PanelSheet` routes plugin, account, alt-editor and extra page tabs into one). A centred `colorBgElevated` card, 28px radius, default 560px wide (640 and 720 for wider content), over a `colorBgMask` backdrop; Escape or a backdrop click closes it; a 40px ghost close sits in the header. A `bare` sheet is for content that is its own card (the inventory): no surface, header or padding, and a plain close above its top-right corner.
 
 #### Pips
 Ten 7x6 game hearts (`colorError`) or drumsticks (`colorWarning`) for a value out of 20, halves clipped, empties in `colorFillSecondary`, drawn crisp at 21x18 with 3px gaps. Labelled for screen readers as "N of 10".
 
 #### Skin
-Minecraft skins drawn with `image-rendering: pixelated` at whole multiples so each skin pixel lands on whole screen pixels: bodies at multiples of 32 tall (288 / 224 on the stage, 256 in the account sheet), heads at multiples of 8 (32 in the rail, 48 on account tiles).
+Minecraft skins drawn with `image-rendering: pixelated` at whole multiples so each skin pixel lands on whole screen pixels: bodies at multiples of 32 tall (256 in the account sheet), heads at multiples of 8 (32 in the rail, 48 on account tiles).
 
 #### Plugin art
 A plugin's banner as a square, or, when it has none, a mirrored 5x5 pixel emblem hashed from its name: the shape in the theme preset hue step 6 on a step 2 tile, the hue picked from green, gold, cyan, volcano, purple, lime, magenta, geekblue, orange. Tiles read as faces, never as empty slots.

@@ -52,6 +52,7 @@ import ButtonSnackbar from './components/other/ButtonSnackbar';
 import gkitsReadySound from './assets/gkit_sound.mp3';
 import scriptFinishedSound from './assets/script_finished.mp3';
 import useAppApi from './hooks/useAppApi';
+import { recordKick } from './redux/botKicks';
 import useApp from './hooks/useApp';
 
 type PopupId = string | number;
@@ -360,7 +361,8 @@ function SocketHandler(): null {
     removeListeners.push(
       window.ipcRenderer.on('bot-kicked', (data: BotKickedPayload) => {
         const title = `${data.username} got kicked`;
-        snackbar.error({ message: title, showProgress: true });
+        recordKick(data.botId, data.reason);
+        snackbar.error({ message: title, description: data.reason, showProgress: true });
         addNotification({
           title,
           message: data.reason,

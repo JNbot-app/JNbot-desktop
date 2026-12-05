@@ -45,7 +45,7 @@ const Intro = () => {
 
   /** Leave the intro with the getting-started checklist switched on. */
   const start = () => {
-    startGettingStarted();
+    if (!useSettingsStore.getState().appSettings?.simpleMode) startGettingStarted();
     navigate('/');
   };
 
@@ -160,6 +160,8 @@ const Intro = () => {
             <IntroReadyStep
               onExplore={start}
               onAddAlt={() => {
+                // Simple mode has no checklist; its Accounts tab is where alts go.
+                if (useSettingsStore.getState().appSettings?.simpleMode) return navigate('/alts');
                 startGettingStarted();
                 runStep('alt');
               }}

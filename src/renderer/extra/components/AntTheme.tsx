@@ -1,5 +1,5 @@
 import { ConfigProvider, ThemeConfig } from "antd"
-import { FC, PropsWithChildren, useMemo } from "react"
+import { FC, PropsWithChildren, useEffect, useMemo } from "react"
 
 
 import { lightTheme } from "../../themes/lightTheme"
@@ -9,7 +9,7 @@ import useApp from "../../hooks/useApp"
 import frFR from 'antd/locale/fr_FR';
 import nlNL from 'antd/locale/nl_NL';
 import enUS from 'antd/locale/en_US';
-import { Language } from "../../providers/AppProvider";
+import { Language, applyThemeClass } from "../../providers/AppProvider";
 import { obsidianTheme } from "../../themes/obsidianPurpleTheme";
 import { nightTheme } from "../../themes/nightTheme";
 import { goldTheme } from "../../themes/goldTheme";
@@ -49,7 +49,9 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
   const { theme, language } = useApp()
   const appSettings = useSettingsStore(selectAppSettings)
 
-  const selectedTheme = appThemes[theme] ?? appThemes[Themes.NIGHT]
+  // Simple mode has one look; the full app keeps the user's theme.
+  const shown = appSettings?.simpleMode ? Themes.GRAPHITE : theme
+  const selectedTheme = appThemes[shown] ?? appThemes[Themes.NIGHT]
   const locale = i18n_locale[language] ?? i18n_locale[Language.EN]
   const reduceMotion = Boolean(appSettings?.reduceMotion)
 
@@ -59,7 +61,9 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
       theme = {...theme, token: {...theme.token, motion: !reduceMotion}}
     }
     return theme
-  }, [reduceMotion, theme, selectedTheme])
+  }, [reduceMotion, selectedTheme])
+
+  useEffect(() => applyThemeClass(shown), [shown])
 
 
   return (

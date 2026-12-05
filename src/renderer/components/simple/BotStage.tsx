@@ -1,28 +1,54 @@
-import React, { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Flex, Grid, Typography, theme } from 'antd';
-import { MessageOutlined, StopOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { LuBackpack } from 'react-icons/lu';
+import { MessageOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
+import { LuBackpack, LuLogOut, LuMap } from 'react-icons/lu';
 import type { ActiveBotsType } from '../../../main/src/types';
 import { useSettingsStore, selectActiveScriptsActions } from '../../redux/settings';
 import useBotInfo from '../bot/useBotInfo';
+import useBotActivity, { type BotActivity } from '../bot/useBotActivity';
+import { useBotKicks, clearKick } from '../../redux/botKicks';
+import { activityWarning } from '../../../common/botActivity';
+import useNow from '../../hooks/useNow';
+import { useJoinQueueClock } from '../../utils/joinQueue';
 import ChatMessage, { useChatClickHandler } from '../bot/ChatMessage';
 import ChatBar, { type ChatBarHandle } from '../bot/ChatBar';
 import { joinBotNow, stopBot } from '../bot/activeBotList/botActionConfigs';
-import { Pips, Press, Sheet, Skin, onWorld } from './ui';
+import { Pips, Press, Sheet, onWorld } from './ui';
 import { useBotChat } from './useBotChat';
 import { botStatus } from './BotRail';
+import BotControls from './BotControls';
 
 const InventoryWindow = lazy(() => import('../other/botSideBar/panelTabs/inventory/Inventory'));
+const BotMap = lazy(() => import('../bot/tabs/map/BotMap'));
 
 type Bot = ActiveBotsType[number];
 
-/** What the bot is busy with, in plain words. */
-const useDoing = (bot: Bot) => {
+/** What the bot is busy with, in plain words: its BotMachine's task when it runs one. */
+export const useDoing = (bot: Bot, activity: BotActivity | null) => {
   const actions = useSettingsStore(selectActiveScriptsActions)[bot.INSTANCE_ID];
-  if (bot.status !== 'connected') return botStatus(bot);
+  // Ticks only while the bot waits its turn to join.
+  const now = useJoinQueueClock(bot.status === 'queued' && !!bot.joinAt);
+  if (bot.status !== 'connected') return botStatus(bot, now);
+  if (activity) {
+    const task = activity.tasks[activity.active]?.name;
+    const doing = [task ?? activity.name ?? bot.SCRIPT_NAME, activity.status].filter(Boolean).join(' · ');
+    return activity.state === 'running' ? doing : `${activity.state === 'paused' ? 'Paused' : 'Done'} · ${doing}`;
+  }
   const latest = actions?.length ? actions[actions.length - 1].action : undefined;
   if (bot.SCRIPT_NAME === 'chat') return latest ?? 'Hanging out';
   return latest ? `${bot.SCRIPT_NAME} · ${latest}` : bot.SCRIPT_NAME;
+};
+
+/** A warning when the BotMachine looks stuck; its tasks are in the bot's popover in the world. */
+const ActivityWarning: React.FC<{ activity: BotActivity }> = ({ activity }) => {
+  const { token } = theme.useToken();
+  const now = useNow(1000);
+  const warning = activityWarning(activity, Math.max(now + activity.offset, activity.now));
+  return warning ? (
+    <Typography.Text style={{ fontSize: 14, color: token.colorWarning, ...onWorld(token) }}>
+      <WarningOutlined /> {warning}
+    </Typography.Text>
+  ) : null;
 };
 
 /** The bot's latest lines, as speech bubbles beside it. */
@@ -31,7 +57,7 @@ const Bubbles: React.FC<{ botId: number }> = ({ botId }) => {
   const lines = useBotChat(botId, 3);
   const noop = useChatClickHandler(() => {});
   return (
-    <Flex vertical align="flex-end" gap={token.marginXS} style={{ width: 340, minHeight: 0 }}>
+    <Flex vertical align="flex-end" gap={token.marginXS} style={{ width: 340, flexShrink: 0, minHeight: 0 }}>
       {lines.map(({ id, line }) => (
         <div
           key={id}
@@ -47,10 +73,7 @@ const Bubbles: React.FC<{ botId: number }> = ({ botId }) => {
             overflowWrap: 'anywhere',
           }}
         >
-          {/* Long server broadcasts stay a glance; the full text is in Chat. */}
-          <div style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden' }}>
-            <ChatMessage line={line} onClick={noop} />
-          </div>
+          <ChatMessage line={line} onClick={noop} />
         </div>
       ))}
     </Flex>
@@ -70,7 +93,13 @@ const ChatSheet: React.FC<{ botId: number; username: string; onClose: () => void
   }, [lines.length, lines[lines.length - 1]?.id]);
 
   return (
-    <Sheet open onClose={onClose} title={username} width={720} footer={<ChatBar ref={bar} />}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={username}
+      width={720}
+      footer={<ChatBar ref={bar} />}
+    >
       <div
         ref={box}
         className="sp-scroll"
@@ -100,41 +129,62 @@ const BotStage: React.FC<{ bot: Bot }> = ({ bot }) => {
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
   const info = useBotInfo(bot.botId);
-  const doing = useDoing(bot);
-  const [sheet, setSheet] = useState<'chat' | 'backpack' | null>(null);
+  const activity = useBotActivity(bot.botId);
+  const doing = useDoing(bot, activity);
+  const kick = useBotKicks((kicks) => kicks[bot.botId]);
+  const [sheet, setSheet] = useState<'chat' | 'inventory' | 'map' | null>(null);
   const online = bot.status === 'connected';
   const close = () => setSheet(null);
 
+  useEffect(() => {
+    if (online) clearKick(bot.botId);
+  }, [online, bot.botId]);
+
   return (
     <Flex
+      data-world-through
       align="flex-end"
       justify="space-between"
       gap={token.marginXL}
       style={{ height: '100%', boxSizing: 'border-box', padding: `${token.paddingLG}px ${token.paddingXL}px ${token.paddingXL + token.paddingSM}px` }}
     >
-      <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
-        <Flex vertical gap={token.marginSM} style={{ minWidth: 0 }}>
-          <Typography.Title level={1} ellipsis style={{ margin: 0, fontSize: screens.md ? 56 : 36, lineHeight: 1.1, letterSpacing: -1, ...onWorld(token) }}>
+      <Flex data-world-through vertical gap={token.marginLG} style={{ minWidth: 0 }}>
+        <Flex data-world-through vertical gap={token.marginSM} style={{ minWidth: 0 }}>
+          {/* As wide as the name only, so the bot behind stays clickable. */}
+          <Typography.Title level={1} ellipsis style={{ alignSelf: 'flex-start', maxWidth: '100%', margin: 0, fontSize: screens.md ? 56 : 36, lineHeight: 1.1, letterSpacing: -1, ...onWorld(token) }}>
             {bot.username}
           </Typography.Title>
-          <Typography.Text ellipsis style={{ fontSize: 15, color: token.colorTextSecondary, ...onWorld(token) }}>
-            {doing}
-          </Typography.Text>
-          {online && (info.health !== undefined || info.hunger !== undefined) && (
-            <Flex wrap gap={token.marginMD} style={{ marginTop: token.marginXXS }}>
-              {info.health !== undefined && <Pips kind="health" label="Health" value={info.health} />}
-              {info.hunger !== undefined && <Pips kind="food" label="Food" value={info.hunger} />}
+          {/* A kicked bot says why; one rejoining also says it is joining. */}
+          {!(kick && bot.status === 'failed') && (
+            <Typography.Text ellipsis style={{ fontSize: 15, color: token.colorTextSecondary, ...onWorld(token) }}>
+              {doing}
+            </Typography.Text>
+          )}
+          {!online && kick && (
+            <Typography.Text style={{ maxWidth: 560, fontSize: 15, color: token.colorError, overflowWrap: 'anywhere', ...onWorld(token) }}>
+              Kicked: {kick}
+            </Typography.Text>
+          )}
+          {online && activity && <ActivityWarning activity={activity} />}
+          {/* Room is kept while the first info packet is on its way, so nothing jumps. */}
+          {online && (
+            <Flex data-world-through wrap gap={token.marginMD} style={{ marginTop: token.marginXXS, visibility: info.health === undefined ? 'hidden' : undefined }}>
+              <Pips kind="health" label="Health" value={info.health ?? 20} />
+              <Pips kind="food" label="Food" value={info.hunger ?? 20} />
             </Flex>
           )}
         </Flex>
-        <Flex gap={token.marginSM} wrap>
+        <Flex data-world-through gap={token.marginSM} wrap>
           {online ? (
             <>
               <Press size={64} tone="primary" icon={<MessageOutlined />} onClick={() => setSheet('chat')} style={{ minWidth: 200 }}>
                 CHAT
               </Press>
-              <Press size={64} icon={<LuBackpack />} onClick={() => setSheet('backpack')}>
-                Backpack
+              <Press size={64} icon={<LuBackpack />} onClick={() => setSheet('inventory')}>
+                Inventory
+              </Press>
+              <Press size={64} icon={<LuMap />} onClick={() => setSheet('map')}>
+                Map
               </Press>
             </>
           ) : (
@@ -144,26 +194,32 @@ const BotStage: React.FC<{ bot: Bot }> = ({ bot }) => {
               </Press>
             )
           )}
-          <Press size={64} icon={<StopOutlined />} onClick={() => stopBot(bot)} style={{ color: token.colorError }}>
+          <Press size={64} icon={<LuLogOut />} onClick={() => stopBot(bot)} style={{ color: token.colorError }}>
             Leave
           </Press>
         </Flex>
       </Flex>
 
-      {screens.lg && (
-        <Flex align="flex-end" gap={token.marginLG} style={{ flexShrink: 0, minHeight: 0, maxHeight: '100%' }}>
-          {online && <Bubbles botId={bot.botId} />}
-          <Skin username={bot.username} kind="body" size={screens.xl ? 288 : 224} className="sp-idle" style={{ filter: `drop-shadow(0 8px 20px ${token.colorBgLayout})` }} />
-        </Flex>
-      )}
+      {screens.lg && online && <Bubbles botId={bot.botId} />}
 
       {sheet === 'chat' && <ChatSheet botId={bot.botId} username={bot.username} onClose={close} />}
-      {sheet === 'backpack' && (
-        <Sheet open onClose={close} title="Backpack" width={680}>
+      {sheet === 'map' && (
+        <Sheet open onClose={close} title="Map" width={1240}>
+          {/* Where the bot is, and beside it the controls to walk it around and click. */}
+          <Flex gap={token.marginLG} align="flex-start">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Suspense fallback={null}>
+                <BotMap bot={bot} />
+              </Suspense>
+            </div>
+            <BotControls botId={bot.botId} />
+          </Flex>
+        </Sheet>
+      )}
+      {sheet === 'inventory' && (
+        <Sheet open bare onClose={close}>
           <Suspense fallback={null}>
-            <Flex justify="center">
-              <InventoryWindow botId={bot.botId} username={bot.username} />
-            </Flex>
+            <InventoryWindow botId={bot.botId} username={bot.username} flush />
           </Suspense>
         </Sheet>
       )}

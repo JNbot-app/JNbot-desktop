@@ -10,6 +10,9 @@ interface TaskProgress {
   state: string;
 }
 
+/** Progress updates per run are capped to this rate; a download fires thousands. */
+const PROGRESS_INTERVAL_MS = 100;
+
 export class TaskRunner {
   constructor(
     private readonly onProgress: (event: string, data: unknown) => void
@@ -28,17 +31,29 @@ export class TaskRunner {
       state: String(t.state),
     });
 
+    // Only the root carries the whole download's progress (it sums its
+    // children); a child's own numbers would make the bar jump around.
+    let lastSent = 0;
+    const report = (t: Task<unknown>) => {
+      if (t !== task) return;
+      const now = Date.now();
+      if (now - lastSent < PROGRESS_INTERVAL_MS) return;
+      lastSent = now;
+      this.onProgress(channel, toProgress(t));
+    };
+
     const context: TaskContext = {
       fork,
-      onStart: (t) => this.onProgress(channel, toProgress(t)),
-      onUpdate: (t) => this.onProgress(channel, toProgress(t)),
+      onStart: report,
+      onUpdate: report,
       onFailed: (t, error) => {
+        if (t !== task) return;
         this.onProgress(channel, {
           ...toProgress(t),
           error: error?.message ?? String(error),
         });
       },
-      onSucceed: (t) => this.onProgress(channel, toProgress(t)),
+      onSucceed: (t) => t === task && this.onProgress(channel, toProgress(t)),
     };
 
     return await task.startAndWait(context);

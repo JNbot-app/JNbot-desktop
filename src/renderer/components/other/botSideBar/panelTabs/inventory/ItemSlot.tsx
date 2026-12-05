@@ -11,6 +11,8 @@ type ItemSlotProps = {
   selected?: boolean;
   onHoverSlot?: (slot: number | null) => void;
   botId: number;
+  /** Right-clicking this slot uses its item, like right-clicking in game. */
+  onUse?: () => void;
 };
 
 const ItemSlot: FC<ItemSlotProps> = ({
@@ -18,7 +20,8 @@ const ItemSlot: FC<ItemSlotProps> = ({
   slot,
   selected,
   onHoverSlot,
-  botId
+  botId,
+  onUse,
 }) => {
 
   const handleLeftClick = (e: React.MouseEvent) => {
@@ -34,7 +37,8 @@ const ItemSlot: FC<ItemSlotProps> = ({
   };
   const handleRightClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (e.shiftKey) {
+    if (onUse && !e.shiftKey) onUse();
+    else if (e.shiftKey) {
       botEvents.action(botId, 'inventoryClick', {
         slot: index,
         button: 1,

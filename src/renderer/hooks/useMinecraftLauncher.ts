@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LaunchMinecraftOptions,
   MinecraftLaunchLogSnapshot,
 } from '../../main/src/types';
 import {
   initialLauncherState,
-  isMinecraftCrashInfo,
-  isMinecraftInstallProgressPayload,
   isMinecraftLaunchLogBatch,
   isMinecraftLaunchLogSnapshot,
-  isMinecraftLaunchStatusPayload,
-  launcherStateReducer,
   mergeSnapshots,
   type LauncherState,
 } from './launcherState';
+import { dispatchLaunch, listenToLaunches, useLaunchStore } from './launchStore';
 
 interface UseMinecraftLauncherProps {
   installationId: string;
@@ -33,9 +30,9 @@ export const useMinecraftLauncher = ({
   username,
   message,
 }: UseMinecraftLauncherProps) => {
-  const [launchState, dispatch] = useReducer(
-    launcherStateReducer,
-    initialLauncherState,
+  // The last launch shows on its own installation only.
+  const launchState = useLaunchStore((s) =>
+    s.installationId === installationId ? s.state : initialLauncherState,
   );
   const launchStateRef = useRef(launchState);
   const [logsSnapshot, setLogsSnapshot] =
@@ -49,23 +46,7 @@ export const useMinecraftLauncher = ({
   }, [launchState]);
 
   useEffect(() => {
-    const removeProgressListener = window.ipcRenderer.on(
-      'MC_INSTALL_PROGRESS',
-      (data: unknown) => {
-        if (isMinecraftInstallProgressPayload(data)) {
-          dispatch({ type: 'progress', payload: data });
-        }
-      },
-    );
-
-    const removeStatusListener = window.ipcRenderer.on(
-      'MC_LAUNCH_STATUS',
-      (data: unknown) => {
-        if (isMinecraftLaunchStatusPayload(data)) {
-          dispatch({ type: 'status', payload: data });
-        }
-      },
-    );
+    listenToLaunches();
 
     const removeLogListener = window.ipcRenderer.on(
       'MC_LAUNCH_LOGS',
@@ -80,21 +61,7 @@ export const useMinecraftLauncher = ({
       },
     );
 
-    const removeCrashListener = window.ipcRenderer.on(
-      'MC_LAUNCH_CRASH_INFO',
-      (data: unknown) => {
-        if (isMinecraftCrashInfo(data)) {
-          dispatch({ type: 'crash', payload: data });
-        }
-      },
-    );
-
-    return () => {
-      removeProgressListener?.();
-      removeStatusListener?.();
-      removeLogListener?.();
-      removeCrashListener?.();
-    };
+    return () => removeLogListener?.();
   }, []);
 
   const handlePlay = useCallback(async () => {
@@ -104,7 +71,7 @@ export const useMinecraftLauncher = ({
     }
 
     const bridgeInstanceId = crypto.randomUUID();
-    dispatch({ type: 'request', bridgeInstanceId });
+    dispatchLaunch({ type: 'request', bridgeInstanceId }, installationId);
     setLogsSnapshot(null);
     setIsCrashReportOpen(false);
 
@@ -119,7 +86,7 @@ export const useMinecraftLauncher = ({
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : 'Failed to launch Minecraft';
-      dispatch({ type: 'request-failed', message: errorMessage });
+      dispatchLaunch({ type: 'request-failed', message: errorMessage });
       message.error(errorMessage);
     }
   }, [installationId, username, message]);

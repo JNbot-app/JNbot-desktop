@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useCallback } from 'react';
 import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
-import { ALT_EDITOR_TAB, type AltEditorPanelData } from '../other/botSideBar/panelTabs';
+import { ALT_EDITOR_TAB, SCHEDULE_TAB, SHARE_TAB, type AltEditorPanelData, type SchedulePanelData, type SharePanelData } from '../other/botSideBar/panelTabs';
 import { ACCOUNT_PROFILE_TAB } from '../other/botSideBar/accountProfile/accountProfileTab';
 import { Sheet } from './ui';
 import type { PluginSheetData } from './PluginSheet';
@@ -8,6 +8,8 @@ import type { PluginSheetData } from './PluginSheet';
 const PluginSheet = lazy(() => import('./PluginSheet'));
 const AccountSheet = lazy(() => import('./AccountSheet'));
 const AltEditorPanel = lazy(() => import('../alts/AltEditorPanel'));
+const ScheduleEditor = lazy(() => import('../dashboard/schedules/ScheduleEditor'));
+const ShareReviewPanel = lazy(() => import('../share/ShareReviewPanel'));
 
 /**
  * Simple mode has no side panel: whatever asks for one (a plugin, an account,
@@ -31,6 +33,22 @@ const PanelSheet: React.FC = () => {
             <AltEditorPanel data={data} />
           </Sheet>
         );
+      }
+      case SCHEDULE_TAB: {
+        const { schedule } = (panel.data as SchedulePanelData | undefined) ?? {};
+        return (
+          <Sheet open onClose={close} title="Schedule" width={640}>
+            <ScheduleEditor key={schedule?.id ?? 'new'} schedule={schedule} />
+          </Sheet>
+        );
+      }
+      case SHARE_TAB: {
+        const data = panel.data as SharePanelData | undefined;
+        return data ? (
+          <Sheet open onClose={close} title={data.entry?.listing.title ?? 'Share'} width={640}>
+            <ShareReviewPanel {...data} />
+          </Sheet>
+        ) : null;
       }
       default: {
         const tab = pageTabs?.extraTabs?.find((t) => t.key === panel.tab);

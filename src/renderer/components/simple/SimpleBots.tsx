@@ -13,9 +13,9 @@ const SimpleBots: React.FC = () => {
   const selected = bots.find((b) => b.botId === selectedId);
 
   return (
-    <Flex style={{ height: '100%' }}>
+    <Flex data-world-through style={{ height: '100%' }}>
       <BotRail bots={bots} selected={selected?.botId} onSelect={setSelectedBot} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div data-world-through style={{ flex: 1, minWidth: 0 }}>
         {selected ? <BotStage key={selected.botId} bot={selected} /> : <HomeStage />}
       </div>
     </Flex>

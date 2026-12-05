@@ -12,6 +12,8 @@ export interface BotActivityTask {
   avgMs: number;
   /** A `once` task that already ran. */
   done?: boolean;
+  /** What the bot does while this task runs: the task's `activity` (mine, fish, afk…). */
+  activity?: string;
   /** Last error; cleared when the task next succeeds. */
   error?: string;
   errorAt?: number;

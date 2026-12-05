@@ -1,28 +1,37 @@
 import React from 'react';
-import { Flex, Switch, Typography, theme } from 'antd';
-import { Themes } from '../../../common/CommonEnums';
+import { Flex, Input, Switch, Typography, theme } from 'antd';
 import { useSettingsStore, updateAppSetting } from '../../redux/settings';
-import useApp from '../../hooks/useApp';
 import { Press, Sheet } from './ui';
+import WorldPicker from './world/WorldPicker';
 
-const label = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** A text setting saved when you leave the field or press Enter. */
+const TextSetting: React.FC<{ setting: 'ip' | 'port'; placeholder: string; style?: React.CSSProperties }> = ({ setting, placeholder, style }) => {
+  const value = useSettingsStore((s) => String(s.appSettings?.[setting] ?? ''));
+  const save = (e: React.SyntheticEvent<HTMLInputElement>) => {
+    const next = e.currentTarget.value.trim();
+    if (next !== value) updateAppSetting(setting, setting === 'port' ? Number(next) || 25565 : next);
+  };
+  return <Input key={value} size="large" defaultValue={value} placeholder={placeholder} onBlur={save} onPressEnter={save} style={style} />;
+};
 
-/** The few settings simple mode needs: look, motion, and the way back to the full app. */
+/** The few settings simple mode needs: the server, the world, motion and the way back to the full app. */
 const SimpleSettings: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const { token } = theme.useToken();
-  const { setTheme } = useApp();
-  const current = useSettingsStore((s) => s.appSettings?.theme);
   const reduceMotion = useSettingsStore((s) => s.appSettings?.reduceMotion === true);
 
   return (
-    <Sheet open={open} onClose={onClose} title="Settings" width={480}>
+    <Sheet open={open} onClose={onClose} title="Settings" width={560}>
       <Flex vertical gap={token.marginXL}>
-        <Flex wrap gap={token.marginXS}>
-          {Object.values(Themes).map((t) => (
-            <Press key={t} size={40} tone={t === current ? 'primary' : 'soft'} aria-pressed={t === current} onClick={() => setTheme(t)}>
-              {label(t)}
-            </Press>
-          ))}
+        <Flex vertical gap={token.marginSM}>
+          <Typography.Text style={{ fontSize: 15 }}>Server</Typography.Text>
+          <Flex gap={token.marginSM}>
+            <TextSetting setting="ip" placeholder="Server IP" style={{ flex: 1 }} />
+            <TextSetting setting="port" placeholder="25565" style={{ width: 110 }} />
+          </Flex>
+        </Flex>
+        <Flex vertical gap={token.marginSM}>
+          <Typography.Text style={{ fontSize: 15 }}>World</Typography.Text>
+          <WorldPicker />
         </Flex>
         <Flex align="center" justify="space-between">
           <Typography.Text style={{ fontSize: 15 }}>Less motion</Typography.Text>

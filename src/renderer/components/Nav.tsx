@@ -4,7 +4,6 @@ import {
   FileSearchOutlined,
   AlertOutlined,
   BugOutlined,
-  CodeOutlined,
   MobileOutlined,
   CloudServerOutlined,
   DesktopOutlined,
@@ -21,6 +20,7 @@ import DropboxStorageIndicator from './other/DropboxStorageIndicator';
 import HelpNavButton from './other/HelpNavButton';
 import ConnectRemote from './connections/ConnectRemote';
 import { switchToLocal } from '../../common/desktopRemote';
+import ModeSwitch from './general/ModeSwitch';
 
 const Nav: React.FC = () => {
   const [openDialog, setOpenDialog] = useState<null | number>(null);
@@ -60,12 +60,6 @@ const Nav: React.FC = () => {
     serverStatusRef.current.open();
   };
   const items: MenuProps['items'] = [
-    {
-      key: 'terminal',
-      label: 'Open logs',
-      icon: <CodeOutlined />,
-      onClick: openTerminal,
-    },
     {
       key: 'changelog',
       label: 'Changelog',
@@ -127,6 +121,7 @@ const Nav: React.FC = () => {
 
   return (
     <Flex className="no-drag" align="center" gap={TOP_BAR_GAP}>
+      <ModeSwitch />
       <UpdateApp />
       <DropboxStorageIndicator />
       <HelpNavButton />

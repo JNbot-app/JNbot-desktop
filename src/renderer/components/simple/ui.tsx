@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { createContext, useContext, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { ConfigProvider, theme } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import './simple.css';
@@ -21,6 +22,14 @@ const toneColors = (token: Token, tone: Tone, primaryText?: string) => {
       return { bg: token.colorBgElevated, fg: token.colorText, ledge: token.colorBorder };
   }
 };
+
+/** A frosted surface for controls that sit straight on the world, readable on any sky. */
+export const glass = (token: Token): React.CSSProperties => ({
+  background: `${token.colorBgContainer}cc`,
+  backdropFilter: 'blur(8px)',
+  border: `1px solid ${token.colorBorderSecondary}`,
+  boxShadow: token.boxShadowSecondary,
+});
 
 /** Vars the simple-mode CSS reads, set once on the shell. */
 export const simpleVars = (token: Token) =>
@@ -89,6 +98,9 @@ export const Press = React.forwardRef<HTMLButtonElement, PressProps>(function Pr
   );
 });
 
+/** Where sheets open: the whole window, so their backdrop covers the top bar too. */
+export const SheetHost = createContext<HTMLElement | null>(null);
+
 /** A card that rises over the page for one task; Escape or the backdrop closes it. */
 export const Sheet: React.FC<{
   open: boolean;
@@ -97,8 +109,11 @@ export const Sheet: React.FC<{
   width?: number;
   children: React.ReactNode;
   footer?: React.ReactNode;
-}> = ({ open, onClose, title, width = 560, children, footer }) => {
+  /** The content is the whole card: no surface, header or padding; close sits above it. */
+  bare?: boolean;
+}> = ({ open, onClose, title, width = 560, children, footer, bare }) => {
   const { token } = theme.useToken();
+  const host = useContext(SheetHost);
 
   useEffect(() => {
     if (!open) return;
@@ -108,9 +123,10 @@ export const Sheet: React.FC<{
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  const sheet = (
     <div
-      className="sp-fade"
+      // no-drag: the backdrop covers the top bar, which would otherwise still drag the window.
+      className="sp-fade no-drag"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       style={{
         position: 'absolute',
@@ -122,40 +138,50 @@ export const Sheet: React.FC<{
         background: token.colorBgMask,
       }}
     >
-      <section
-        role="dialog"
-        aria-modal
-        className="sp-rise"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          width: `min(${width}px, 100%)`,
-          maxHeight: '100%',
-          borderRadius: 28,
-          color: token.colorText,
-          background: token.colorBgElevated,
-          boxShadow: token.boxShadow,
-          overflow: 'hidden',
-        }}
-      >
-        <header
+      {bare ? (
+        <section role="dialog" aria-modal className="sp-rise" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: token.marginXS, maxHeight: '100%' }}>
+          <Press size={40} icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
+          <div className="sp-scroll" style={{ minHeight: 0, overflow: 'auto', borderRadius: 16, boxShadow: token.boxShadow }}>
+            {children}
+          </div>
+        </section>
+      ) : (
+        <section
+          role="dialog"
+          aria-modal
+          className="sp-rise"
           style={{
             display: 'flex',
-            alignItems: 'center',
-            gap: token.marginSM,
-            padding: `${token.paddingMD}px ${token.paddingMD}px 0 ${token.paddingLG}px`,
+            flexDirection: 'column',
+            width: `min(${width}px, 100%)`,
+            maxHeight: '100%',
+            borderRadius: 28,
+            color: token.colorText,
+            background: token.colorBgElevated,
+            boxShadow: token.boxShadow,
+            overflow: 'hidden',
           }}
         >
-          <div style={{ flex: 1, minWidth: 0, fontSize: 20, fontWeight: 700 }}>{title}</div>
-          <Press tone="ghost" size={40} icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
-        </header>
-        <div className="sp-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: token.paddingLG }}>
-          {children}
-        </div>
-        {footer && <footer style={{ padding: `0 ${token.paddingLG}px ${token.paddingLG}px` }}>{footer}</footer>}
-      </section>
+          <header
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: token.marginSM,
+              padding: `${token.paddingMD}px ${token.paddingMD}px 0 ${token.paddingLG}px`,
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0, fontSize: 20, fontWeight: 700 }}>{title}</div>
+            <Press tone="ghost" size={40} icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
+          </header>
+          <div className="sp-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: token.paddingLG }}>
+            {children}
+          </div>
+          {footer && <footer style={{ padding: `0 ${token.paddingLG}px ${token.paddingLG}px` }}>{footer}</footer>}
+        </section>
+      )}
     </div>
   );
+  return host ? createPortal(sheet, host) : sheet;
 };
 
 /** A Minecraft skin, drawn pixel-sharp. */

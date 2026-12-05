@@ -191,6 +191,7 @@ export default class MachineActivity {
           lastAt: stats?.lastAt ?? 0,
           avgMs: Math.round(stats?.avgMs ?? 0),
           done: task._done || undefined,
+          activity: task.activity,
           error: stats?.error,
           errorAt: stats?.error ? stats.errorAt : undefined,
         };

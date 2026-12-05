@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { MacroInfo } from '../../../main/src/types';
 import { sortScripts, type ProfileScript } from '../../../common/profileScripts';
-import { chainPluginId } from '../../../common/chains';
+import { chainInfo } from '../../../common/chains';
 import { useSettingsStore, selectJNDataByServer, selectMacros } from '../../redux/settings';
 
 export type Runnable = { script: ProfileScript; info?: MacroInfo };
@@ -24,13 +24,8 @@ export const useRunnables = (): Runnable[] => {
       ...scripts.map((script) => ({ script })),
       ...Object.values(chains ?? {})
         .filter((chain) => chain.chains.length > 0)
-        .map((chain) =>
-          asRunnable({
-            pluginId: chainPluginId(chain.id),
-            name: scriptSettings?.[chain.id]?.name ?? chain.name ?? 'Routine',
-            description: scriptSettings?.[chain.id]?.description,
-          } as MacroInfo),
-        ),
+        // Described like a plugin, options included.
+        .map((chain) => asRunnable(chainInfo(chain, scriptSettings) as MacroInfo)),
       ...list.filter((plugin) => !inProfile.has(plugin.pluginId)).map(asRunnable),
     ];
     // Only the chains and their names matter, not every script setting.

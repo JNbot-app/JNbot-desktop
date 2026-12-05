@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ScriptControl } from '../../../common/CommonEnums';
 import type { MacroInfo } from '../../../main/src/types';
 import { useSettingsStore, selectScripts } from '../../redux/settings';
 import { useScriptProgress } from '../../hooks/useScriptProgress';
@@ -10,12 +11,15 @@ export const useRunState = (info: Pick<MacroInfo, 'pluginId' | 'name'> | undefin
   const actions = usePluginActions();
   const progressById = useScriptProgress();
   const [busy, setBusy] = useState(false);
+  // The runner doesn't report pausing, so it is kept here, per run.
+  const [pausedRun, setPausedRun] = useState<string>();
 
   const instance = info
     ? Object.values(scripts.raw).find((s) => (s.pluginId ?? s.scriptId) === info.pluginId)
     : undefined;
   const p = instance ? progressById[instance.instanceId] : undefined;
   const hasProgress = !!p && p.total > 0;
+  const paused = !!instance && pausedRun === instance.instanceId;
 
   return {
     running: !!instance,
@@ -32,5 +36,14 @@ export const useRunState = (info: Pick<MacroInfo, 'pluginId' | 'name'> | undefin
       }
     },
     stop: () => instance && scripts.stop(instance.instanceId),
+    /** The buttons the running plugin offers (ScriptControl bits), and pressing one. */
+    controls: instance?.controls ?? 0,
+    control: (bit: number) => instance && scripts.sendControl(instance.instanceId, bit),
+    paused,
+    togglePause: () => {
+      if (!instance) return;
+      scripts.sendControl(instance.instanceId, paused ? ScriptControl.RESUME : ScriptControl.PAUSE);
+      setPausedRun(paused ? undefined : instance.instanceId);
+    },
   };
 };

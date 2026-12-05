@@ -17,7 +17,7 @@ import { usePageTabs, usePanelContext } from '../components/other/botSideBar/Sid
 const MODS_TAB = 'launcher-mods';
 const INSTALLATION_TAB = 'launcher-installation';
 
-const McLauncher: React.FC = () => {
+const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
   const { setPanel } = usePanelContext();
@@ -43,18 +43,23 @@ const McLauncher: React.FC = () => {
   const bg = token.colorBgLayout;
 
   return (
-    <Flex style={{ position: 'relative', height: '100%', overflow: 'hidden', background: token.colorBgLayout }}>
-      <VersionScene version={installation.version} animated fade />
-      {/* Darkens the world just where text and the skin sit, so both stay readable. */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          inset: 0,
-          pointerEvents: 'none',
-          background: `linear-gradient(90deg, ${bg}b3 0%, ${bg}66 30%, ${bg}00 60%)`,
-        }}
-      />
+    // Without its own scene the page lies over simple mode's world, which shows you as a figure you can click.
+    <Flex data-world-through style={{ position: 'relative', height: '100%', overflow: 'hidden', background: ownScene ? token.colorBgLayout : undefined }}>
+      {ownScene && (
+        <>
+          <VersionScene version={installation.version} animated fade />
+          {/* Darkens the world just where text and the skin sit, so both stay readable. */}
+          <div
+            aria-hidden
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: `linear-gradient(90deg, ${bg}b3 0%, ${bg}66 30%, ${bg}00 60%)`,
+            }}
+          />
+        </>
+      )}
       <InstallationRail
         installations={launcher.installations}
         selected={installation.id}
@@ -66,6 +71,7 @@ const McLauncher: React.FC = () => {
       />
 
       <Flex
+        data-world-through
         vertical
         gap={token.marginLG}
         style={{
@@ -77,7 +83,7 @@ const McLauncher: React.FC = () => {
             : `${token.padding}px ${token.paddingMD}px`,
         }}
       >
-        <Flex justify="space-between" align="center" gap={token.margin} style={{ minHeight: 40 }}>
+        <Flex data-world-through justify="space-between" align="center" gap={token.margin} style={{ minHeight: 40 }}>
           <RunningClients />
           {!wide && (
             <div style={{ marginInlineStart: 'auto' }}>
@@ -86,7 +92,7 @@ const McLauncher: React.FC = () => {
           )}
         </Flex>
 
-        <Flex flex={1} align="flex-end" justify="space-between" gap={token.marginXL} style={{ minHeight: 0 }}>
+        <Flex data-world-through flex={1} align="flex-end" justify="space-between" gap={token.marginXL} style={{ minHeight: 0 }}>
           <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
             <Flex vertical gap={token.marginSM}>
               <Typography.Title
@@ -115,7 +121,7 @@ const McLauncher: React.FC = () => {
             </Flex>
           </Flex>
 
-          {wide && (
+          {wide && ownScene && (
             <AltShowcase
               username={launcher.username}
               onSelect={pickAlt}

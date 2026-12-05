@@ -89,6 +89,7 @@ const AltShowcase: React.FC<AltShowcaseProps> = ({ username, onSelect, height = 
             border: `1px solid ${token.colorBorderSecondary}`,
             background: `${token.colorBgContainer}d9`,
             backdropFilter: 'blur(12px)',
+            color: token.colorText,
             fontWeight: token.fontWeightStrong,
           }}
         >

@@ -1,29 +1,34 @@
-import React, { useState } from 'react';
-import { Flex, Typography, theme } from 'antd';
-import { CaretRightFilled, SlidersOutlined } from '@ant-design/icons';
+import React from 'react';
+import { Flex, Popconfirm, Typography, theme } from 'antd';
+import { CaretRightFilled, DeleteOutlined } from '@ant-design/icons';
 import type { MacroInfo } from '../../../main/src/types';
 import type { ProfileScript } from '../../../common/profileScripts';
+import { chainIdFromPluginId } from '../../../common/chains';
 import { DEFAULT_PRESET, pluginPresets, selectedPresetId } from '../../../common/pluginPresets';
 import { useSettingsStore, selectPluginPreset, selectMacroById } from '../../redux/settings';
+import { usePluginActions } from '../macros/usePluginActions';
 import ScriptSettings from '../general/scriptSettings/ScriptSettings';
 import type { ScriptSettingsSection } from '../general/scriptSettings/ScriptSettingsProps.d';
-import ScriptArt from './ScriptArt';
+import ScriptArt from '../general/ScriptArt';
 import { Press, Sheet } from './ui';
 import { useRunState } from './useRunState';
 
 export type PluginSheetData = { plugin: MacroInfo; profileScript?: ProfileScript };
 
-/** One plugin: pick a preset, tune it if you want, start it. */
+/** One plugin: pick a preset, tune its options, start it. */
 const PluginSheet: React.FC<{ data: PluginSheetData; onClose: () => void }> = ({ data, onClose }) => {
   const { token } = theme.useToken();
   const { plugin, profileScript } = data;
   const live = useSettingsStore(selectMacroById(plugin.pluginId));
   const info = !profileScript && live ? live : plugin;
-  const stored = useSettingsStore((s) => s.settings.scripts?.[info.pluginId]);
+  // A chain's options are saved under its own id, not its plugin id.
+  const settingsId = chainIdFromPluginId(info.pluginId) ?? info.pluginId;
+  const stored = useSettingsStore((s) => s.settings.scripts?.[settingsId]);
   const presets = pluginPresets(stored);
   const presetId = selectedPresetId(stored);
-  const [customize, setCustomize] = useState(false);
   const run = useRunState(info, !!profileScript);
+  const actions = usePluginActions();
+  const canDelete = !profileScript && !!live;
   const hasOptions = !!info.config?.length;
   const presetIds = Object.keys(presets);
 
@@ -31,7 +36,7 @@ const PluginSheet: React.FC<{ data: PluginSheetData; onClose: () => void }> = ({
     <Sheet
       open
       onClose={onClose}
-      width={customize ? 640 : 520}
+      width={hasOptions ? 640 : 520}
       title={
         <Flex align="center" gap={token.marginSM}>
           <ScriptArt name={info.name} banner={info.banner} size={44} />
@@ -39,17 +44,37 @@ const PluginSheet: React.FC<{ data: PluginSheetData; onClose: () => void }> = ({
         </Flex>
       }
       footer={
-        <Press
-          block
-          size={64}
-          tone={run.running ? 'danger' : 'primary'}
-          icon={run.running ? undefined : <CaretRightFilled />}
-          disabled={run.busy}
-          fill={run.percent}
-          onClick={() => (run.running ? run.stop() : run.start().then(onClose))}
-        >
-          {run.running ? (run.progress ? `STOP · ${run.progress}` : 'STOP') : 'START'}
-        </Press>
+        <Flex gap={token.marginSM}>
+          <Press
+            size={64}
+            tone={run.running ? 'danger' : 'primary'}
+            icon={run.running ? undefined : <CaretRightFilled />}
+            disabled={run.busy}
+            fill={run.percent}
+            onClick={() => (run.running ? run.stop() : run.start().then(onClose))}
+            style={{ flex: 1 }}
+          >
+            {run.running ? (run.progress ? `STOP · ${run.progress}` : 'STOP') : 'START'}
+          </Press>
+          {canDelete && (
+            <Popconfirm
+              title={`Delete "${info.name}"?`}
+              okText="Delete"
+              okButtonProps={{ danger: true }}
+              cancelText="Cancel"
+              placement="topRight"
+              onConfirm={() => void actions.deletePlugin(info)}
+            >
+              <Press
+                size={64}
+                tone="soft"
+                icon={<DeleteOutlined />}
+                aria-label="Delete plugin"
+                style={{ color: token.colorError }}
+              />
+            </Popconfirm>
+          )}
+        </Flex>
       }
     >
       <Flex vertical gap={token.marginLG}>
@@ -75,15 +100,10 @@ const PluginSheet: React.FC<{ data: PluginSheetData; onClose: () => void }> = ({
           </Flex>
         )}
 
-        {hasOptions &&
-          (customize ? (
-            // The form reads its values on mount, so it remounts per preset.
-            <ScriptSettings key={presetId} options={info.config as unknown as ScriptSettingsSection[]} scriptName={info.pluginId} />
-          ) : (
-            <Press tone="ghost" size={40} icon={<SlidersOutlined />} onClick={() => setCustomize(true)} style={{ alignSelf: 'flex-start', paddingInline: 4, color: token.colorTextSecondary }}>
-              Customize
-            </Press>
-          ))}
+        {hasOptions && (
+          // The form reads its values on mount, so it remounts per preset.
+          <ScriptSettings key={presetId} options={info.config as unknown as ScriptSettingsSection[]} scriptName={settingsId} />
+        )}
       </Flex>
     </Sheet>
   );

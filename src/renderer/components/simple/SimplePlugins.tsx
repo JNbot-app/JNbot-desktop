@@ -1,11 +1,11 @@
-import React from 'react';
-import { theme } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import React, { useState } from 'react';
+import { Empty, Flex, Input, theme } from 'antd';
+import { SearchOutlined, ShopOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useResolvedScript } from '../dashboard/profileScripts/useResolvedScript';
 import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
-import ScriptArt from './ScriptArt';
-import { Page } from './ui';
+import ScriptArt from '../general/ScriptArt';
+import { Page, Press } from './ui';
 import { useRunnables, type Runnable } from './useRunnables';
 import { useRunState } from './useRunState';
 
@@ -26,12 +26,14 @@ const tileStyle = (token: ReturnType<typeof theme.useToken>['token']): React.CSS
     background: token.colorFillQuaternary,
   }) as React.CSSProperties;
 
-const Tile: React.FC<{ runnable: Runnable }> = ({ runnable }) => {
+/** One plugin; hidden while it doesn't match the search (profile scripts only know their name once loaded). */
+const Tile: React.FC<{ runnable: Runnable; query: string }> = ({ runnable, query }) => {
   const { token } = theme.useToken();
   const { setPanel } = usePanelContext();
   const { info } = useResolvedScript(runnable.script, runnable.info);
   const { running } = useRunState(info ?? undefined);
   const profileScript = runnable.info ? undefined : runnable.script;
+  if (query && !`${info?.name ?? ''} ${info?.description ?? ''}`.toLowerCase().includes(query)) return null;
 
   return (
     <button
@@ -52,28 +54,48 @@ const Tile: React.FC<{ runnable: Runnable }> = ({ runnable }) => {
   );
 };
 
-/** Everything you can run, as tiles; tap one to start it. */
+/** Everything you can run, as tiles; tap one to start it. Search them, or find more in the marketplace. */
 const SimplePlugins: React.FC = () => {
   const { token } = theme.useToken();
   const navigate = useNavigate();
   const runnables = useRunnables();
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
 
   return (
     <Page>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))', gap: token.margin }}>
-        {runnables.map((r) => (
-          <Tile key={r.script.id} runnable={r} />
-        ))}
-        <button
-          type="button"
-          className="sp-press"
-          onClick={() => navigate('/marketplace')}
-          style={{ ...tileStyle(token), justifyContent: 'center', alignItems: 'center', minHeight: 200, background: 'transparent', border: `2px dashed ${token.colorBorder}`, fontSize: 15, fontWeight: 700, color: token.colorTextSecondary }}
-        >
-          <PlusOutlined style={{ fontSize: 28 }} />
-          Get more
-        </button>
-      </div>
+      <Flex vertical gap={token.marginLG}>
+        <Flex align="center" gap={token.marginSM}>
+          <Input
+            allowClear
+            autoFocus
+            size="large"
+            prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+            placeholder="Search plugins"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ maxWidth: 360, borderRadius: 14 }}
+          />
+          <Press
+            size={44}
+            tone={runnables.length ? 'plain' : 'primary'}
+            icon={<ShopOutlined />}
+            onClick={() => navigate('/marketplace', { state: { search } })}
+            style={{ marginInlineStart: 'auto' }}
+          >
+            {query ? 'Search the marketplace' : 'Marketplace'}
+          </Press>
+        </Flex>
+        {runnables.length ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))', gap: token.margin }}>
+            {runnables.map((r) => (
+              <Tile key={r.script.id} runnable={r} query={query} />
+            ))}
+          </div>
+        ) : (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No plugins yet" />
+        )}
+      </Flex>
     </Page>
   );
 };

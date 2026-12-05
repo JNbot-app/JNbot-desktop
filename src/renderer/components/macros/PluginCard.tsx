@@ -20,6 +20,7 @@ import {
 import { usePluginActions } from './usePluginActions';
 import { preloadEditor } from '../../routing/editorPages';
 import BannerHero from './BannerHero';
+import ScriptArt from '../general/ScriptArt';
 import RunningControls from './RunningControls';
 import ExtensionToggle from '../uiExtension/ExtensionToggle';
 
@@ -149,18 +150,7 @@ const PluginCard: React.FC<Props> = ({ plugin, viewMode, updateAvailable }) => {
             color: running ? token.colorSuccess : token.colorTextSecondary,
           }}
         >
-          {plugin.banner ? (
-            <img
-              src={plugin.banner}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : (
-            iconFor(plugin)
-          )}
+          <ScriptArt name={plugin.name} banner={plugin.banner} cover />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Typography.Text
@@ -283,24 +273,7 @@ const PluginCard: React.FC<Props> = ({ plugin, viewMode, updateAvailable }) => {
       <div style={{ padding: '12px 14px 10px', flex: 1 }}>
         {!plugin.banner && (
           <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: running
-                  ? token.colorSuccessBg
-                  : token.colorFillTertiary,
-                color: running ? token.colorSuccess : token.colorTextSecondary,
-                fontSize: 16,
-              }}
-            >
-              {iconFor(plugin)}
-            </div>
+            <ScriptArt name={plugin.name} size={36} radius={8} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <Typography.Text
                 strong

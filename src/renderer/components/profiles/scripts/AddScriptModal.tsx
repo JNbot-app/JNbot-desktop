@@ -1,7 +1,6 @@
 import { FC, useMemo, useState } from 'react';
 import {
   Alert,
-  Avatar,
   Button,
   Input,
   List,
@@ -22,6 +21,7 @@ import type { ProfileScript } from '../../../../common/profileScripts';
 import type { MacroInfo } from '../../../../main/src/types';
 import { importFromFile, type ImportedSource } from './scriptImport';
 import UrlImportInput from './UrlImportInput';
+import ScriptArt from '../../general/ScriptArt';
 import useAppApi from 'renderer/hooks/useAppApi';
 
 const { Text } = Typography;
@@ -197,9 +197,7 @@ const AddScriptModal: FC<Props> = ({
                 >
                   <List.Item.Meta
                     avatar={
-                      <Avatar shape="square" size={40} src={m.banner || undefined}>
-                        {m.name?.[0]?.toUpperCase() ?? '?'}
-                      </Avatar>
+                      <ScriptArt name={m.name} banner={m.banner} size={40} radius={6} />
                     }
                     title={
                       <Space size={6}>
