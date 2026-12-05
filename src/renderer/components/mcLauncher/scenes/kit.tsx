@@ -10,7 +10,8 @@ export const W = 1400;
 export const H = 880;
 export const B = 16;
 
-export type Realm = 'overworld' | 'underground' | 'nether' | 'end';
+/** `dream` worlds are made up: no clock, weather or seasons. */
+export type Realm = 'overworld' | 'underground' | 'nether' | 'end' | 'dream';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 
 /** Where bots can stand: one ground height per `step` pixels; heights at or below H are no ground. */

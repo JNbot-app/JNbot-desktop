@@ -47,7 +47,7 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
 
   return (
     // You stand in the world as a figure you can click; simple mode draws that world itself.
-    <Flex data-world-through style={{ position: 'relative', height: '100%', overflow: 'hidden', background: ownScene ? token.colorBgLayout : undefined }}>
+    <Flex style={{ position: 'relative', height: '100%', overflow: 'hidden', background: ownScene ? token.colorBgLayout : undefined }}>
       {ownScene && (
         <>
           <LivingWorld
@@ -80,7 +80,6 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
       />
 
       <Flex
-        data-world-through
         vertical
         gap={token.marginLG}
         style={{
@@ -92,7 +91,7 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
             : `${token.padding}px ${token.paddingMD}px`,
         }}
       >
-        <Flex data-world-through justify="space-between" align="center" gap={token.margin} style={{ minHeight: 40 }}>
+        <Flex justify="space-between" align="center" gap={token.margin} style={{ minHeight: 40 }}>
           <RunningClients />
           {!wide && (
             <div style={{ marginInlineStart: 'auto' }}>
@@ -101,7 +100,7 @@ const McLauncher: React.FC<{ ownScene?: boolean }> = ({ ownScene = true }) => {
           )}
         </Flex>
 
-        <Flex data-world-through flex={1} align="flex-end" style={{ minHeight: 0 }}>
+        <Flex flex={1} align="flex-end" style={{ minHeight: 0 }}>
           <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
             <Flex vertical gap={token.marginSM}>
               <Typography.Title

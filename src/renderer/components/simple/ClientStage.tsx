@@ -108,19 +108,18 @@ const ClientStage: React.FC<{ bot: Bot }> = ({ bot }) => {
 
   return (
     <Flex
-      data-world-through
       vertical
       justify="flex-end"
       gap={token.marginLG}
       style={{ height: '100%', boxSizing: 'border-box', padding: `${token.paddingLG}px ${token.paddingXL}px ${token.paddingXL + token.paddingSM}px` }}
     >
-      <Flex data-world-through vertical gap={token.marginSM} style={{ minWidth: 0 }}>
+      <Flex vertical gap={token.marginSM} style={{ minWidth: 0 }}>
         <Typography.Title level={1} ellipsis style={{ alignSelf: 'flex-start', maxWidth: '100%', margin: 0, fontSize: screens.md ? 56 : 36, lineHeight: 1.1, letterSpacing: -1, ...onWorld(token) }}>
           {bot.username}
         </Typography.Title>
         <Typography.Text style={{ fontSize: 15, color: token.colorTextSecondary, ...onWorld(token) }}>Playing in Minecraft {bot.version}</Typography.Text>
       </Flex>
-      <Flex data-world-through gap={token.marginSM} wrap>
+      <Flex gap={token.marginSM} wrap>
         <Press size={64} tone="primary" icon={<MessageOutlined />} onClick={() => setSheet('chat')} style={{ minWidth: 200 }}>
           CHAT
         </Press>

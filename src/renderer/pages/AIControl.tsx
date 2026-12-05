@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, Flex, Space, Tabs, Typography, theme } from 'antd';
+import { YoutubeOutlined } from '@ant-design/icons';
 import type { McpApprovalRequest, McpClientGrant } from '../../common/mcp';
 import useAppApi from '../hooks/useAppApi';
 import useMcp, { refreshMcp } from '../hooks/useMcp';
@@ -13,6 +14,7 @@ import McpConnectModal from '../components/mcp/McpConnectModal';
 import McpAccessKeyModal from '../components/mcp/McpAccessKeyModal';
 import McpClientPermissionsContent from '../components/mcp/McpClientPermissionsContent';
 import McpWelcome from '../components/mcp/McpWelcome';
+import { MCP_VIDEO_URL } from '../components/mcp/McpVideo';
 import McpConnectOptions from '../components/mcp/McpConnectOptions';
 import type { PairingResult } from '../components/mcp/types';
 
@@ -347,7 +349,12 @@ const AIControl: React.FC = () => {
           <Typography.Title level={3} style={{ margin: 0 }}>
             Connect an AI assistant
           </Typography.Title>
-          <Button onClick={() => (noClients ? setStarted(false) : setGuideFrom(undefined))}>Back</Button>
+          <Space>
+            <Button icon={<YoutubeOutlined />} href={MCP_VIDEO_URL} target="_blank" rel="noreferrer noopener">
+              Watch video
+            </Button>
+            <Button onClick={() => (noClients ? setStarted(false) : setGuideFrom(undefined))}>Back</Button>
+          </Space>
         </Flex>
         <McpApprovalQueue
           approvals={pendingApprovals.filter(({ tool }) => tool !== 'pair_mcp_client')}

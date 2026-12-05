@@ -142,14 +142,13 @@ const BotStage: React.FC<{ bot: Bot }> = ({ bot }) => {
 
   return (
     <Flex
-      data-world-through
       align="flex-end"
       justify="space-between"
       gap={token.marginXL}
       style={{ height: '100%', boxSizing: 'border-box', padding: `${token.paddingLG}px ${token.paddingXL}px ${token.paddingXL + token.paddingSM}px` }}
     >
-      <Flex data-world-through vertical gap={token.marginLG} style={{ minWidth: 0 }}>
-        <Flex data-world-through vertical gap={token.marginSM} style={{ minWidth: 0 }}>
+      <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
+        <Flex vertical gap={token.marginSM} style={{ minWidth: 0 }}>
           {/* As wide as the name only, so the bot behind stays clickable. */}
           <Typography.Title level={1} ellipsis style={{ alignSelf: 'flex-start', maxWidth: '100%', margin: 0, fontSize: screens.md ? 56 : 36, lineHeight: 1.1, letterSpacing: -1, ...onWorld(token) }}>
             {bot.username}
@@ -168,13 +167,13 @@ const BotStage: React.FC<{ bot: Bot }> = ({ bot }) => {
           {online && activity && <ActivityWarning activity={activity} />}
           {/* Room is kept while the first info packet is on its way, so nothing jumps. */}
           {online && (
-            <Flex data-world-through wrap gap={token.marginMD} style={{ marginTop: token.marginXXS, visibility: info.health === undefined ? 'hidden' : undefined }}>
+            <Flex wrap gap={token.marginMD} style={{ marginTop: token.marginXXS, visibility: info.health === undefined ? 'hidden' : undefined }}>
               <Pips kind="health" label="Health" value={info.health ?? 20} />
               <Pips kind="food" label="Food" value={info.hunger ?? 20} />
             </Flex>
           )}
         </Flex>
-        <Flex data-world-through gap={token.marginSM} wrap>
+        <Flex gap={token.marginSM} wrap>
           {online ? (
             <>
               <Press size={64} tone="primary" icon={<MessageOutlined />} onClick={() => setSheet('chat')} style={{ minWidth: 200 }}>

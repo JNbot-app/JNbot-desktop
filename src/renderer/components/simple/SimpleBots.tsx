@@ -26,9 +26,9 @@ const SimpleBots: React.FC = () => {
   }, [onBot]);
 
   return (
-    <Flex data-world-through style={{ height: '100%' }}>
+    <Flex style={{ height: '100%' }}>
       <BotRail bots={bots} selected={selected?.botId} onSelect={setSelectedBot} />
-      <div data-world-through style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
         {/* A game the player launched isn't a bot: it gets its own controls. */}
         {selected?.origin === 'minecraft' ? (
           <ClientStage key={selected.botId} bot={selected} />

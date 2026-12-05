@@ -128,7 +128,7 @@ const Starter: React.FC<{ current: Runnable }> = ({ current }) => {
   });
 
   return (
-    <Flex vertical gap={token.marginLG} style={{ minWidth: 0 }}>
+    <Flex vertical gap={token.marginLG} style={{ flex: '1 1 auto', minWidth: 0 }}>
       <Typography.Title level={1} ellipsis style={{ margin: 0, maxWidth: '100%', fontSize: screens.md ? 56 : 36, lineHeight: 1.1, letterSpacing: -1, ...onWorld(token) }}>
         {info?.name ?? ' '}
       </Typography.Title>
@@ -200,13 +200,13 @@ const HomeStage: React.FC = () => {
 
   return (
     <Flex
-      data-world-through
       vertical
       justify="flex-end"
       gap={token.marginXL}
       style={{ height: '100%', boxSizing: 'border-box', padding: `${token.paddingLG}px ${token.paddingXL}px ${token.paddingLG}px` }}
     >
-      <Flex data-world-through align="flex-end" justify="space-between" gap={token.marginXL}>
+      {/* In a narrow window the dock wraps under START instead of covering it. */}
+      <Flex wrap align="flex-end" justify="space-between" gap={`${token.marginMD}px ${token.marginXL}px`}>
         {current ? (
           <Starter key={current.script.id} current={current} />
         ) : (

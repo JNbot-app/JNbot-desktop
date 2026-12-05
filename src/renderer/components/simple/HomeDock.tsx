@@ -26,8 +26,8 @@ const HomeDock: React.FC = () => {
   };
 
   return (
-    <Flex vertical align="flex-end" gap={token.marginSM} style={{ flexShrink: 0 }}>
-      {open && <CooldownsPanel sorted={sorted} now={now} className="sp-rise" style={{ width: 340 }} />}
+    <Flex vertical align="flex-end" gap={token.marginSM} style={{ flexShrink: 0, marginLeft: 'auto', maxWidth: '100%' }}>
+      {open && <CooldownsPanel sorted={sorted} now={now} className="sp-rise" style={{ width: 340, maxWidth: '100%' }} />}
       <Flex gap={token.marginXS}>
         <Press size={44} tone={open ? 'primary' : 'plain'} icon={<ClockCircleOutlined />} aria-expanded={open} onClick={toggle}>
           Cooldowns

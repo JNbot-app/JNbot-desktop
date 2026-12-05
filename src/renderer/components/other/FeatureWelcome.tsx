@@ -12,12 +12,14 @@ type Props = {
   note?: string;
   action?: string;
   onStart: () => void;
+  /** Shown under the button, e.g. a video. */
+  extra?: React.ReactNode;
   /** A small example of the feature in use. */
   children: React.ReactNode;
 };
 
 /** First-run page for a feature: what using it looks like, and one way in. */
-const FeatureWelcome: React.FC<Props> = ({ title, description, note, action = 'Get started', onStart, children }) => {
+const FeatureWelcome: React.FC<Props> = ({ title, description, note, action = 'Get started', onStart, extra, children }) => {
   const { token } = theme.useToken();
   return (
     <Row
@@ -38,6 +40,7 @@ const FeatureWelcome: React.FC<Props> = ({ title, description, note, action = 'G
           </Button>
           {note && <Text type="secondary">{note}</Text>}
         </Flex>
+        {extra && <div style={{ marginTop: token.marginXL }}>{extra}</div>}
       </Col>
       <Col xs={24} lg={14}>
         <Card styles={{ body: { padding: token.paddingXL } }}>{children}</Card>

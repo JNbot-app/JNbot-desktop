@@ -275,9 +275,6 @@ const squash = (actor: HTMLElement, force: number) => {
   bot.classList.add('jn-land');
 };
 
-const isThrough = (target: EventTarget | null, host: Element) =>
-  target === host || (target instanceof Element && (target.tagName === 'MAIN' || target.hasAttribute('data-world-through')));
-
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** How close to get: the target's height as a share of the window, where its feet land, and the most to zoom. */
@@ -335,14 +332,49 @@ const replay = (el: Element, name: string) => {
   replays.set(el, setTimeout(() => el.classList.remove(name), 1800));
 };
 
-/** What in the world is under the pointer, when nothing on the page is. */
-const worldAt = (e: MouseEvent, host: Element) => {
-  if (!isThrough(e.target, host)) return undefined;
-  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-    const hit = el.closest('[data-world]');
-    if (hit) return hit;
+const CONTROLS = 'button, a, input, textarea, select, label, img, svg, canvas, video, [role], [tabindex], [contenteditable]';
+const isClear = (color: string) => color === 'transparent' || /^rgba\(.*,\s*0\)$/.test(color);
+
+/** Whether this text sits right under the point; the empty rest of a text's box lets the world through. */
+const textAt = (el: Element, x: number, y: number) => {
+  for (const node of el.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const r of range.getClientRects()) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
   }
-  return undefined;
+  return false;
+};
+
+/** Whether the page shows something of its own here: a control, a fill, a frame or text. Bare layout boxes don't count. */
+const shows = (el: Element, x: number, y: number) => {
+  if (el.matches(CONTROLS)) return true;
+  const s = getComputedStyle(el);
+  return (
+    !isClear(s.backgroundColor) ||
+    s.backgroundImage !== 'none' ||
+    s.boxShadow !== 'none' ||
+    (s.borderStyle !== 'none' && parseFloat(s.borderWidth) > 0 && !isClear(s.borderColor)) ||
+    textAt(el, x, y)
+  );
+};
+
+/**
+ * What of the world is under the pointer: the figure there, `null` on bare
+ * world, or `undefined` when the page shows something there. The page's
+ * layout boxes let the world through, so no page has to mark them.
+ */
+const worldAt = (e: MouseEvent, world: Element): Element | null | undefined => {
+  let reached = false;
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (world.contains(el)) {
+      reached = true;
+      const hit = el.closest('[data-world]');
+      if (hit) return hit;
+    } else if (reached) return null;
+    else if (shows(el, e.clientX, e.clientY)) return undefined;
+  }
+  return reached ? null : undefined;
 };
 
 /**
@@ -407,8 +439,10 @@ const LivingWorld: React.FC<{
   const focused = useRef(focus);
   focused.current = focus;
   useEffect(() => {
-    const host = root.current?.parentElement;
-    if (!host) return;
+    const world = root.current;
+    const host = world?.parentElement;
+    if (!world || !host) return;
+    const at = (e: MouseEvent) => worldAt(e, world);
     let hovered: Element | undefined;
     let pending = 0;
     let drag: Carried | undefined;
@@ -429,7 +463,7 @@ const LivingWorld: React.FC<{
       pet.turns = 0;
       replay(hit, 'jn-loved');
     };
-    const live = (hit: Element | undefined) => (hit?.getAttribute('data-world') === 'sun' && !skip.current ? undefined : hit);
+    const live = (hit: Element | null | undefined) => (!hit || (hit.getAttribute('data-world') === 'sun' && !skip.current) ? undefined : hit);
     const hover = (hit: Element | undefined) => {
       if (hit === hovered) return;
       hovered?.classList.remove('jn-hover');
@@ -438,7 +472,7 @@ const LivingWorld: React.FC<{
     };
     /** The online bot under a dragged action, if any. */
     const botAt = (e: DragEvent) => {
-      const hit = worldAt(e, host);
+      const hit = at(e);
       const id = Number(hit?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1]);
       const bot = botsNow.current.find((b) => b.botId === id);
       return bot && carriesAction(e, bot) ? { hit: hit!, bot } : undefined;
@@ -454,12 +488,13 @@ const LivingWorld: React.FC<{
     const dragEnd = () => hover(undefined);
     // Scrolling up over a bot zooms in on it; scrolling down over the world zooms back out to every bot.
     const wheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) < 20 || !isThrough(e.target, host)) return;
+      const over = Math.abs(e.deltaY) < 20 ? undefined : at(e);
+      if (over === undefined) return;
       if (e.deltaY > 0) {
         if (focused.current !== undefined) setSelectedBot(null);
         return;
       }
-      const id = Number(worldAt(e, host)?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1]);
+      const id = Number(over?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1]);
       const bot = botsNow.current.find((b) => b.botId === id);
       if (bot && bot.botId !== focused.current) setSelectedBot(bot);
     };
@@ -481,7 +516,7 @@ const LivingWorld: React.FC<{
     };
     const down = (e: PointerEvent) => {
       dragged = false;
-      const what = live(worldAt(e, host));
+      const what = live(at(e));
       const id = what?.getAttribute('data-world')?.match(/^bot:(\d+)$/)?.[1];
       const actor = what?.closest<HTMLElement>('.jn-actor');
       const lift = actor?.querySelector<HTMLElement>('.jn-actor-y');
@@ -526,7 +561,7 @@ const LivingWorld: React.FC<{
       if (carry(e) || pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
-        const hit = live(worldAt(e, host));
+        const hit = live(at(e));
         petting(hit, e.clientX);
         if (hit === hovered) return;
         hover(hit);
@@ -540,7 +575,7 @@ const LivingWorld: React.FC<{
         e.stopPropagation();
         return;
       }
-      const hit = live(worldAt(e, host));
+      const hit = live(at(e));
       const what = hit?.getAttribute('data-world');
       if (what === 'sun') skip.current?.();
       else if (what === 'player') setPicking(true);

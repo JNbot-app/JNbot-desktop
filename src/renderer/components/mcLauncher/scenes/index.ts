@@ -4,6 +4,7 @@ import { badlands, cherryGrove, classicOverworld, copperAge, desert, fireflyMead
 import { deepDark, lushCaves, ocean, trialChambers } from './below';
 import { basaltDeltas, nether, soulSandValley } from './nether';
 import { endCity, theEnd } from './end';
+import { aurora, candyLand, cloudKingdom, lanternLake, moonBase, retroSunset } from './dream';
 import './scenes.css';
 
 export { H, W, mix, seeded, type Realm, type SceneDef, type Season, type Walk } from './kit';
@@ -15,6 +16,7 @@ export const SCENES: SceneDef[] = [
   classicOverworld, skyIslands, cherryGrove, savannaVillage, desert, badlands, jungle, swamp, mushroomFields,
   frozenPeaks, copperAge, fireflyMeadow, paleGarden, lushCaves, deepDark, trialChambers, ocean,
   nether, soulSandValley, basaltDeltas, theEnd, endCity,
+  cloudKingdom, candyLand, aurora, lanternLake, moonBase, retroSunset,
 ];
 
 export const sceneById = (id: string | undefined) => SCENES.find((s) => s.id === id);
