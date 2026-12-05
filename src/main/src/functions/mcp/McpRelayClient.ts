@@ -32,11 +32,17 @@ type RequestFrame = {
 
 type RelayFrame = PairingFrame | RequestFrame;
 
+/** A network switch leaves the socket "open" without a close event; a missed heartbeat is the only sign. */
+const HEARTBEAT_MS = 20_000;
+const HEARTBEAT_TIMEOUT_MS = 45_000;
+
 export class McpRelayClient {
   private socket?: WebSocket;
   private running = false;
   private reconnectTimer?: NodeJS.Timeout;
   private pairingSyncTimer?: NodeJS.Timeout;
+  private heartbeatTimer?: NodeJS.Timeout;
+  private lastSeen = 0;
   private reconnectAttempt = 0;
   /** Bumped on stop, so a connect from an earlier run gives up. */
   private run = 0;
@@ -65,7 +71,7 @@ export class McpRelayClient {
     this.run++;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
-    this.stopPairingSync();
+    this.stopTimers();
     // Detach first: a late close event must not touch the next run's socket.
     this.socket?.removeAllListeners().on('error', () => {}).close(1000, 'MCP disabled');
     this.socket = undefined;
@@ -116,11 +122,17 @@ export class McpRelayClient {
       this.socket = socket;
       socket.on('open', () => {
         this.reconnectAttempt = 0;
+        this.lastSeen = Date.now();
         this.onStatus(true);
         this.syncPairings();
         this.pairingSyncTimer = setInterval(() => this.syncPairings(), 15_000);
+        this.heartbeatTimer = setInterval(() => this.heartbeat(socket), HEARTBEAT_MS);
       });
-      socket.on('message', (data) => void this.handleMessage(data.toString()));
+      socket.on('message', (data) => {
+        this.lastSeen = Date.now();
+        const message = data.toString();
+        if (message !== 'pong') void this.handleMessage(message);
+      });
       socket.on('close', () => this.disconnected());
       socket.on('error', () => this.disconnected());
     } catch {
@@ -279,13 +291,19 @@ export class McpRelayClient {
     this.send({ type: 'sync_pairings' });
   }
 
-  private stopPairingSync(): void {
-    if (this.pairingSyncTimer) clearInterval(this.pairingSyncTimer);
-    this.pairingSyncTimer = undefined;
+  private heartbeat(socket: WebSocket): void {
+    if (Date.now() - this.lastSeen > HEARTBEAT_TIMEOUT_MS) socket.terminate();
+    else if (socket.readyState === WebSocket.OPEN) socket.send('ping');
+  }
+
+  private stopTimers(): void {
+    clearInterval(this.pairingSyncTimer);
+    clearInterval(this.heartbeatTimer);
+    this.pairingSyncTimer = this.heartbeatTimer = undefined;
   }
 
   private disconnected(): void {
-    this.stopPairingSync();
+    this.stopTimers();
     // Keep a no-op error listener: an unhandled late `error` would crash the backend.
     if (this.socket) this.socket.removeAllListeners().on('error', () => {});
     this.socket = undefined;
