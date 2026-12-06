@@ -221,37 +221,63 @@ const LEGACY: Record<string, [string, number?]> = {
 
 /** Longest search the bar calls ready, in seconds (the estimate is rough: a few times either way). */
 const MAX_SECONDS = 300;
-/** Seconds per seed the search checks, per thread (WASM). */
+/** Seconds per seed in fallback full-scan mode, per thread (WASM). */
 const CHECK_SECONDS = 25e-9;
 const THREADS = 6;
-/** Seconds per seed the GPU search checks (gpuPage.ts), measured on an Apple M1. */
-const GPU_SECONDS = 1e-9;
+/** Seconds per low part in B-space mode (32,768 h_lo values): measured on an Apple M1. */
+const GPU_LOW_SECONDS = 6e-6;
+const CPU_LOW_SECONDS = 2e-4;
+/** Seconds per Stage-2 full check(seed) call when few clues share a modulus. */
+const GPU_YCHECK_SECONDS = 5e-9;
+const CPU_YCHECK_SECONDS = 15e-9;
+/** Seconds per seed in fallback GPU scan mode (triangular clues only). */
+const GPU_SCAN_SECONDS = 1e-9;
 
 /**
  * How far the clues are from a search, 0-1. They need enough bits overall, fewer with the hashed
  * seed, which checks each candidate (see structures.rs for the search this estimates):
  *   - the low 20 bits are narrowed by clues whose offset count has a power of two factor,
- *   - for each low part left, the high parts that fit the best clue are enumerated: about
- *     options · 2^28 / m² of them, where m is the odd factor of its offset count, else all 2^28.
- * The GPU, when there is one, checks them about four times faster than the threads.
+ *   - for each low part left, the 15 middle bits (h_lo) are swept while intersecting bitmasks of
+ *     the shared top-13-bit shifts y and z across all linear clues, solving h_hi in O(1) when
+ *     enough clues share a modulus (or via CRT across coprime moduli).
  */
 export function structureBits(clues: StructureClue[], { hashed, gpu }: { hashed: boolean; gpu: boolean }) {
   let total = 0;
   let lifted = 0;
-  let perLow = 2 ** 28;
+  const groups = new Map<number, { width: number; prod: number }>();
+  const has25 = clues.some(({ placement: { spacing, separation, triangular } }) => {
+    const r = spacing - separation;
+    return !triangular && r / (r & -r) === 25;
+  });
   for (const clue of clues) {
     const { spacing, separation, triangular } = clue.placement;
     const range = spacing - separation;
-    const options = clue.chunks.length;
+    const options = Math.max(1, clue.chunks.length);
     total += 2 * (Math.log2(range) - (triangular ? 0.5 : 0)) - Math.log2(options);
     const twos = range & -range;
     const odd = range / twos;
-    if (triangular || odd === 1) continue;
-    lifted += Math.max(0, 2 * Math.log2(twos) - Math.log2(options));
-    if (twos > 8) continue;
-    perLow = Math.min(perLow, (options * 2 ** 28) / odd ** 2);
+    if (triangular) continue;
+    if (odd > 1) lifted += Math.max(0, 2 * Math.log2(twos) - Math.log2(options));
+    const key = odd === 5 && has25 ? 25 : odd > 1 && odd <= 31 ? odd : odd === 1 && range >= 2 && range <= 16 ? 0 : -1;
+    if (key < 0) continue;
+    const width = key === 0 ? 16 : odd;
+    const perAxis = Math.min(width, 2 * Math.sqrt(options));
+    const g = groups.get(key) ?? { width: key === 0 ? 16 : key, prod: 1 };
+    g.prod *= Math.min(1, perAxis / width);
+    groups.set(key, g);
   }
-  const seconds = 2 ** Math.max(0, 20 - lifted) * perLow * (gpu ? GPU_SECONDS : CHECK_SECONDS / THREADS);
+  const lows = 2 ** Math.max(0, 20 - lifted);
+  let seconds: number;
+  if (groups.size) {
+    // Stage 1 sweeps 32,768 h_lo values; Stage 2 checks surviving (h_lo, y) pairs across the top two groups.
+    const ranked = [...groups.values()].sort((a, b) => a.prod ** 2 - b.prod ** 2 || b.width - a.width);
+    const g0 = ranked[0];
+    const g1 = ranked[1];
+    const yChecksPerLow = 2 ** 28 * g0.prod ** 2 * (g1 ? g1.prod ** 2 : 1);
+    seconds = lows * ((gpu ? GPU_LOW_SECONDS : CPU_LOW_SECONDS) + yChecksPerLow * (gpu ? GPU_YCHECK_SECONDS : CPU_YCHECK_SECONDS / THREADS));
+  } else {
+    seconds = lows * 2 ** 28 * (gpu ? GPU_SCAN_SECONDS : CHECK_SECONDS / THREADS);
+  }
   // Each doubling of the time halves the way to ready, on a log scale.
   const fast = Math.min(1, Math.max(0, 1 - Math.log2(seconds / MAX_SECONDS) / 20));
   // Without the hash the clues alone must leave only a handful of the 2^48 low parts.

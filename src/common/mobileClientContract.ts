@@ -211,12 +211,6 @@ export const BOT_ACTIONS = [
   'getChunkDump',
   'triggersPacket',
   'testTrigger',
-  'startSeedFinder',
-  'findSeed',
-  'stopSeedFinder',
-  'closeSeedFinder',
-  'addSeedStructure',
-  'removeSeedStructure',
   'leave',
 ] as const;
 

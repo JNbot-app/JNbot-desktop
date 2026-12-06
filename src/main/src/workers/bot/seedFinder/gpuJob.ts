@@ -1,6 +1,8 @@
 /**
- * Turns structure clues into the plain arrays the GPU search reads (gpuPage.ts). Mirrors
- * structures.rs: each clue keeps, per region, the offsets its start can have there.
+ * Turns structure clues into the plain arrays the GPU B-space search reads (gpuPage.ts). Mirrors
+ * native/seedcracker/src/structures.rs: splits the 48-bit seed at bit 35 so every clue shares
+ * y = (h_hi·MULT) mod 2^13 and z = (y·MULT) mod 2^13, then groups single-region linear clues by
+ * modulus for fast bitmask filtering on h_lo (bits 20..34).
  */
 import type { Placement } from './structureClues';
 
@@ -11,28 +13,41 @@ export interface GpuClue {
 
 /** The parts of a job that stay the same for every range of low parts. */
 export interface GpuJob {
+  /** Monotonic job id so gpuPage.ts can cache static GPU buffers across low-part batches. */
+  id: number;
+  /** Compute shader entry point for this job's primary filter group. */
+  entry: string;
+  /** 16 u32 uniform parameters (lowCount, groupsPerLow, capacity are filled per batch). */
   params: number[];
-  pairs: number[];
+  /** Primary then secondary filter clues: 8 u32s each (kLo, kHi, ox0, ox1, oz0, oz1, oxBoth, ozBoth). */
+  filters: number[];
+  /** All clues for full verification: 4 u32s each (range | tri<<31, 0, firstRegion, regionCount). */
   clues: number[];
+  /** Regions: 8 u32s each (kLo, kHi, firstOffset, offsetCount, xMaskLo, xMaskHi, 0, 0). */
   regions: number[];
+  /** Allowed chunk offsets: 2 u32s each (ox, oz). */
   offsets: number[];
 }
 
 const MASK = (1n << 48n) - 1n;
-const MULT = 0x5deece66dn;
-/** High parts one invocation tries when there is no generator. */
-const SLICE = 2048;
+/** High parts one invocation checks in fallback scan mode (when no linear filter clues exist). */
+const SCAN_SLICE = 2048;
+const MAX_F0 = 16;
+const MAX_F1 = 8;
+const SPECIALIZED_MODS = new Set([25, 13, 11, 5, 3]);
+
+let nextJobId = 1;
 
 const range = ({ spacing, separation }: Placement) => spacing - separation;
 
-/** Regions a clue's start can be in, with the offsets (x, z) it can have in each. */
 function regionsOf({ placement, chunks }: GpuClue) {
   const s = placement.spacing;
+  const r = range(placement);
   const regions = new Map<string, { rx: number; rz: number; offsets: [number, number][] }>();
   for (const [cx, cz] of chunks) {
     const [rx, rz] = [Math.floor(cx / s), Math.floor(cz / s)];
     const [ox, oz] = [cx - rx * s, cz - rz * s];
-    if (ox >= range(placement) || oz >= range(placement)) continue;
+    if (ox >= r || oz >= r) continue;
     const key = `${rx},${rz}`;
     if (!regions.has(key)) regions.set(key, { rx, rz, offsets: [] });
     regions.get(key)!.offsets.push([ox, oz]);
@@ -46,111 +61,231 @@ function regionConstant(rx: number, rz: number, salt: number): [number, number] 
   return [Number(k & 0xffffffffn), Number(k >> 32n)];
 }
 
-function inverse(a: bigint, m: bigint) {
-  let [r0, r1, s0, s1] = [m, a % m, 0n, 1n];
-  while (r1) {
-    const q = r0 / r1;
-    [r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1];
-  }
-  return ((s0 % m) + m) % m;
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
 }
 
-/** The odd factor of a linear clue's range when it can generate candidates (see structures.rs). */
-function oddFactor({ placement }: GpuClue) {
-  const n = range(placement);
-  const twos = n & -n;
-  return placement.triangular || twos === n || twos > 8 ? 0 : n / twos;
+function modInv(a: number, m: number): number {
+  const target = ((a % m) + m) % m;
+  for (let x = 1; x < m; x++) {
+    if ((target * x) % m === 1) return x;
+  }
+  return 1;
+}
+
+function popcount(x: number): number {
+  let v = x >>> 0;
+  let c = 0;
+  while (v) {
+    v &= v - 1;
+    c++;
+  }
+  return c;
 }
 
 function bits(clue: GpuClue) {
-  return 2 * (Math.log2(range(clue.placement)) - (clue.placement.triangular ? 0.5 : 0)) - Math.log2(clue.chunks.length);
+  return 2 * (Math.log2(range(clue.placement)) - (clue.placement.triangular ? 0.5 : 0)) - Math.log2(Math.max(1, clue.chunks.length));
+}
+
+interface Filter {
+  kLo: number;
+  kHi: number;
+  ox0: number;
+  ox1: number;
+  oz0: number;
+  oz1: number;
+  oxBoth: number;
+  ozBoth: number;
+}
+
+interface Group {
+  /** Odd modulus in 2..31, or 0 for Top16 (power-of-2 range in {2,4,8,16}). */
+  m: number;
+  inv18: number;
+  pow18: number;
+  halves: boolean;
+  filters: Filter[];
+  score: number;
+}
+
+function buildOddFilter(kLo: number, kHi: number, offsets: [number, number][], m: number, lift5To25: boolean): Filter {
+  const wrap = Number((1n << 31n) % BigInt(m));
+  let ox0 = 0;
+  let ox1 = 0;
+  let oz0 = 0;
+  let oz1 = 0;
+  for (const [ox, oz] of offsets) {
+    const ux = ox % m;
+    const uz = oz % m;
+    ox0 |= 1 << ux;
+    ox1 |= 1 << ((ux + wrap) % m);
+    oz0 |= 1 << uz;
+    oz1 |= 1 << ((uz + wrap) % m);
+  }
+  if (lift5To25) {
+    const lift = 0x108421;
+    ox0 = Math.imul(ox0, lift);
+    ox1 = Math.imul(ox1, lift);
+    oz0 = Math.imul(oz0, lift);
+    oz1 = Math.imul(oz1, lift);
+  }
+  return {
+    kLo,
+    kHi,
+    ox0: ox0 >>> 0,
+    ox1: ox1 >>> 0,
+    oz0: oz0 >>> 0,
+    oz1: oz1 >>> 0,
+    oxBoth: (ox0 | ox1) >>> 0,
+    ozBoth: (oz0 | oz1) >>> 0,
+  };
+}
+
+function buildTop16Filter(kLo: number, kHi: number, offsets: [number, number][], n: number): Filter {
+  const step = 16 / n;
+  let ox0 = 0;
+  let oz0 = 0;
+  for (const [ox, oz] of offsets) {
+    for (let d = 0; d < step; d++) {
+      ox0 |= 1 << (ox * step + d);
+      oz0 |= 1 << (oz * step + d);
+    }
+  }
+  const rot1 = (v: number) => (((v >>> 1) | ((v & 1) << 15)) & 0xffff) >>> 0;
+  const oxBoth = (ox0 | rot1(ox0)) >>> 0;
+  const ozBoth = (oz0 | rot1(oz0)) >>> 0;
+  return { kLo, kHi, ox0: ox0 >>> 0, ox1: oxBoth, oz0: oz0 >>> 0, oz1: ozBoth, oxBoth, ozBoth };
 }
 
 export function gpuJob(all: GpuClue[]): GpuJob {
-  // The generator: the clue that leaves the fewest candidates (options / m² of all 2^28), if any
-  // beats trying every high part.
-  const options = (clue: GpuClue) => regionsOf(clue).reduce((sum, r) => sum + r.offsets.length, 0);
-  const cost = (clue: GpuClue) => options(clue) / oddFactor(clue) ** 2;
-  const generator = all
-    .filter((clue) => oddFactor(clue) && options(clue) > 0)
-    .sort((a, b) => cost(a) - cost(b))
-    .find((clue) => cost(clue) < 0.25);
-  const others = all.filter((clue) => clue !== generator).sort((a, b) => bits(b) - bits(a));
+  const id = nextJobId++;
+  const ordered = [...all].sort((a, b) => bits(b) - bits(a));
 
+  // Build full verification tables (strongest clues first for fastest rejection in holds()).
   const clues: number[] = [];
   const regions: number[] = [];
   const offsets: number[] = [];
-  for (const clue of others) {
+  for (const clue of ordered) {
     const list = regionsOf(clue);
-    clues.push(range(clue.placement) | (clue.placement.triangular ? 0x80000000 : 0), 0, regions.length / 4, list.length);
+    const n = range(clue.placement);
+    clues.push((n | (clue.placement.triangular ? 0x80000000 : 0)) >>> 0, 0, regions.length / 8, list.length);
     for (const { rx, rz, offsets: own } of list) {
-      regions.push(...regionConstant(rx, rz, clue.placement.salt), offsets.length / 2, own.length);
+      const [kLo, kHi] = regionConstant(rx, rz, clue.placement.salt);
+      let xMaskLo = 0;
+      let xMaskHi = 0;
+      for (const [ox] of own) {
+        if (ox < 32) xMaskLo |= 1 << ox;
+        else if (ox < 64) xMaskHi |= 1 << (ox - 32);
+      }
+      regions.push(kLo, kHi, offsets.length / 2, own.length, xMaskLo >>> 0, xMaskHi >>> 0, 0, 0);
       offsets.push(...own.flat());
     }
   }
-  const multInv = Number(inverse(MULT, 1n << 48n) & 0xfffffffn);
-  if (!generator) {
-    const slices = Math.ceil(2 ** 28 / SLICE);
-    return { params: [1, 0, 1, 0, 0, 0, 1, slices, SLICE, 0, others.length, 0, multInv], pairs: [], clues, regions, offsets };
+
+  // Group single-region linear clues for B-space bitmask filtering.
+  const has25 = ordered.some((clue) => {
+    if (clue.placement.triangular) return false;
+    const n = range(clue.placement);
+    const odd = n / (n & -n);
+    return odd === 25 && regionsOf(clue).length === 1;
+  });
+
+  const groups = new Map<number, Group>();
+  const addFilter = (m: number, f: Filter) => {
+    let g = groups.get(m);
+    if (!g) {
+      const pow18 = m > 0 ? Number((1n << 18n) % BigInt(m)) : 1;
+      const inv18 = m > 0 ? modInv(pow18, m) : 1;
+      g = { m, inv18, pow18, halves: false, filters: [], score: 1 };
+      groups.set(m, g);
+    }
+    g.filters.push(f);
+  };
+
+  for (const clue of ordered) {
+    if (clue.placement.triangular) continue;
+    const list = regionsOf(clue);
+    if (list.length !== 1 || !list[0].offsets.length) continue;
+    const [{ rx, rz, offsets: own }] = list;
+    const [kLo, kHi] = regionConstant(rx, rz, clue.placement.salt);
+    const n = range(clue.placement);
+    const twos = n & -n;
+    const odd = n / twos;
+    if (odd > 1 && odd <= 31) {
+      if (odd === 5 && has25) addFilter(25, buildOddFilter(kLo, kHi, own, 5, true));
+      else addFilter(odd, buildOddFilter(kLo, kHi, own, odd, false));
+    } else if (odd === 1 && n >= 2 && n <= 16) {
+      addFilter(0, buildTop16Filter(kLo, kHi, own, n));
+    }
   }
-  const n = range(generator.placement);
-  const m = oddFactor(generator);
-  const pairs = regionsOf(generator).flatMap(({ rx, rz, offsets: own }) =>
-    own.flatMap(([ox, oz]) => [...regionConstant(rx, rz, generator.placement.salt), ox, oz]),
-  );
-  // The second value over j (w = alpha + m·j) is U0 + d·j (mod 2^31); per step of m in j it
-  // moves by e (mod m·2^31), whose hits in a band of 2^31 are three-gap steps (see structures.rs).
-  const d = Number((8n * (MULT & 0xfffffffn) * BigInt(m)) & 0x7fffffffn);
-  const span = 2 ** 31 * m;
-  const e = (d * m) % span;
-  const steps = gapSteps(e, span, 2 ** 31);
-  const sliceLen = 256 * m;
-  const slices = Math.ceil((Math.ceil((2 ** 28 / m + 1) / m) + 1) / sliceLen);
+
+  if (!groups.size) {
+    const slices = Math.ceil(2 ** 28 / SCAN_SLICE);
+    const params = [0, 1, ordered.length, 0, 0, 0, slices, SCAN_SLICE, 0, 0, 0, 0, 0, 0, 0, 0];
+    return { id, entry: 'main_scan', params, filters: [], clues, regions, offsets };
+  }
+
+  const ranked = [...groups.values()];
+  for (const g of ranked) {
+    const width = g.m > 0 ? g.m : 16;
+    g.filters.sort(
+      (a, b) => popcount(a.oxBoth) - popcount(b.oxBoth) || popcount(a.ox0) - popcount(b.ox0) || popcount(a.ozBoth) - popcount(b.ozBoth),
+    );
+    if (g.m > 0) {
+      const sample = g.filters.slice(0, 4);
+      const avgBoth = sample.reduce((sum, f) => sum + popcount(f.oxBoth) / width, 0) / sample.length;
+      g.halves = avgBoth > 0.5;
+    }
+    let prodX = 1;
+    let prodZ = 1;
+    for (const f of g.filters.slice(0, MAX_F0)) {
+      const dx = g.halves ? (popcount(f.ox0) + popcount(f.ox1) + 2 * popcount(f.oxBoth)) / (4 * width) : popcount(f.oxBoth) / width;
+      prodX *= dx;
+      prodZ *= popcount(f.ozBoth) / width;
+    }
+    const xSurv = Math.min(1, width * prodX);
+    const zSurv = Math.min(1, width * prodZ);
+    g.score = xSurv * zSurv * (1 / Math.sqrt(width));
+  }
+  ranked.sort((a, b) => a.score - b.score);
+
+  const primary = ranked[0];
+  const secondary = ranked.slice(1).find((g) => (primary.m > 0 && g.m > 0 ? gcd(primary.m, g.m) === 1 : true));
+
+  const f0 = primary.filters.slice(0, MAX_F0);
+  const f1 = secondary ? secondary.filters.slice(0, MAX_F1) : [];
+  const filters = [...f0, ...f1].flatMap((f) => [f.kLo, f.kHi, f.ox0, f.ox1, f.oz0, f.oz1, f.oxBoth, f.ozBoth]);
+
+  let m01 = 0;
+  let crt0 = 0;
+  let crt1 = 0;
+  if (primary.m > 0 && secondary && secondary.m > 0) {
+    m01 = primary.m * secondary.m;
+    crt0 = secondary.m * modInv(secondary.m % primary.m, primary.m);
+    crt1 = primary.m * modInv(primary.m % secondary.m, secondary.m);
+  }
+
+  const flags = (primary.halves ? 1 : 0) | (secondary?.halves ? 2 : 0);
+  const entry = primary.m === 0 ? 'main_top16' : SPECIALIZED_MODS.has(primary.m) ? `main_${primary.m}` : 'main_odd';
   const params = [
     0,
-    n,
-    m,
-    Number(inverse(8n, BigInt(m))),
-    Math.floor(2 ** 31 / n) * n,
-    (n & -n) - 1,
-    (pairs.length / 4) * 2 * m,
-    slices,
-    sliceLen,
+    4,
+    ordered.length,
     0,
-    others.length,
-    2 ** 31 % m,
-    multInv,
-    0,
-    0,
-    0,
-    d,
-    Math.floor(e / 2 ** 31),
-    e % 2 ** 31,
-    Number(inverse(BigInt(2 ** 31 % m), BigInt(m))),
-    ...(steps ?? [[0, 0], [0, 0], [0, 0]]).flat(),
-    steps ? 0 : 1,
+    f0.length,
+    f1.length,
+    primary.m,
+    secondary ? secondary.m : 0xffffffff,
+    flags,
+    primary.inv18,
+    primary.pow18,
+    secondary?.inv18 ?? 1,
+    secondary?.pow18 ?? 1,
+    m01,
+    crt0,
+    crt1,
   ];
-  return { params, pairs, clues, regions, offsets };
-}
-
-/**
- * From one hit of x ↦ x + e (mod span) in [0, band) to the next: the first of three steps (dk,
- * dx as u32) that stays in the band, by the three-gap theorem; null when they are not found soon.
- */
-function gapSteps(e: number, span: number, band: number): [number, number][] | null {
-  let a = 0;
-  let b = 0;
-  let [up, down] = [0, 0];
-  let x = 0;
-  for (let i = 1; i < 1 << 22 && !(a && b); i++) {
-    x = (x + e) % span;
-    if (x === 0) return null;
-    if (!a && x < band) [a, up] = [i, x];
-    if (!b && x > span - band) [b, down] = [i, span - x];
-  }
-  if (!a || !b) return null;
-  const steps: [number, number][] = [[a, up], [b, -down], [a + b, up - down]];
-  return steps.sort((p, q) => p[0] - q[0]).map(([dk, dx]) => [dk, dx >>> 0]);
+  return { id, entry, params, filters, clues, regions, offsets };
 }
 
 /** Low 48 bits of the seeds a GPU range returned as (lo, hi) pairs. */

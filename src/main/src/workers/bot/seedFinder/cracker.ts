@@ -135,10 +135,15 @@ function onGpu(input: Extract<SearchInput, { kind: 'structures' }>, gpu: GpuRunn
     const job = gpuJob(input.clues);
     const seeds = new Set<string>();
     const partial = new Set<string>();
-    let size = 8;
-    for (let at = 0; at < lows.length && !stopped; at += size) {
+    const isScan = job.entry === 'main_scan';
+    const maxBatch = isScan ? 64 : 1 << 16;
+    let size = isScan ? 1 : 2048;
+    let at = 0;
+    while (at < lows.length && !stopped) {
+      const batch = lows.slice(at, at + size);
+      at += batch.length;
       const started = Date.now();
-      const range = await gpu({ ...job, lows: lows.slice(at, at + size) });
+      const range = await gpu({ ...job, lows: batch });
       if (range.error) throw new Error(range.error);
       const found = gpuSeeds(range.seeds ?? []);
       if (found.length) {
@@ -146,9 +151,9 @@ function onGpu(input: Extract<SearchInput, { kind: 'structures' }>, gpu: GpuRunn
         full.seeds.forEach((seed) => seeds.add(seed));
         full.partial.forEach((low) => partial.add(low));
       }
-      onProgress(Math.min(1, (at + size) / lows.length));
+      onProgress(at / lows.length);
       const seconds = Math.max(0.01, (Date.now() - started) / 1000);
-      size = Math.max(1, Math.min(1 << 14, Math.round((size * GPU_RANGE_SECONDS) / seconds)));
+      size = Math.max(1, Math.min(maxBatch, Math.round((batch.length * GPU_RANGE_SECONDS) / seconds)));
     }
     return { seeds: Array.from(seeds, BigInt), partial: Array.from(partial, BigInt) };
   })().finally(() => void worker.terminate());
