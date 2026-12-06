@@ -2,50 +2,44 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * The Rust→WASM packet parser (`mcPacketParser`, a sibling repo of `app/`) is
- * loaded at runtime by `proxyV3/wasmParser.ts`. The wasm-bindgen node glue
- * reads its `*_bg.wasm` relative to its own `__dirname`, so the glue and the
- * wasm binary must sit next to each other on disk — they cannot be inlined into
- * the esbuild bundle. We copy them into:
+ * Rust→WASM packages loaded at runtime. The wasm-bindgen node glue reads its
+ * `*_bg.wasm` relative to its own `__dirname`, so the glue and the wasm binary
+ * must sit next to each other on disk; they cannot be inlined into the esbuild
+ * bundle. They are copied under `dist/main/src`, which electron-builder ships
+ * verbatim through `extraResources` (`dist/main/src` -> `Resources/src`), the
+ * same scheme used for `main.worker.js` and esbuild-wasm (see copyEsbuildWasm.js).
  *
- *   dist/main/src/mc-packet-parser/{mc_packet_parser.js, *_bg.wasm}
+ *   - mc-packet-parser: `mcPacketParser/` (sibling repo of `app/`), loaded by
+ *     `proxyV3/wasmParser.ts`, which falls back to the JS parser without it.
+ *   - seedcracker: `native/seedcracker/`, loaded by the bot's seed finder
+ *     (`workers/bot/seedFinder/cracker.ts`) from next to `main.worker.js`.
  *
- * which electron-builder ships verbatim through `extraResources`
- * (`dist/main/src` -> `Resources/src`). `wasmParser.ts` resolves them from
- * `__dirname` (dev) / `process.resourcesPath` (packed) — the same scheme used
- * for `main.worker.js` and esbuild-wasm (see copyEsbuildWasm.js).
- *
- * Build the wasm first with `npm run build` inside `mcPacketParser/`
- * (`wasm-pack build --target nodejs`). If it isn't built, we warn and skip so
- * the app still builds and `wasmParser.ts` falls back to the JS parser.
+ * Build each with `npm run build` in its folder (`wasm-pack build --target
+ * nodejs`). A missing package is skipped with a warning so the app still builds.
  */
-function copyWasmParser() {
+const PACKAGES = [
+  { source: ['..', 'mcPacketParser', 'pkg'], target: ['src', 'mc-packet-parser'], name: 'mc_packet_parser' },
+  { source: ['native', 'seedcracker', 'pkg'], target: ['src', 'workers', 'seedcracker'], name: 'seedcracker' },
+];
+
+function copyWasmParser(dist = path.join(__dirname, '..', 'release', 'app', 'dist', 'main')) {
   const root = path.join(__dirname, '..');
-  const srcDir = path.join(root, '..', 'mcPacketParser', 'pkg');
-  const destDir = path.join(
-    root,
-    'release',
-    'app',
-    'dist',
-    'main',
-    'src',
-    'mc-packet-parser',
-  );
-
-  const files = ['mc_packet_parser.js', 'mc_packet_parser_bg.wasm'];
-  const missing = files.filter((f) => !fs.existsSync(path.join(srcDir, f)));
-  if (missing.length) {
-    console.warn(
-      `[copyWasmParser] skipped — ${srcDir} is missing ${missing.join(', ')}. ` +
-        'Build it with `wasm-pack build --target nodejs` in mcPacketParser/. ' +
-        'The proxy will fall back to the JS packet parser.',
-    );
-    return;
-  }
-
-  fs.mkdirSync(destDir, { recursive: true });
-  for (const file of files) {
-    fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
+  for (const { source, target, name } of PACKAGES) {
+    const srcDir = path.join(root, ...source);
+    const destDir = path.join(dist, ...target);
+    const files = [`${name}.js`, `${name}_bg.wasm`];
+    const missing = files.filter((f) => !fs.existsSync(path.join(srcDir, f)));
+    if (missing.length) {
+      console.warn(
+        `[copyWasmParser] skipped ${name}: ${srcDir} is missing ${missing.join(', ')}. ` +
+          'Build it with `wasm-pack build --target nodejs` in that folder.',
+      );
+      continue;
+    }
+    fs.mkdirSync(destDir, { recursive: true });
+    for (const file of files) {
+      fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
+    }
   }
 }
 

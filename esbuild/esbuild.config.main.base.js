@@ -59,7 +59,7 @@ async function build(options = {}) {
   // needs into the build output so extraResources ships them.
   copyEsbuildWasm();
 
-  // Same scheme for the Rust→WASM packet parser used by proxyV3 (sibling repo).
+  // Same scheme for the Rust→WASM packages (packet parser, seed finder).
   copyWasmParser();
   copyNeedle(path.join(__dirname, '../release/app/dist/main'));
 

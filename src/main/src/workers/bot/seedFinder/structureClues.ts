@@ -1,0 +1,571 @@
+/**
+ * Structure clues for the seed finder: where structures start says something about the low 48 bits
+ * of the seed (see native/seedcracker/src/structures.rs).
+ *
+ * Finding a structure's exact start chunk is hard once players have built around it, so each
+ * structure is told by blocks players cannot get or seldom place (trial spawners, reinforced
+ * deepslate, bells, ...). Those blocks form a cluster; the start chunk lies within a known offset of
+ * the cluster's center, measured on real worlds (StructureCaptureTest in the Fabric mod). A clue
+ * keeps every chunk in that range, so a moved bell or a broken block costs a little information
+ * instead of giving a wrong answer.
+ */
+import { Vec3 } from 'vec3';
+
+export interface StructureDetector {
+  /** Structure set (placement) id, as structures.rs names it. */
+  set: string;
+  /** Telltale blocks; the cluster is made of these. */
+  blocks: string[];
+  /** The cluster's box must hold one of these too (another structure may share the telltale blocks). */
+  requireAny?: string[];
+  /** No cluster whose box holds one of these. */
+  exclude?: string[];
+  /** Blocks closer than this (on x and z) belong to one structure. */
+  link: number;
+  /** Columns (x, z) holding telltale blocks. */
+  minColumns: number;
+  /** Clusters wider than this on x or z are terrain or a build, not this structure. */
+  maxSize: number;
+  /** Clusters narrower than this on x or z are a part of it, whose center says little. */
+  minSize?: number;
+  minY?: number;
+  maxY?: number;
+  /**
+   * Cluster center minus the start chunk's corner per axis, as [min, max] ranges measured on real
+   * worlds (mirrored templates give two).
+   */
+  offsetX: [number, number][];
+  offsetZ: [number, number][];
+}
+
+const WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak'];
+const TERRACOTTA = ['blue', 'orange', 'yellow', 'light_blue', 'red', 'cyan', 'purple', 'brown', 'green', 'gray', 'light_gray', 'white']
+  .map((color) => `${color}_terracotta`);
+
+export const DETECTORS: StructureDetector[] = [
+  // Trial spawners and vaults cannot be picked up; a whole chamber is one cluster.
+  { set: 'trial_chambers', blocks: ['trial_spawner', 'vault'], link: 64, minColumns: 6, maxSize: 160, offsetX: [[-48, 44]], offsetZ: [[-44, 36]] },
+  // Suspicious gravel cannot be picked up either; trail ruins mix it with terracotta.
+  { set: 'trail_ruins', blocks: ['suspicious_gravel'], requireAny: TERRACOTTA, link: 16, minColumns: 6, maxSize: 64, offsetX: [[-24, 24]], offsetZ: [[-24, 24]] },
+  {
+    set: 'ocean_ruin',
+    blocks: ['suspicious_gravel', 'suspicious_sand'],
+    requireAny: ['mossy_stone_bricks', 'cracked_stone_bricks', 'chiseled_sandstone', 'cut_sandstone'],
+    exclude: TERRACOTTA,
+    link: 40,
+    minColumns: 2,
+    maxSize: 96,
+    maxY: 60,
+    offsetX: [[-20, 10]],
+    offsetZ: [[-16, 10]],
+  },
+  {
+    set: 'shipwreck',
+    blocks: WOODS.flatMap((wood) => ['planks', 'stairs', 'slab', 'fence', 'log', 'trapdoor'].map((part) => `${wood}_${part}`)),
+    // Mineshafts are wooden too, but always have rails and cobwebs.
+    exclude: ['rail', 'cobweb'],
+    link: 4,
+    minColumns: 25,
+    maxSize: 26,
+    maxY: 58,
+    offsetX: [[-5, 14]],
+    offsetZ: [[6, 24]],
+  },
+  // Player portals are lit; ruined ones never are, and come with netherrack, gold or crying obsidian.
+  {
+    set: 'ruined_portal',
+    blocks: ['obsidian', 'crying_obsidian'],
+    requireAny: ['crying_obsidian', 'gold_block', 'netherrack'],
+    exclude: ['nether_portal'],
+    link: 6,
+    minColumns: 3,
+    maxSize: 20,
+    offsetX: [[-8, -3], [2, 13], [19, 23]],
+    offsetZ: [[-7, -3], [1, 7], [10, 14]],
+  },
+  { set: 'village', blocks: ['bell'], link: 4, minColumns: 1, maxSize: 2, offsetX: [[-16, 16]], offsetZ: [[-16, 16]] },
+  // A monument's box is centered on its start chunk's corner. Players drain monuments for farms:
+  // only a whole one (58 wide) says where it started.
+  {
+    set: 'monument',
+    blocks: ['prismarine_bricks', 'dark_prismarine'],
+    requireAny: ['sea_lantern'],
+    link: 8,
+    minColumns: 500,
+    maxSize: 60,
+    minSize: 54,
+    maxY: 64,
+    offsetX: [[-2, 1]],
+    offsetZ: [[-2, 1]],
+  },
+  // The blue terracotta in the middle of a desert pyramid sits above its TNT trap.
+  {
+    set: 'desert_pyramid',
+    blocks: ['blue_terracotta'],
+    requireAny: ['tnt'],
+    link: 6,
+    minColumns: 1,
+    maxSize: 8,
+    offsetX: [[10, 15]],
+    offsetZ: [[7, 15]],
+  },
+  // A jungle temple's traps: pistons, levers, dispensers and tripwire hooks among mossy cobblestone.
+  {
+    set: 'jungle_temple',
+    blocks: ['sticky_piston', 'tripwire_hook', 'dispenser', 'lever'],
+    requireAny: ['mossy_cobblestone'],
+    link: 12,
+    minColumns: 3,
+    maxSize: 16,
+    minY: 50,
+    offsetX: [[4, 10]],
+    offsetZ: [[4, 10]],
+  },
+  { set: 'swamp_hut', blocks: ['potted_red_mushroom'], requireAny: ['cauldron'], link: 4, minColumns: 1, maxSize: 2, offsetX: [[-1, 4]], offsetZ: [[-1, 6]] },
+  {
+    set: 'igloo',
+    blocks: ['white_carpet', 'light_gray_carpet'],
+    requireAny: ['snow_block'],
+    link: 4,
+    minColumns: 3,
+    maxSize: 8,
+    offsetX: [[1, 6]],
+    offsetZ: [[3, 8]],
+  },
+  // The outpost's watchtower has birch floors on dark oak.
+  {
+    set: 'pillager_outpost',
+    blocks: ['birch_planks'],
+    requireAny: ['dark_oak_log'],
+    link: 6,
+    minColumns: 20,
+    maxSize: 24,
+    offsetX: [[-10, -5], [5, 10]],
+    offsetZ: [[-10, -5], [5, 10]],
+  },
+  // Reinforced deepslate cannot be obtained in survival.
+  {
+    set: 'ancient_city',
+    blocks: ['reinforced_deepslate'],
+    link: 16,
+    minColumns: 10,
+    maxSize: 48,
+    maxY: -20,
+    offsetX: [[-2, 3]],
+    offsetZ: [[-2, 3]],
+  },
+];
+
+export interface StructureClue {
+  set: string;
+  placement: Placement;
+  dimension: string;
+  x: number;
+  z: number;
+  /** Chunks the structure can start in. */
+  chunks: [number, number][];
+  /** Added by the user. */
+  manual?: boolean;
+}
+
+/** How a structure set picks one start chunk per region of spacing × spacing chunks. */
+export interface Placement {
+  spacing: number;
+  separation: number;
+  salt: number;
+  triangular?: boolean;
+}
+
+export interface Version {
+  '>=': (version: string) => boolean;
+}
+
+/**
+ * The structure sets a version places, from data/minecraft/worldgen/structure_set (1.18+) and the
+ * older generators' settings. Before 1.13 all temples shared one salt.
+ */
+export function placements(version: Version): Record<string, Placement> {
+  const at = (v: string) => version['>='](v);
+  const temple = (salt: number): Placement => ({ spacing: 32, separation: 8, salt: at('1.13') ? salt : 14_357_617 });
+  const sets: Record<string, Placement> = {
+    village: { spacing: at('1.18') ? 34 : 32, separation: 8, salt: 10_387_312 },
+    desert_pyramid: temple(14_357_617),
+    jungle_temple: temple(14_357_619),
+    swamp_hut: temple(14_357_620),
+    monument: { spacing: 32, separation: 5, salt: 10_387_313, triangular: true },
+  };
+  if (at('1.9')) sets.igloo = temple(14_357_618);
+  if (at('1.13')) {
+    sets.ocean_ruin = { spacing: at('1.16') ? 20 : 16, separation: 8, salt: 14_357_621 };
+    sets.shipwreck = at('1.16') ? { spacing: 24, separation: 4, salt: 165_745_295 } : { spacing: 16, separation: 8, salt: 165_745_295 };
+  }
+  if (at('1.14')) sets.pillager_outpost = { spacing: 32, separation: 8, salt: 165_745_296 };
+  if (at('1.16')) sets.ruined_portal = { spacing: 40, separation: 15, salt: 34_222_645 };
+  if (at('1.19')) sets.ancient_city = { spacing: 24, separation: 8, salt: 20_083_232 };
+  if (at('1.20')) sets.trail_ruins = { spacing: 34, separation: 8, salt: 83_469_867 };
+  if (at('1.21')) sets.trial_chambers = { spacing: 34, separation: 12, salt: 94_251_327 };
+  return sets;
+}
+
+/** Telltale blocks before 1.13, which named them by block and metadata. */
+const LEGACY: Record<string, [string, number?]> = {
+  blue_terracotta: ['stained_hardened_clay', 11],
+  white_carpet: ['carpet', 0],
+  light_gray_carpet: ['carpet', 8],
+  snow_block: ['snow'],
+  prismarine_bricks: ['prismarine', 1],
+  dark_prismarine: ['prismarine', 2],
+  // The mushroom is in the pot's block entity.
+  potted_red_mushroom: ['flower_pot'],
+};
+
+/** Longest search the bar calls ready, in seconds (the estimate is rough: a few times either way). */
+const MAX_SECONDS = 300;
+/** Seconds per seed the search checks, per thread (WASM). */
+const CHECK_SECONDS = 25e-9;
+const THREADS = 6;
+/** Seconds per seed the GPU search checks (gpuPage.ts), measured on an Apple M1. */
+const GPU_SECONDS = 1e-9;
+
+/**
+ * How far the clues are from a search, 0-1. They need enough bits overall, fewer with the hashed
+ * seed, which checks each candidate (see structures.rs for the search this estimates):
+ *   - the low 20 bits are narrowed by clues whose offset count has a power of two factor,
+ *   - for each low part left, the high parts that fit the best clue are enumerated: about
+ *     options · 2^28 / m² of them, where m is the odd factor of its offset count, else all 2^28.
+ * The GPU, when there is one, checks them about four times faster than the threads.
+ */
+export function structureBits(clues: StructureClue[], { hashed, gpu }: { hashed: boolean; gpu: boolean }) {
+  let total = 0;
+  let lifted = 0;
+  let perLow = 2 ** 28;
+  for (const clue of clues) {
+    const { spacing, separation, triangular } = clue.placement;
+    const range = spacing - separation;
+    const options = clue.chunks.length;
+    total += 2 * (Math.log2(range) - (triangular ? 0.5 : 0)) - Math.log2(options);
+    const twos = range & -range;
+    const odd = range / twos;
+    if (triangular || odd === 1) continue;
+    lifted += Math.max(0, 2 * Math.log2(twos) - Math.log2(options));
+    if (twos > 8) continue;
+    perLow = Math.min(perLow, (options * 2 ** 28) / odd ** 2);
+  }
+  const seconds = 2 ** Math.max(0, 20 - lifted) * perLow * (gpu ? GPU_SECONDS : CHECK_SECONDS / THREADS);
+  // Each doubling of the time halves the way to ready, on a log scale.
+  const fast = Math.min(1, Math.max(0, 1 - Math.log2(seconds / MAX_SECONDS) / 20));
+  // Without the hash the clues alone must leave only a handful of the 2^48 low parts.
+  const needed = hashed ? 40 : 54;
+  return { total, seconds, enough: total >= needed, ready: Math.min(total / needed, fast) };
+}
+
+/** Most searches a find tries, each on a different set of clues. */
+const MAX_TRIES = 12;
+/** A set of clues stops growing once its search takes about this long, in seconds. */
+const QUICK_SECONDS = 10;
+
+/**
+ * Sets of clues to search, one after the other, until one gives a seed. Each grows from the clue
+ * that speeds the search up most until it is quick. Some clue may be wrong (a player's bell or
+ * portal, a mined structure): the later sets leave out one, then two, of the first set's clues.
+ */
+export function clueSets(clues: StructureClue[], options: { hashed: boolean; gpu: boolean }): StructureClue[][] {
+  const pick = (left: StructureClue[]) => {
+    const set: StructureClue[] = [];
+    const rest = clues.filter((clue) => !left.includes(clue));
+    let bits = structureBits(set, options);
+    while (rest.length && !(bits.enough && bits.seconds <= QUICK_SECONDS)) {
+      const scored = rest.map((clue) => ({ clue, bits: structureBits([...set, clue], options) }));
+      const best = scored.reduce((a, b) => (b.bits.seconds < a.bits.seconds || (b.bits.seconds === a.bits.seconds && b.bits.total > a.bits.total) ? b : a));
+      set.push(best.clue);
+      rest.splice(rest.indexOf(best.clue), 1);
+      bits = best.bits;
+    }
+    return bits.enough ? set : null;
+  };
+  const first = pick([]);
+  if (!first) return [];
+  const sets = [first];
+  const without = [...first.map((a) => [a]), ...first.flatMap((a, i) => first.slice(i + 1).map((b) => [a, b]))];
+  for (const left of without) {
+    if (sets.length >= MAX_TRIES) break;
+    const set = pick(left);
+    if (set && !sets.some((s) => s.length === set.length && s.every((clue) => set.includes(clue)))) sets.push(set);
+  }
+  return sets;
+}
+
+/** Extra blocks on each side of the measured offsets, for clusters players changed a little. */
+const MARGIN = 2;
+/** Recorded telltale blocks are capped, so a huge build cannot fill memory. */
+const MAX_POINTS = 200_000;
+
+interface Point {
+  block: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Registry {
+  version: Version;
+  blocksByName: Record<string, { id: number; minStateId?: number; maxStateId?: number }>;
+  blocksArray: { maxStateId?: number }[];
+}
+
+/**
+ * Whether a column's blocks are in: light for a column not loaded yet makes an empty one, whose
+ * blocks come next (1.14-1.17 send light first, later versions send light updates).
+ */
+export function hasBlocks(column: any): boolean {
+  return !column.sections || column.sections.some((section: any) => section && section.solidBlockCount !== 0);
+}
+
+export class StructureClues {
+  /** Block state id → telltale block index + 1 (0: not telltale). */
+  readonly #kinds: Uint16Array;
+  readonly #names: string[];
+  /** Per telltale block, the highest y a detector clusters it at (-Infinity: none does): so trees are not kept. */
+  readonly #top: number[];
+  /** Per telltale block, whether a detector looks for it near a cluster. */
+  readonly #marked: boolean[];
+  readonly #placements: Record<string, Placement>;
+  /** 1.18+: sections give block states (and copy their container's palette, which must not be applied again). */
+  readonly #states: boolean;
+  readonly #detectors: StructureDetector[];
+  readonly #points = new Map<string, Point[]>();
+  readonly #loaded = new Map<string, Set<string>>();
+  readonly #manual: StructureClue[] = [];
+  /** Per column, the blocks looked for near clusters it holds: common ones (netherrack) would fill the points. */
+  readonly #marks = new Map<string, Map<string, Set<number>>>();
+  #count = 0;
+
+  constructor(registry: Registry) {
+    this.#placements = placements(registry.version);
+    this.#states = registry.version['>=']('1.18');
+    this.#detectors = DETECTORS.filter((d) => this.#placements[d.set]);
+    const near = (d: StructureDetector) => [...(d.requireAny ?? []), ...(d.exclude ?? [])];
+    this.#names = [...new Set(this.#detectors.flatMap((d) => [...d.blocks, ...near(d)]))];
+    this.#top = this.#names.map((name) => Math.max(...this.#detectors.filter((d) => d.blocks.includes(name)).map((d) => d.maxY ?? Infinity)));
+    this.#marked = this.#names.map((name) => this.#detectors.some((d) => near(d).includes(name)));
+    this.#kinds = new Uint16Array((registry.blocksArray.at(-1)?.maxStateId ?? 0) + 1);
+    this.#names.forEach((name, index) => {
+      const [legacy, meta] = registry.blocksByName[name] ? [name] : (LEGACY[name] ?? []);
+      const block = legacy ? registry.blocksByName[legacy] : undefined;
+      if (block?.minStateId === undefined) return;
+      if (meta !== undefined) this.#kinds[(block.id << 4) | meta] = index + 1;
+      else this.#kinds.fill(index + 1, block.minStateId, (block.maxStateId ?? block.minStateId) + 1);
+    });
+  }
+
+  /** Records the telltale blocks of a loaded chunk column; false when it was read before. */
+  scan(dimension: string, cx: number, cz: number, column: any): boolean {
+    if (!hasBlocks(column)) return false;
+    const loaded = this.#loaded.get(dimension) ?? new Set<string>();
+    this.#loaded.set(dimension, loaded);
+    const key = `${cx},${cz}`;
+    if (loaded.has(key)) return false;
+    loaded.add(key);
+    const points = this.#points.get(dimension) ?? [];
+    this.#points.set(dimension, points);
+    const marks = new Set<number>();
+    const columns = this.#marks.get(dimension) ?? new Map<string, Set<number>>();
+    this.#marks.set(dimension, columns);
+    const kinds = this.#kinds;
+    const minY: number = column.minY ?? 0;
+    const [top, marked] = [this.#top, this.#marked];
+    const add = (kind: number, i: number, y0: number) => {
+      if (!kind) return;
+      if (marked[kind - 1]) marks.add(kind - 1);
+      const y = y0 + (i >> 8);
+      if (y > top[kind - 1] || this.#count >= MAX_POINTS) return;
+      points.push({ block: kind - 1, x: cx * 16 + (i & 15), y, z: cz * 16 + ((i >> 4) & 15) });
+      this.#count++;
+    };
+    // 1.8 chunks only take a Vec3.
+    const pos = new Vec3(0, 0, 0);
+    const sections: any[] = column.sections ?? Array(16).fill({});
+    sections.forEach((section, index) => {
+      if (!section) return;
+      const y0 = minY + index * 16;
+      // 1.18+ sections hold block states; 1.9-1.17 ones indexes into their own palette (null:
+      // global ids); 1.8 ones a buffer of states. All in y, z, x order.
+      const data = section.data;
+      const indexed = !this.#states && 'palette' in section;
+      const palette: number[] | undefined = indexed ? (section.palette ?? undefined) : (data?.palette ?? (data?.value !== undefined ? [data.value] : undefined));
+      // Most sections hold no telltale block: their palette says so without reading blocks.
+      if (palette && !palette.some((state) => kinds[state])) return;
+      if (indexed) {
+        for (let i = 0; i < 4096; i++) add(kinds[palette ? palette[data.get(i)] : data.get(i)], i, y0);
+      } else if (data instanceof Uint8Array) {
+        for (let i = 0; i < 4096; i++) add(kinds[data[2 * i] | (data[2 * i + 1] << 8)], i, y0);
+      } else if (data?.get) {
+        for (let i = 0; i < 4096; i++) add(kinds[data.get(i)], i, y0);
+      } else {
+        for (let i = 0; i < 4096; i++) {
+          pos.set(i & 15, y0 + (i >> 8), (i >> 4) & 15);
+          add(kinds[column.getBlockStateId(pos)], i, y0);
+        }
+      }
+    });
+    if (marks.size) columns.set(key, marks);
+    return true;
+  }
+
+  /** The blocks looked for near clusters in the columns a box (x0, z0, x1, z1), widened by a few blocks, touches. */
+  #marksNear(dimension: string, [x0, z0, x1, z1]: number[]) {
+    const marks = new Set<number>();
+    const columns = this.#marks.get(dimension);
+    for (let cx = (x0 - 4) >> 4; cx <= (x1 + 4) >> 4; cx++) {
+      for (let cz = (z0 - 4) >> 4; cz <= (z1 + 4) >> 4; cz++) columns?.get(`${cx},${cz}`)?.forEach((kind) => marks.add(kind));
+    }
+    return marks;
+  }
+
+  /** Structure sets that can be added by hand. */
+  get sets(): string[] {
+    return this.#detectors.map((d) => d.set);
+  }
+
+  /** Adds a structure the user knows about, at a block (x, z) anywhere in it. */
+  add(set: string, dimension: string, x: number, z: number) {
+    const detector = this.#detectors.find((d) => d.set === set);
+    if (!detector) throw new Error(`Unknown structure: ${set}`);
+    // Anywhere in it: its middle can be half the structure away.
+    const chunks = startChunks(detector, this.#placements[set], x, z, detector.maxSize / 2 + 8);
+    this.#manual.push({ set, placement: this.#placements[set], dimension, x: Math.round(x), z: Math.round(z), chunks, manual: true });
+  }
+
+  remove(set: string, x: number, z: number) {
+    const index = this.#manual.findIndex((clue) => clue.set === set && clue.x === x && clue.z === z);
+    if (index >= 0) this.#manual.splice(index, 1);
+  }
+
+  /** Structures added by hand and found so far (with their surroundings loaded). */
+  clues(): StructureClue[] {
+    const clues: StructureClue[] = this.#manual.map((clue) => ({ ...clue, chunks: [...clue.chunks] }));
+    for (const [dimension, points] of this.#points) {
+      const loaded = this.#loaded.get(dimension)!;
+      for (const detector of this.#detectors) {
+        const blocks = new Set(detector.blocks.map((name) => this.#names.indexOf(name)));
+        const own = points.filter(
+          (p) => blocks.has(p.block) && p.y >= (detector.minY ?? -Infinity) && p.y <= (detector.maxY ?? Infinity),
+        );
+        const index = (names: string[] | undefined) => new Set(names?.map((name) => this.#names.indexOf(name)));
+        const requireAny = index(detector.requireAny);
+        const exclude = index(detector.exclude);
+        for (const cluster of clusters(own, detector.link)) {
+          const clue = toClue(detector, this.#placements[detector.set], dimension, cluster, loaded);
+          if (!clue) continue;
+          const near = [...this.#marksNear(dimension, clue.box)];
+          if (requireAny.size && !near.some((kind) => requireAny.has(kind))) continue;
+          if (near.some((kind) => exclude.has(kind))) continue;
+          merge(clues, clue);
+        }
+      }
+    }
+    return clues;
+  }
+}
+
+/** Groups points that are within `link` blocks of each other on x and z, one point per column. */
+function clusters(all: Point[], link: number): Point[][] {
+  const points = [...new Map(all.map((p) => [`${p.x},${p.z}`, p])).values()];
+  const parent = points.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const cells = new Map<string, number[]>();
+  points.forEach((p, i) => {
+    const cx = Math.floor(p.x / link);
+    const cz = Math.floor(p.z / link);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const j of cells.get(`${cx + dx},${cz + dz}`) ?? []) {
+          const q = points[j];
+          if (Math.abs(p.x - q.x) <= link && Math.abs(p.z - q.z) <= link) parent[find(i)] = find(j);
+        }
+      }
+    }
+    const key = `${cx},${cz}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(i);
+    else cells.set(key, [i]);
+  });
+  const groups = new Map<number, Point[]>();
+  points.forEach((p, i) => {
+    const root = find(i);
+    const group = groups.get(root);
+    if (group) group.push(p);
+    else groups.set(root, [p]);
+  });
+  return [...groups.values()];
+}
+
+/**
+ * Adds a clue, or joins it to one of the same structure. Two starts of one set are at least
+ * `separation` chunks apart, so closer clues are one structure:
+ *   - overlapping start chunks (the scattered parts of a big ocean ruin): only the overlap is possible,
+ *   - apart (a village's second bell): either one may be right.
+ */
+function merge(clues: StructureClue[], clue: StructureClue) {
+  const key = (chunk: [number, number]) => `${chunk[0]},${chunk[1]}`;
+  const { separation } = clue.placement;
+  const near = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) < separation && Math.abs(a[1] - b[1]) < separation;
+  const same = clues.find(
+    (other) => other.set === clue.set && other.dimension === clue.dimension && other.chunks.some((a) => clue.chunks.some((b) => near(a, b))),
+  );
+  if (!same) {
+    clues.push(clue);
+    return;
+  }
+  const chunks = new Set(clue.chunks.map(key));
+  const overlap = same.chunks.filter((chunk) => chunks.has(key(chunk)));
+  if (overlap.length) same.chunks = overlap;
+  else same.chunks.push(...clue.chunks);
+}
+
+function toClue(
+  detector: StructureDetector,
+  placement: Placement,
+  dimension: string,
+  cluster: Point[],
+  loaded: Set<string>,
+): (StructureClue & { box: number[] }) | null {
+  if (cluster.length < detector.minColumns) return null;
+  const xs = cluster.map((p) => p.x);
+  const zs = cluster.map((p) => p.z);
+  const box = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  const [width, depth] = [box[2] - box[0], box[3] - box[1]];
+  if (width > detector.maxSize || depth > detector.maxSize) return null;
+  if (Math.min(width, depth) < (detector.minSize ?? 0)) return null;
+  // A cluster at the edge of what the bot saw may be cut off, which moves its center.
+  for (let cx = (box[0] - detector.link) >> 4; cx <= (box[2] + detector.link) >> 4; cx++) {
+    for (let cz = (box[1] - detector.link) >> 4; cz <= (box[3] + detector.link) >> 4; cz++) {
+      if (!loaded.has(`${cx},${cz}`)) return null;
+    }
+  }
+  const x = (box[0] + box[2]) / 2;
+  const z = (box[1] + box[3]) / 2;
+  const chunks = startChunks(detector, placement, x, z);
+  if (!chunks.length) return null;
+  return { set: detector.set, placement, dimension, x: Math.round(x), z: Math.round(z), chunks, box };
+}
+
+/** Chunks a structure whose middle is at (x, z), give or take `margin` blocks, can start in. */
+function startChunks(detector: StructureDetector, placement: Placement, x: number, z: number, margin = MARGIN): [number, number][] {
+  // A start never uses the last `separation` chunks of its region.
+  const { spacing, separation } = placement;
+  const usable = (c: number) => ((c % spacing) + spacing) % spacing < spacing - separation;
+  const chunksZ = chunkRange(z, detector.offsetZ, margin).filter(usable);
+  return chunkRange(x, detector.offsetX, margin)
+    .filter(usable)
+    .flatMap((cx) => chunksZ.map((cz): [number, number] => [cx, cz]));
+}
+
+/** Chunks whose corner is `center - offset` for an offset in one of the ranges, give or take `margin`. */
+function chunkRange(center: number, ranges: [number, number][], margin: number): number[] {
+  const chunks = new Set<number>();
+  for (const [min, max] of ranges) {
+    for (let c = Math.floor((center - max - margin) / 16); c <= Math.floor((center - min + margin) / 16); c++) chunks.add(c);
+  }
+  return [...chunks].sort((a, b) => a - b);
+}

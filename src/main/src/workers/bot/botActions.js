@@ -18,6 +18,8 @@ const mapEntities = require('./mapEntities');
 const { attachTriggers } = require('./triggers');
 const { attachScreenPrompts } = require('./screenPrompts');
 const { compileTriggerFilter } = require('../../../../common/triggers');
+const { SEED_FINDER_TOPIC, IDLE_SEED_FINDER } = require('../../../../common/seedFinder');
+const { SeedFinder } = require('./seedFinder/SeedFinder');
 
 // Map window radius cap (chunks) and how long one map dump slice may block the worker.
 const MAX_MAP_DISTANCE = 16;
@@ -121,6 +123,38 @@ const inject = (bot) => {
     lastEntitySnapshot = '';
     lastEntities = [];
   });
+
+  // Created when the user starts it (or a script finds the seed): it only reads chunks while it
+  // exists. The hashed seed only comes on login and respawn, so it is kept from the start.
+  let seedFinder = null;
+  let hashedSeed = null;
+  function readHashedSeed(packet) {
+    hashedSeed = (packet.worldState ?? packet).hashedSeed ?? null;
+    seedFinder?.refresh();
+  }
+  bot._client.on('login', readHashedSeed);
+  bot._client.on('respawn', readHashedSeed);
+  function getSeedFinder() {
+    seedFinder ??= new SeedFinder(
+      bot,
+      (state) => bot.messenger?.publish(SEED_FINDER_TOPIC, state),
+      () => hashedSeed,
+      (job) => workerScript.sendAsync('SEED_GPU', job, { timeoutMs: 120_000 }),
+    );
+    return seedFinder;
+  }
+  function closeSeedFinder() {
+    seedFinder?.dispose();
+    seedFinder = null;
+    bot.messenger?.publish(SEED_FINDER_TOPIC, IDLE_SEED_FINDER);
+  }
+  bot.findSeed = (options) => getSeedFinder().find(options);
+  const disposeSeedSubscription = bot.messenger?.onSubscription(SEED_FINDER_TOPIC, () =>
+    bot.messenger.publish(SEED_FINDER_TOPIC, seedFinder?.state ?? IDLE_SEED_FINDER),
+  );
+  const disposeAdditionalSeedSubscription = bot.messenger?.onAdditionalSubscription(SEED_FINDER_TOPIC, (address) =>
+    bot.messenger.publishTo(SEED_FINDER_TOPIC, address, seedFinder?.state ?? IDLE_SEED_FINDER),
+  );
 
   // A window arrives as a burst of slot updates (a /kit menu is ~300), so
   // publish one snapshot per burst; one per slot stalls the bot for 100+ ms.
@@ -1040,6 +1074,11 @@ const inject = (bot) => {
     disposeEntitySubscription?.();
     disposeAdditionalEntitySubscription?.();
     disposeEntityUnsubscription?.();
+    disposeSeedSubscription?.();
+    disposeAdditionalSeedSubscription?.();
+    seedFinder?.dispose();
+    bot._client.removeListener('login', readHashedSeed);
+    bot._client.removeListener('respawn', readHashedSeed);
     for (const [event, handler] of Object.entries(eventHandlers))
       if (event !== 'end') bot.removeListener(event, handler);
     bot.removeListener('end', cleanup);
@@ -1072,6 +1111,12 @@ const inject = (bot) => {
     login,
     triggersPacket: () => triggers.publish(),
     testTrigger: (id) => triggers.test(id),
+    startSeedFinder: () => void getSeedFinder(),
+    findSeed: () => getSeedFinder().find({ wait: false }),
+    stopSeedFinder: () => seedFinder?.stop(),
+    closeSeedFinder,
+    addSeedStructure: (structure) => getSeedFinder().addStructure(structure),
+    removeSeedStructure: (structure) => seedFinder?.removeStructure(structure),
     runScriptAction,
     mcpRunPluginAction,
     sendInventoryPacket,

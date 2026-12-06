@@ -812,6 +812,17 @@ type BotPluginExtensions = {
     timeoutInTicks: number,
   ): Promise<BotEvents[K]>;
   getWindowTitle(window?: Window): string | null;
+  /**
+   * Finds the world seed (Java 1.8+) from the structures and nether bedrock (1.18+) the bot sees,
+   * finished with the hashed seed the server sends (1.15+) or, when it hides it, overworld bedrock
+   * (1.18+). Resolves with the matching seeds, usually one; when neither can finish them, with the
+   * lower 48 bits instead. Waits until the bot has seen enough for a quick search unless `wait` is
+   * false (a longer search may then start); walk or fly around meanwhile. Uses the GPU when there is one.
+   *
+   * @example
+   *   const [seed] = await bot.findSeed();
+   */
+  findSeed(options?: { wait?: boolean }): Promise<string[]>;
   hasFullInventory(): boolean;
   countInventoryItems(): number;
   dumpChunk(chunk: unknown): number[];

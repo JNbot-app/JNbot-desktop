@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const progress = require('esbuild-plugin-progress');
 const copyNeedle = require('./copyNeedle');
+const copyWasmParser = require('./copyWasmParser');
 const buildSecrets = require('./buildSecrets');
 
 // Create a plugin to handle electron imports
@@ -103,6 +104,7 @@ async function build() {
   });
   await cliCtx.rebuild();
   copyNeedle(path.join(__dirname, '../release/app/dist/cli/cli'));
+  copyWasmParser(path.join(__dirname, '../release/app/dist/cli'));
 
   // Ink's Yoga runtime resolves this file next to the bundled ESM entry.
   const yogaSource = path.join(__dirname, '../node_modules/yoga-wasm-web/dist/yoga.wasm');

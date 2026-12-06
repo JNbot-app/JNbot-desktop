@@ -70,6 +70,11 @@ const wasmFreeMobilePlugin = {
       contents: fs.readFileSync(path.join(root, 'src/mobile-backend/tolerantParser.ts'), 'utf8'),
       loader: 'ts', resolveDir: path.join(root, 'src/mobile-backend'),
     }));
+    // The seed finder searches with WASM threads; phones cannot run it.
+    build.onLoad({ filter: /src\/main\/src\/workers\/bot\/seedFinder\/cracker\.ts$/ }, () => ({
+      contents: `export const crack = () => { throw new Error('The seed finder is not available on mobile.'); };`,
+      loader: 'ts',
+    }));
   },
 };
 

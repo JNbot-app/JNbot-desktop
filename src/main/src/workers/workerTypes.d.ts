@@ -150,6 +150,17 @@ export interface BotActions {
   login: () => Promise<void>;
   triggersPacket: () => void;
   testTrigger: (id: string) => boolean;
+  /** Starts reading chunks for the seed finder; its state goes out on `seed-finder`. */
+  startSeedFinder: () => void;
+  /** Searches the world seed from what the bot saw so far. */
+  findSeed: () => Promise<string[]>;
+  /** Stops the search, but keeps reading chunks. */
+  stopSeedFinder: () => void;
+  /** Stops the seed finder and forgets what it read. */
+  closeSeedFinder: () => void;
+  /** A structure the user knows about, at a block (x, z) anywhere in it. */
+  addSeedStructure: (structure: { set: string; x: number; z: number }) => void;
+  removeSeedStructure: (structure: { set: string; x: number; z: number }) => void;
   runScriptAction: (opts: { id: string; arg: unknown }) => Promise<void>;
   mcpRunPluginAction: (opts: {
     id: string;

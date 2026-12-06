@@ -1,0 +1,9 @@
+{
+  "name": "seedcracker",
+  "private": true,
+  "description": "Rust → WebAssembly seed finder used by the bot's seed finder (src/main/src/workers/bot/seedFinder).",
+  "scripts": {
+    "build": "wasm-pack build --target nodejs --out-dir pkg --no-pack",
+    "test": "cargo test --release"
+  }
+}
