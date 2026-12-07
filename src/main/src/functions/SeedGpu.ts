@@ -57,7 +57,7 @@ function open(): Promise<BrowserWindow> {
 }
 
 /** Runs one range of a GPU job, or with `null` only says whether there is a GPU. */
-export async function runSeedGpu(job: (GpuJob & { lows: number[] }) | null): Promise<GpuReply> {
+export async function runSeedGpu(job: (GpuJob & { lows: Uint32Array | number[] }) | null): Promise<GpuReply> {
   if (!BrowserWindow) return { error: 'No GPU in this build.' };
   clearTimeout(idle);
   try {

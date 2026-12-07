@@ -209,6 +209,7 @@ export const BOT_ACTIONS = [
   'startPathFinder',
   'infoPacket',
   'getChunkDump',
+  'getMapBlockNames',
   'triggersPacket',
   'testTrigger',
   'leave',

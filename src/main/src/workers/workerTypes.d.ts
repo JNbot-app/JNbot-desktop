@@ -159,7 +159,7 @@ export interface BotActions {
   /** Stops the seed finder and forgets what it read. */
   closeSeedFinder: () => void;
   /** A structure the user knows about, at a block (x, z) anywhere in it. */
-  addSeedStructure: (structure: { set: string; x: number; z: number }) => void;
+  addSeedStructures: (structures: { set: string; x: number; z: number; middle?: boolean }[]) => void;
   removeSeedStructure: (structure: { set: string; x: number; z: number }) => void;
   runScriptAction: (opts: { id: string; arg: unknown }) => Promise<void>;
   mcpRunPluginAction: (opts: {
@@ -169,6 +169,7 @@ export interface BotActions {
   }) => Promise<unknown>;
   sendInventoryPacket: () => InventoryPacket | { items: [] } | undefined;
   getChunkDump: () => Promise<[unknown[], number[][], number[]]>;
+  getMapBlockNames: () => (string | null)[];
   runCode: (code: string) => Promise<void>;
   runAutomation: (options: {
     document: AutomationDocument;

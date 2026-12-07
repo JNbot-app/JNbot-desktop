@@ -18,6 +18,10 @@ export interface StructureDetector {
   blocks: string[];
   /** The cluster's box must hold one of these too (another structure may share the telltale blocks). */
   requireAny?: string[];
+  /** Every one of these blocks must also appear near the cluster. */
+  requireAll?: string[];
+  /** Each group must have at least one block near the cluster. */
+  requireGroups?: string[][];
   /** No cluster whose box holds one of these. */
   exclude?: string[];
   /** Blocks closer than this (on x and z) belong to one structure. */
@@ -62,6 +66,8 @@ export const DETECTORS: StructureDetector[] = [
   {
     set: 'shipwreck',
     blocks: WOODS.flatMap((wood) => ['planks', 'stairs', 'slab', 'fence', 'log', 'trapdoor'].map((part) => `${wood}_${part}`)),
+    // Real shipwrecks always contain planks, stairs, and trapdoors (rules out trees and simple wooden builds).
+    requireGroups: ['planks', 'stairs', 'trapdoor'].map((part) => WOODS.map((wood) => `${wood}_${part}`)),
     // Mineshafts are wooden too, but always have rails and cobwebs.
     exclude: ['rail', 'cobweb'],
     link: 4,
@@ -71,11 +77,12 @@ export const DETECTORS: StructureDetector[] = [
     offsetX: [[-5, 14]],
     offsetZ: [[6, 24]],
   },
-  // Player portals are lit; ruined ones never are, and come with netherrack, gold or crying obsidian.
+  // Player portals are lit; ruined ones never are, and come with netherrack plus crying obsidian or gold.
   {
     set: 'ruined_portal',
     blocks: ['obsidian', 'crying_obsidian'],
-    requireAny: ['crying_obsidian', 'gold_block', 'netherrack'],
+    requireAny: ['crying_obsidian', 'gold_block'],
+    requireAll: ['netherrack'],
     exclude: ['nether_portal'],
     link: 6,
     minColumns: 3,
@@ -243,6 +250,7 @@ const GPU_SCAN_SECONDS = 1e-9;
  */
 export function structureBits(clues: StructureClue[], { hashed, gpu }: { hashed: boolean; gpu: boolean }) {
   let total = 0;
+  let strongest = 0;
   let lifted = 0;
   const groups = new Map<number, { width: number; prod: number }>();
   const has25 = clues.some(({ placement: { spacing, separation, triangular } }) => {
@@ -253,7 +261,9 @@ export function structureBits(clues: StructureClue[], { hashed, gpu }: { hashed:
     const { spacing, separation, triangular } = clue.placement;
     const range = spacing - separation;
     const options = Math.max(1, clue.chunks.length);
-    total += 2 * (Math.log2(range) - (triangular ? 0.5 : 0)) - Math.log2(options);
+    const bits = 2 * (Math.log2(range) - (triangular ? 0.5 : 0)) - Math.log2(options);
+    total += bits;
+    strongest = Math.max(strongest, bits);
     const twos = range & -range;
     const odd = range / twos;
     if (triangular) continue;
@@ -282,18 +292,26 @@ export function structureBits(clues: StructureClue[], { hashed, gpu }: { hashed:
   const fast = Math.min(1, Math.max(0, 1 - Math.log2(seconds / MAX_SECONDS) / 20));
   // Without the hash the clues alone must leave only a handful of the 2^48 low parts.
   const needed = hashed ? 40 : 54;
-  return { total, seconds, enough: total >= needed, ready: Math.min(total / needed, fast) };
+  // Ready once any one structure may be wrong (a build, a misread one): the rest must still pin the
+  // seed down to a few low parts, which the hash, bedrock or biomes then check one by one.
+  const robust = (total - strongest) / (hashed ? ROBUST_HASHED : ROBUST);
+  return { total, seconds, enough: total >= needed, ready: Math.min(robust, total / needed, fast) };
 }
 
+/** Bits left without the strongest structure for a search that one wrong structure cannot spoil. */
+const ROBUST_HASHED = 44;
+const ROBUST = 54;
+
 /** Most searches a find tries, each on a different set of clues. */
-const MAX_TRIES = 12;
+const MAX_TRIES = 16;
 /** A set of clues stops growing once its search takes about this long, in seconds. */
-const QUICK_SECONDS = 10;
+const QUICK_SECONDS = 1;
 
 /**
  * Sets of clues to search, one after the other, until one gives a seed. Each grows from the clue
  * that speeds the search up most until it is quick. Some clue may be wrong (a player's bell or
- * portal, a mined structure): the later sets leave out one, then two, of the first set's clues.
+ * portal, a mined structure) or a whole structure set may be noisy/custom: later sets leave out
+ * one clue, an entire structure set, or pairs of clues.
  */
 export function clueSets(clues: StructureClue[], options: { hashed: boolean; gpu: boolean }): StructureClue[][] {
   const pick = (left: StructureClue[]) => {
@@ -307,18 +325,31 @@ export function clueSets(clues: StructureClue[], options: { hashed: boolean; gpu
       rest.splice(rest.indexOf(best.clue), 1);
       bits = best.bits;
     }
-    return bits.enough ? set : null;
+    return bits.enough ? { set, seconds: bits.seconds } : null;
   };
   const first = pick([]);
   if (!first) return [];
-  const sets = [first];
-  const without = [...first.map((a) => [a]), ...first.flatMap((a, i) => first.slice(i + 1).map((b) => [a, b]))];
-  for (const left of without) {
-    if (sets.length >= MAX_TRIES) break;
-    const set = pick(left);
-    if (set && !sets.some((s) => s.length === set.length && s.every((clue) => set.includes(clue)))) sets.push(set);
-  }
-  return sets;
+  const seen = [first.set];
+  const unique = (candidates: StructureClue[][]) => {
+    const picked: { left: StructureClue[]; set: StructureClue[]; seconds: number }[] = [];
+    for (const left of candidates) {
+      const p = pick(left);
+      if (!p) continue;
+      if (seen.some((s) => s.length === p.set.length && s.every((clue) => p.set.includes(clue)))) continue;
+      seen.push(p.set);
+      picked.push({ left, ...p });
+    }
+    return picked.sort((a, b) => a.seconds - b.seconds);
+  };
+  // Sort each tier fastest-first so dropping a bad weak clue runs immediately, whole-set drops
+  // (noisy/custom structure type) are never crowded out by pair drops, and slow fallbacks run last.
+  const singles = unique(first.set.map((a) => [a]));
+  const types = [...new Set(clues.map((clue) => clue.set))];
+  const byType = types.length > 1 ? unique(types.map((type) => clues.filter((clue) => clue.set === type))) : [];
+  // A dropped clue's set takes in another one, which may be the second wrong clue: pair each dropped
+  // clue with the clues of the set that replaced it.
+  const pairs = unique(singles.flatMap(({ left: [a], set }) => set.map((b) => [a, b])));
+  return [first.set, ...[...singles, ...byType, ...pairs].map((p) => p.set)].slice(0, MAX_TRIES);
 }
 
 /** Extra blocks on each side of the measured offsets, for clusters players changed a little. */
@@ -370,7 +401,7 @@ export class StructureClues {
     this.#placements = placements(registry.version);
     this.#states = registry.version['>=']('1.18');
     this.#detectors = DETECTORS.filter((d) => this.#placements[d.set]);
-    const near = (d: StructureDetector) => [...(d.requireAny ?? []), ...(d.exclude ?? [])];
+    const near = (d: StructureDetector) => [...(d.requireAny ?? []), ...(d.requireAll ?? []), ...(d.requireGroups?.flat() ?? []), ...(d.exclude ?? [])];
     this.#names = [...new Set(this.#detectors.flatMap((d) => [...d.blocks, ...near(d)]))];
     this.#top = this.#names.map((name) => Math.max(...this.#detectors.filter((d) => d.blocks.includes(name)).map((d) => d.maxY ?? Infinity)));
     this.#marked = this.#names.map((name) => this.#detectors.some((d) => near(d).includes(name)));
@@ -394,20 +425,11 @@ export class StructureClues {
     loaded.add(key);
     const points = this.#points.get(dimension) ?? [];
     this.#points.set(dimension, points);
-    const marks = new Set<number>();
-    const columns = this.#marks.get(dimension) ?? new Map<string, Set<number>>();
-    this.#marks.set(dimension, columns);
+    const sectionsMap = this.#marks.get(dimension) ?? new Map<string, Set<number>>();
+    this.#marks.set(dimension, sectionsMap);
     const kinds = this.#kinds;
     const minY: number = column.minY ?? 0;
     const [top, marked] = [this.#top, this.#marked];
-    const add = (kind: number, i: number, y0: number) => {
-      if (!kind) return;
-      if (marked[kind - 1]) marks.add(kind - 1);
-      const y = y0 + (i >> 8);
-      if (y > top[kind - 1] || this.#count >= MAX_POINTS) return;
-      points.push({ block: kind - 1, x: cx * 16 + (i & 15), y, z: cz * 16 + ((i >> 4) & 15) });
-      this.#count++;
-    };
     // 1.8 chunks only take a Vec3.
     const pos = new Vec3(0, 0, 0);
     const sections: any[] = column.sections ?? Array(16).fill({});
@@ -421,29 +443,43 @@ export class StructureClues {
       const palette: number[] | undefined = indexed ? (section.palette ?? undefined) : (data?.palette ?? (data?.value !== undefined ? [data.value] : undefined));
       // Most sections hold no telltale block: their palette says so without reading blocks.
       if (palette && !palette.some((state) => kinds[state])) return;
+      const marks = new Set<number>();
+      const add = (kind: number, i: number) => {
+        if (!kind) return;
+        if (marked[kind - 1]) marks.add(kind - 1);
+        const y = y0 + (i >> 8);
+        if (y > top[kind - 1] || this.#count >= MAX_POINTS) return;
+        points.push({ block: kind - 1, x: cx * 16 + (i & 15), y, z: cz * 16 + ((i >> 4) & 15) });
+        this.#count++;
+      };
       if (indexed) {
-        for (let i = 0; i < 4096; i++) add(kinds[palette ? palette[data.get(i)] : data.get(i)], i, y0);
+        for (let i = 0; i < 4096; i++) add(kinds[palette ? palette[data.get(i)] : data.get(i)], i);
       } else if (data instanceof Uint8Array) {
-        for (let i = 0; i < 4096; i++) add(kinds[data[2 * i] | (data[2 * i + 1] << 8)], i, y0);
+        for (let i = 0; i < 4096; i++) add(kinds[data[2 * i] | (data[2 * i + 1] << 8)], i);
       } else if (data?.get) {
-        for (let i = 0; i < 4096; i++) add(kinds[data.get(i)], i, y0);
+        for (let i = 0; i < 4096; i++) add(kinds[data.get(i)], i);
       } else {
         for (let i = 0; i < 4096; i++) {
           pos.set(i & 15, y0 + (i >> 8), (i >> 4) & 15);
-          add(kinds[column.getBlockStateId(pos)], i, y0);
+          add(kinds[column.getBlockStateId(pos)], i);
         }
       }
+      if (marks.size) sectionsMap.set(`${cx},${y0 >> 4},${cz}`, marks);
     });
-    if (marks.size) columns.set(key, marks);
     return true;
   }
 
-  /** The blocks looked for near clusters in the columns a box (x0, z0, x1, z1), widened by a few blocks, touches. */
-  #marksNear(dimension: string, [x0, z0, x1, z1]: number[]) {
+  /** The blocks looked for near clusters in the 3D sections a box (x0, y0, z0, x1, y1, z1), widened, touches. */
+  #marksNear(dimension: string, [x0, y0, z0, x1, y1, z1]: number[]) {
     const marks = new Set<number>();
-    const columns = this.#marks.get(dimension);
+    const sections = this.#marks.get(dimension);
+    if (!sections) return marks;
     for (let cx = (x0 - 4) >> 4; cx <= (x1 + 4) >> 4; cx++) {
-      for (let cz = (z0 - 4) >> 4; cz <= (z1 + 4) >> 4; cz++) columns?.get(`${cx},${cz}`)?.forEach((kind) => marks.add(kind));
+      for (let sy = (y0 - 16) >> 4; sy <= (y1 + 16) >> 4; sy++) {
+        for (let cz = (z0 - 4) >> 4; cz <= (z1 + 4) >> 4; cz++) {
+          sections.get(`${cx},${sy},${cz}`)?.forEach((kind) => marks.add(kind));
+        }
+      }
     }
     return marks;
   }
@@ -453,12 +489,15 @@ export class StructureClues {
     return this.#detectors.map((d) => d.set);
   }
 
-  /** Adds a structure the user knows about, at a block (x, z) anywhere in it. */
-  add(set: string, dimension: string, x: number, z: number) {
+  /**
+   * Adds a structure the user knows about, at a block (x, z) anywhere in it, or at its `middle` as
+   * the finder lists found ones (a pasted list), which says as much as finding it.
+   */
+  add(set: string, dimension: string, x: number, z: number, middle = false) {
     const detector = this.#detectors.find((d) => d.set === set);
     if (!detector) throw new Error(`Unknown structure: ${set}`);
     // Anywhere in it: its middle can be half the structure away.
-    const chunks = startChunks(detector, this.#placements[set], x, z, detector.maxSize / 2 + 8);
+    const chunks = startChunks(detector, this.#placements[set], x, z, middle ? MARGIN : detector.maxSize / 2 + 8);
     this.#manual.push({ set, placement: this.#placements[set], dimension, x: Math.round(x), z: Math.round(z), chunks, manual: true });
   }
 
@@ -479,13 +518,17 @@ export class StructureClues {
         );
         const index = (names: string[] | undefined) => new Set(names?.map((name) => this.#names.indexOf(name)));
         const requireAny = index(detector.requireAny);
+        const requireAll = index(detector.requireAll);
+        const requireGroups = detector.requireGroups?.map((group) => index(group)) ?? [];
         const exclude = index(detector.exclude);
         for (const cluster of clusters(own, detector.link)) {
           const clue = toClue(detector, this.#placements[detector.set], dimension, cluster, loaded);
           if (!clue) continue;
-          const near = [...this.#marksNear(dimension, clue.box)];
-          if (requireAny.size && !near.some((kind) => requireAny.has(kind))) continue;
-          if (near.some((kind) => exclude.has(kind))) continue;
+          const near = this.#marksNear(dimension, clue.box);
+          if (requireAny.size && ![...requireAny].some((kind) => near.has(kind))) continue;
+          if (requireAll.size && ![...requireAll].every((kind) => near.has(kind))) continue;
+          if (requireGroups.length && !requireGroups.every((group) => [...group].some((kind) => near.has(kind)))) continue;
+          if ([...exclude].some((kind) => near.has(kind))) continue;
           merge(clues, clue);
         }
       }
@@ -558,19 +601,20 @@ function toClue(
 ): (StructureClue & { box: number[] }) | null {
   if (cluster.length < detector.minColumns) return null;
   const xs = cluster.map((p) => p.x);
+  const ys = cluster.map((p) => p.y);
   const zs = cluster.map((p) => p.z);
-  const box = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
-  const [width, depth] = [box[2] - box[0], box[3] - box[1]];
+  const box = [Math.min(...xs), Math.min(...ys), Math.min(...zs), Math.max(...xs), Math.max(...ys), Math.max(...zs)];
+  const [width, depth] = [box[3] - box[0], box[5] - box[2]];
   if (width > detector.maxSize || depth > detector.maxSize) return null;
   if (Math.min(width, depth) < (detector.minSize ?? 0)) return null;
   // A cluster at the edge of what the bot saw may be cut off, which moves its center.
-  for (let cx = (box[0] - detector.link) >> 4; cx <= (box[2] + detector.link) >> 4; cx++) {
-    for (let cz = (box[1] - detector.link) >> 4; cz <= (box[3] + detector.link) >> 4; cz++) {
+  for (let cx = (box[0] - detector.link) >> 4; cx <= (box[3] + detector.link) >> 4; cx++) {
+    for (let cz = (box[2] - detector.link) >> 4; cz <= (box[5] + detector.link) >> 4; cz++) {
       if (!loaded.has(`${cx},${cz}`)) return null;
     }
   }
-  const x = (box[0] + box[2]) / 2;
-  const z = (box[1] + box[3]) / 2;
+  const x = (box[0] + box[3]) / 2;
+  const z = (box[2] + box[5]) / 2;
   const chunks = startChunks(detector, placement, x, z);
   if (!chunks.length) return null;
   return { set: detector.set, placement, dimension, x: Math.round(x), z: Math.round(z), chunks, box };

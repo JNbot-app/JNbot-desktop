@@ -821,7 +821,7 @@ class BotEvents_ {
   }
 
   /** A range of the seed finder's GPU search (null: is there a GPU). */
-  SEED_GPU(job: (GpuJob & { lows: number[] }) | null) {
+  SEED_GPU(job: (GpuJob & { lows: Uint32Array | number[] }) | null) {
     return runSeedGpu(job);
   }
 

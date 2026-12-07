@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /*
- * Generates the 2D-map texture atlas (.png) and block-id -> tile-index map (.json)
- * consumed by src/renderer/components/bot/tabs/map.
- *
- * Block ids come from `minecraft-data` (matches what the bot sends via
- * chunk.getBlockType). Texture names come from the PrismarineJS
+ * Generates the 2D-map texture atlas (.png) and block-name -> tile-index map (.json)
+ * consumed by src/renderer/components/bot/tabs/map. The map is keyed by name
+ * because block ids shift between versions; the renderer maps the bot's own
+ * ids to names. Texture names come from the PrismarineJS
  * minecraft-assets metadata; the pixels come from the Faithful 32x pack
  * (https://faithfulpack.net, Faithful License), downscaled to 16x16. No
  * Mojang textures are shipped. For a top-down map we prefer the "up" face of
@@ -172,10 +171,7 @@ function main() {
   const unresolved = [];
 
   for (const b of blocks) {
-    if (AIR.has(b.name)) {
-      blockMap[b.id] = 0;
-      continue;
-    }
+    if (AIR.has(b.name)) continue; // renderer defaults missing names to tile 0
     const tex = resolve(b.name);
     if (!tex) {
       unresolved.push(b.name);
@@ -187,7 +183,7 @@ function main() {
       tiles.push(tex);
       texToIndex.set(tex, idx);
     }
-    blockMap[b.id] = idx;
+    blockMap[b.name] = idx;
   }
 
   // Render each tile to a normalized 16x16 png in a temp dir.

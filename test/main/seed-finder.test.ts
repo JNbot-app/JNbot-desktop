@@ -8,9 +8,9 @@ import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
 import { SeedFinder } from '../../src/main/src/workers/bot/seedFinder/SeedFinder';
-import { DETECTORS, StructureClues, placements } from '../../src/main/src/workers/bot/seedFinder/structureClues';
+import { DETECTORS, StructureClues, clueSets, placements } from '../../src/main/src/workers/bot/seedFinder/structureClues';
 import { Vec3 } from 'vec3';
-import type { SeedFinderState } from '../../src/common/seedFinder';
+import { parseStructures, type SeedFinderState } from '../../src/common/seedFinder';
 
 const fixture = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../native/seedcracker/tests/real/1.21.11_-42.json'), 'utf8'),
@@ -80,6 +80,36 @@ describe('SeedFinder', () => {
     finder.dispose();
   });
 
+  it('reads a pasted list of structures', () => {
+    const sets = DETECTORS.map((d) => d.set);
+    const text = `Trail ruins -6197, 83876
+Ocean ruin -6083, 83683
+Shipwreck -7485, 123823
+Ruined portal -21740, 75123
+Village -5247, 95448
+Igloo -24716, 119653
+Pillager outpost -7864, 74903
+
+minecraft:pillager_outpost -20839 64 90281
+Villages 10, -20
+Castle 1, 2
+Igloo 5`;
+    expect(parseStructures(text, sets)).toEqual({
+      structures: [
+        { set: 'trail_ruins', x: -6197, z: 83876, middle: true },
+        { set: 'ocean_ruin', x: -6083, z: 83683, middle: true },
+        { set: 'shipwreck', x: -7485, z: 123823, middle: true },
+        { set: 'ruined_portal', x: -21740, z: 75123, middle: true },
+        { set: 'village', x: -5247, z: 95448, middle: true },
+        { set: 'igloo', x: -24716, z: 119653, middle: true },
+        { set: 'pillager_outpost', x: -7864, z: 74903, middle: true },
+        { set: 'pillager_outpost', x: -20839, z: 90281, middle: true },
+        { set: 'village', x: 10, z: -20, middle: true },
+      ],
+      unread: ['Castle 1, 2', 'Igloo 5'],
+    });
+  });
+
   describe('older versions', () => {
     it.each(['1.8.9', '1.12.2', '1.16.5', '1.18.2'])('reads a desert pyramid from %s chunks', (version) => {
       const registry = require('prismarine-registry')(version);
@@ -129,7 +159,7 @@ describe('SeedFinder', () => {
   describe('structures', () => {
     const dir = path.join(__dirname, '../../native/seedcracker/tests/structures');
     const worlds = fs.readdirSync(dir).map((file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
-    const names = [...new Set(['bedrock', 'deepslate', ...DETECTORS.flatMap((d) => [...d.blocks, ...(d.requireAny ?? []), ...(d.exclude ?? [])])])];
+    const names = [...new Set(['bedrock', 'deepslate', ...DETECTORS.flatMap((d) => [...d.blocks, ...(d.requireAny ?? []), ...(d.requireAll ?? []), ...(d.requireGroups?.flat() ?? []), ...(d.exclude ?? [])])])];
     const registry = {
       version: { '>=': () => true },
       blocksByName: Object.fromEntries(names.map((name, i) => [name, { id: i + 1, minStateId: i + 1, maxStateId: i + 1 }])),
@@ -271,6 +301,147 @@ describe('SeedFinder', () => {
         }
       }, 600_000);
 
+      it('ignores unlit player portals without crying obsidian or gold, and mineshafts deep below shipwrecks', () => {
+        const portalWorld = { structures: [] };
+        // An unlit player portal with netherrack nearby (no crying obsidian or gold) must not be flagged.
+        const extra: [number, number, number, string][] = [
+          ...[0, 1, 2, 3].flatMap((i): [number, number, number, string][] => [
+            [16 + i, 70, 16, 'obsidian'],
+            [16 + i, 74, 16, 'obsidian'],
+            [16, 71 + i, 16, 'obsidian'],
+            [19, 71 + i, 16, 'obsidian'],
+          ]),
+          [17, 69, 17, 'netherrack'],
+          // A 6x5 shipwreck at y=50 (planks + stairs + trapdoor) with a mineshaft rail far below at y=-20.
+          ...[0, 1, 2, 3, 4, 5].flatMap((dx) => [0, 1, 2, 3, 4].map((dz): [number, number, number, string] => [80 + dx, 50, 80 + dz, 'oak_planks'])),
+          [81, 51, 81, 'oak_stairs'],
+          [82, 51, 82, 'oak_trapdoor'],
+          [82, -20, 82, 'rail'],
+          // Trees (logs only) and a simple wooden floor (planks only) below y=58 must not trigger shipwreck.
+          ...[0, 1, 2, 3, 4, 5].flatMap((dx) => [0, 1, 2, 3, 4].map((dz): [number, number, number, string] => [144 + dx, 50, 80 + dz, 'oak_log'])),
+          ...[0, 1, 2, 3, 4, 5].flatMap((dx) => [0, 1, 2, 3, 4].map((dz): [number, number, number, string] => [144 + dx, 50, 144 + dz, 'oak_planks'])),
+        ];
+        const col = columnsOf(portalWorld, { extra });
+        const clues = new StructureClues(registry);
+        for (let cx = -1; cx <= 12; cx++) for (let cz = -1; cz <= 12; cz++) clues.scan('overworld', cx, cz, col(cx, cz));
+        expect(clues.clues().map((c) => c.set)).toEqual(['shipwreck']);
+      });
+
+      it('reads overworld bedrock floor in custom-named dimensions and drops noisy structure sets', () => {
+        // Custom dimension name (e.g. Paper/Folia multi-world) with minY < 0 still reads bedrock floor.
+        const column = columnOf([]);
+        const columns = [0, 1, 2, 3].flatMap((chunkX) => [0, 1, 2, 3].map((chunkZ) => ({ chunkX, chunkZ })));
+        const bot = Object.assign(new EventEmitter(), { game: { dimension: 'donutsmp_eu' }, registry, world: { getColumns: () => columns, getColumn: column } });
+        const finder = new SeedFinder(bot as any, () => {}, () => [0, 0]);
+        try {
+          expect(finder.state.floorBedrock).toBe(true);
+        } finally {
+          finder.dispose();
+        }
+
+        // clueSets includes a subset that drops an entire structure type when another set is enough.
+        const col = columnsOf(minus42());
+        const clues = new StructureClues(registry);
+        for (let cx = -RADIUS; cx <= RADIUS; cx++) for (let cz = -RADIUS; cz <= RADIUS; cz++) clues.scan('overworld', cx, cz, col(cx, cz));
+        const all = clues.clues();
+        const sets = clueSets(all, { hashed: true, gpu: true });
+        expect(sets.some((set) => !set.some((c) => c.set === 'ruined_portal'))).toBe(true);
+      });
+
+      describe('on a server that hides the hash and flattens bedrock (DonutSMP)', () => {
+        const seed = '6608149111735331168';
+        /** A finder on a flat-bedrock overworld whose biomes are what Minecraft 1.21.11 itself gives the seed (native/seedcracker/tests/biomes). */
+        function finderSeeing(seen: [string, number, number][]) {
+          const rows = fs.readFileSync(path.join(__dirname, '../../native/seedcracker/tests/biomes/1.21.11_6608149111735331168.csv'), 'utf8')
+            .trim().split('\n').map((line) => line.split(',')).filter((_, i) => i % 53 === 0);
+          const names = [...new Set(rows.map((r) => r[2]))];
+          const biomeAt = new Map(rows.map(([qx, qz, name]) => [`${(+qx - 2) / 4},${(+qz - 2) / 4}`, names.indexOf(name)]));
+          const columns = [...biomeAt.keys()].map((key) => key.split(',').map(Number)).map(([chunkX, chunkZ]) => ({ chunkX, chunkZ }));
+          const bot = Object.assign(new EventEmitter(), {
+            game: { dimension: 'overworld' },
+            registry: { ...registry, biomes: Object.fromEntries(names.map((name, i) => [i, { name: `minecraft:${name}` }])) },
+            world: {
+              getColumns: () => columns,
+              getColumn: (cx: number, cz: number) => ({
+                minY: -64,
+                worldHeight: 384,
+                sections: [{ solidBlockCount: 1, data: { palette: [0] } }],
+                getBlockStateId: () => 0,
+                getBiome: ({ y }: { y: number }) => (y === 319 ? biomeAt.get(`${cx},${cz}`) : -1),
+              }),
+            },
+          });
+          const finder = new SeedFinder(bot as any, () => {}, () => [0, 0]);
+          // As pasted in the app: the finder's own list of structure middles.
+          finder.addStructures(parseStructures(seen.map(([set, x, z]) => `${set} ${x}, ${z}`).join('\n'), finder.state.sets).structures);
+          return finder;
+        }
+
+        it('finds the full seed from the structures and biomes a bot saw', async () => {
+          const finder = finderSeeing([
+            ['ocean_ruin', -147395, 181539], ['ocean_ruin', -131362, 191379], ['ruined_portal', -125125, 193336],
+            ['ruined_portal', -131184, 191434], ['pillager_outpost', -127288, 195816], ['pillager_outpost', -135478, 192329],
+            ['shipwreck', -148923, 197039], ['igloo', -139629, 177317], ['pillager_outpost', -138455, 191767],
+          ]);
+          try {
+            expect(finder.state).toMatchObject({ hashedSeed: false, floorBedrock: false, biomes: true, ready: 1 });
+            await expect(finder.find()).resolves.toEqual([seed]);
+            expect(finder.state.seconds).toBeLessThan(20);
+          } finally {
+            finder.dispose();
+          }
+        }, 60_000);
+
+        it('gets past two misread structures within seconds', async () => {
+          // A ruined portal and a village bell no generated structure explains.
+          const finder = finderSeeing([
+            ['trail_ruins', -6197, 83876], ['ocean_ruin', -6083, 83683], ['ocean_ruin', -9266, 86512], ['shipwreck', -7485, 123823],
+            ['shipwreck', -9004, 86672], ['ruined_portal', -21740, 75123], ['ruined_portal', -3508, 86797], ['ruined_portal', -9274, 86550],
+            ['village', -5247, 95448], ['igloo', -24716, 119653], ['pillager_outpost', -7864, 74903], ['pillager_outpost', -20839, 90281],
+          ]);
+          try {
+            expect(finder.state.ready).toBe(1);
+            await expect(finder.find()).resolves.toEqual([seed]);
+            expect(finder.state.seconds).toBeLessThan(10);
+          } finally {
+            finder.dispose();
+          }
+        }, 900_000);
+
+        it('finds the seed from nine structures with two misread', async () => {
+          // The seven right ones leave hundreds of low parts: the biomes check them all.
+          const finder = finderSeeing([
+            ['trail_ruins', -6197, 83876], ['shipwreck', -9004, 86672], ['ruined_portal', -21740, 75123], ['ruined_portal', -3508, 86797],
+            ['ruined_portal', -9274, 86550], ['village', -5247, 95448], ['igloo', -24716, 119653], ['pillager_outpost', -7864, 74903],
+            ['pillager_outpost', -20839, 90281],
+          ]);
+          try {
+            await expect(finder.find()).resolves.toEqual([seed]);
+          } finally {
+            finder.dispose();
+          }
+        }, 900_000);
+
+        it('waits for enough structures to get past a misread one, then finds the seed', async () => {
+          // No outpost starts in that chunk with this seed.
+          const seen: [string, number, number][] = [
+            ['pillager_outpost', -127288, 193336], ['pillager_outpost', -135478, 192329], ['igloo', -139629, 177317],
+            ['shipwreck', -138460, 183304], ['shipwreck', -131564, 191081], ['ruined_portal', -134043, 192294], ['ruined_portal', -133562, 178764],
+          ];
+          const few = finderSeeing(seen);
+          expect(few.state.ready).toBeLessThan(1);
+          few.dispose();
+          const finder = finderSeeing([...seen, ['ocean_ruin', -131362, 191379], ['shipwreck', -148923, 197039]]);
+          try {
+            expect(finder.state.ready).toBe(1);
+            await expect(finder.find()).resolves.toEqual([seed]);
+            expect(finder.state.seconds).toBeLessThan(20);
+          } finally {
+            finder.dispose();
+          }
+        }, 60_000);
+      });
+
       it('restarts a long search with structures added meanwhile', async () => {
         // The fewest structures that allow a search (the vaguest first), then the rest added by hand.
         const all = [...world.structures].reverse();
@@ -284,7 +455,7 @@ describe('SeedFinder', () => {
           try {
             if (finder.state.ready < 1 && finder.state.estimate === undefined) continue;
             const found = finder.find({ wait: false });
-            for (const s of all.slice(count)) finder.addStructure({ set: setOf(s.type)!, x: (s.box[0] + s.box[3]) / 2, z: (s.box[2] + s.box[5]) / 2 });
+            for (const s of all.slice(count)) finder.addStructures([{ set: setOf(s.type)!, x: (s.box[0] + s.box[3]) / 2, z: (s.box[2] + s.box[5]) / 2 }]);
             await expect(found).resolves.toEqual([world.seed]);
             expect(Math.max(...states.map((state) => state.searchStructures ?? 0))).toBeGreaterThan(count);
             return;

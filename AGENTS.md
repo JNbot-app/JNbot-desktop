@@ -4,7 +4,10 @@ Guidelines for AI coding agents (and humans) working in this repository.
 
 ## Workflow
 - Keep context focused: only load the scripts and dependencies relevant to the task.
-- Run the typecheck only after larger code changes; it is slow.
+- Checking your work (Node 22: `nvm use`):
+  - `npm run check`: types (tsgo, the native TypeScript compiler, incremental) + oxlint, listing only problems in files changed vs HEAD. Takes seconds; run it once when a task is done, not after every edit. `-- --all` lists everything; `-- --types` / `-- --lint` runs one of the two.
+  - Tests: run only the test files that cover your change, `npx jest --no-watchman <test file paths>`. Avoid `--findRelatedTests` (a shared file pulls in dozens of suites) and never run the full suite or `npm test` unless asked.
+  - Do not run `tsc`, `npm run typecheck:tsc`, ESLint or full builds to check work; they are slow and tsgo reports the same errors.
 - If you have any suggestions or other ideas for improving or adding features that could actually by useful, please add them to your message. 
 - Any changes to the plugin API must be updated to ../docs as well. 
 

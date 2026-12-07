@@ -997,6 +997,13 @@ const inject = (bot) => {
     return [chunks, positions, bot.entity.position.toArray()];
   }
 
+  /** Block names indexed by this version's block id, for the map's name-keyed texture atlas. */
+  function getMapBlockNames() {
+    const names = [];
+    for (const block of bot.registry.blocksArray) names[block.id] = block.name;
+    return names;
+  }
+
   async function runCode(code) {
     try {
       return await runJsBotCode({ code, bot });
@@ -1115,12 +1122,13 @@ const inject = (bot) => {
     findSeed: () => getSeedFinder().find({ wait: false }),
     stopSeedFinder: () => seedFinder?.stop(),
     closeSeedFinder,
-    addSeedStructure: (structure) => getSeedFinder().addStructure(structure),
+    addSeedStructures: (structures) => getSeedFinder().addStructures(structures),
     removeSeedStructure: (structure) => seedFinder?.removeStructure(structure),
     runScriptAction,
     mcpRunPluginAction,
     sendInventoryPacket,
     getChunkDump,
+    getMapBlockNames,
     runCode,
     runAutomation,
     controlAutomation,

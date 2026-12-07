@@ -638,7 +638,7 @@ async function run(job) {
 
   if (job.entry === 'main_scan') {
     const lBuf = ensureLowsBuffer(job.lows.length);
-    device.queue.writeBuffer(lBuf, 0, Uint32Array.from(job.lows));
+    device.queue.writeBuffer(lBuf, 0, job.lows instanceof Uint32Array ? job.lows : Uint32Array.from(job.lows));
     const bind = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [

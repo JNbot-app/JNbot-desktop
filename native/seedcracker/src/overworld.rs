@@ -20,10 +20,11 @@ fn mix_stafford(mut z: u64) -> u64 {
 }
 
 /// Xoroshiro128++ as Minecraft's XoroshiroRandomSource.
-struct Xoroshiro(u64, u64);
+pub(crate) struct Xoroshiro(u64, u64);
 
 impl Xoroshiro {
-    fn new(lo: u64, hi: u64) -> Self {
+    #[inline]
+    pub(crate) fn new(lo: u64, hi: u64) -> Self {
         if lo == 0 && hi == 0 {
             Xoroshiro(GOLDEN, SILVER)
         } else {
@@ -31,12 +32,14 @@ impl Xoroshiro {
         }
     }
 
-    fn from_seed(seed: u64) -> Self {
+    #[inline]
+    pub(crate) fn from_seed(seed: u64) -> Self {
         let lo = seed ^ SILVER;
         Xoroshiro::new(mix_stafford(lo), mix_stafford(lo.wrapping_add(GOLDEN)))
     }
 
-    fn next_long(&mut self) -> u64 {
+    #[inline]
+    pub(crate) fn next_long(&mut self) -> u64 {
         let (lo, mut hi) = (self.0, self.1);
         let out = lo.wrapping_add(hi).rotate_left(17).wrapping_add(lo);
         hi ^= lo;
@@ -45,8 +48,34 @@ impl Xoroshiro {
         out
     }
 
-    fn next_float(&mut self) -> f32 {
+    #[inline]
+    pub(crate) fn fork(&mut self) -> (u64, u64) {
+        (self.next_long(), self.next_long())
+    }
+
+    #[inline]
+    pub(crate) fn next_float(&mut self) -> f32 {
         (self.next_long() >> 40) as f32 * 5.960_464_5e-8
+    }
+
+    #[inline]
+    pub(crate) fn next_double(&mut self) -> f64 {
+        (self.next_long() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    }
+
+    #[inline]
+    pub(crate) fn next_int(&mut self, bound: u32) -> u32 {
+        let b = bound as u64;
+        let mut prod = (self.next_long() as u32 as u64) * b;
+        let mut lo = prod as u32;
+        if lo < bound {
+            let thresh = bound.wrapping_neg() % bound;
+            while lo < thresh {
+                prod = (self.next_long() as u32 as u64) * b;
+                lo = prod as u32;
+            }
+        }
+        (prod >> 32) as u32
     }
 }
 
@@ -90,8 +119,12 @@ impl Check {
 
 /// The full seeds with these low 48 bits whose bedrock floor matches every check.
 pub fn seeds_matching(low48: u64, checks: &[Check]) -> Vec<i64> {
+    if checks.is_empty() {
+        return Vec::new();
+    }
+    let low = low48 & ((1 << 48) - 1);
     (0..1u64 << 16)
-        .map(|high| (high << 48) | (low48 & ((1 << 48) - 1)))
+        .map(|high| (high << 48) | low)
         .filter(|&seed| {
             let factory = floor_factory(seed);
             checks.iter().all(|c| c.holds(factory))
@@ -137,5 +170,24 @@ mod tests {
             })
             .collect();
         assert_eq!(seeds_matching(seed as u64 & ((1 << 48) - 1), &checks), vec![seed]);
+    }
+
+    #[test]
+    fn bedrock_only_picks_full_seed() {
+        let seed = 6_608_149_111_735_331_168i64;
+        let low48 = seed as u64 & ((1 << 48) - 1);
+        let factory = floor_factory(seed as u64);
+        // One chunk of bedrock-only floor blocks (y -60..-63) uniquely picks the full 64-bit seed
+        // and rejects wrong low48s even against Xoroshiro near-twins.
+        let checks: Vec<Check> = (-63..=-60)
+            .rev()
+            .flat_map(|y| (0..16).flat_map(move |x| (0..16).map(move |z| (x, y, z))))
+            .filter_map(|(x, y, z)| {
+                let c = Check::new(x, y, z, true)?;
+                c.holds(factory).then_some(c)
+            })
+            .collect();
+        assert_eq!(seeds_matching(low48, &checks), vec![seed]);
+        assert_eq!(seeds_matching(low48 ^ 1, &checks), Vec::<i64>::new());
     }
 }

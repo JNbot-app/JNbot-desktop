@@ -2,13 +2,15 @@
 //! spread them over workers, show progress and stop early.
 
 pub mod bedrock;
+pub mod biome_table;
+pub mod biomes;
 pub mod java;
 pub mod overworld;
 pub mod structures;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use crate::{bedrock, java, overworld, structures};
+    use crate::{bedrock, biomes, java, overworld, structures};
     use wasm_bindgen::prelude::*;
 
     /// A nether bedrock search, built once per worker.
@@ -40,26 +42,53 @@ mod wasm {
         }
     }
 
+    /// (spacing, separation, salt, triangular) per clue, as the version places that set;
+    /// `chunks` holds (count, x0, z0, x1, z1, …) for each clue in order.
+    fn clues(placements: &[i32], chunks: &[i32]) -> Vec<structures::Clue> {
+        let mut at = 0;
+        let mut clues = Vec::new();
+        for p in placements.chunks_exact(4) {
+            let count = chunks[at] as usize;
+            let list: Vec<(i32, i32)> = chunks[at + 1..at + 1 + 2 * count].chunks_exact(2).map(|c| (c[0], c[1])).collect();
+            at += 1 + 2 * count;
+            let placement = structures::Placement { spacing: p[0], separation: p[1], salt: p[2], triangular: p[3] != 0 };
+            clues.push(structures::Clue::new(placement, &list));
+        }
+        clues
+    }
+
     /// A structure search, built once per worker.
     #[wasm_bindgen]
     pub struct StructureSearch(structures::Search);
 
+    /// Every structure the bot saw, to score what a search over some of them found.
+    #[wasm_bindgen]
+    pub struct Clues(Vec<structures::Clue>);
+
+    #[wasm_bindgen]
+    impl Clues {
+        /// Same layout as StructureSearch.
+        #[wasm_bindgen(constructor)]
+        pub fn new(placements: &[i32], chunks: &[i32]) -> Clues {
+            Clues(clues(placements, chunks))
+        }
+
+        /// How many of the structures these low 48 seed bits explain.
+        pub fn hits(&self, low48: u64) -> u32 {
+            self.0.iter().filter(|c| c.holds(low48)).count() as u32
+        }
+
+        /// Information in the structures these low 48 seed bits explain, in bits.
+        pub fn explained(&self, low48: u64) -> f64 {
+            self.0.iter().filter(|c| c.holds(low48)).map(|c| c.bits()).sum()
+        }
+    }
+
     #[wasm_bindgen]
     impl StructureSearch {
-        /// (spacing, separation, salt, triangular) per clue, as the version places that set;
-        /// `chunks` holds (count, x0, z0, x1, z1, …) for each clue in order.
         #[wasm_bindgen(constructor)]
         pub fn new(placements: &[i32], chunks: &[i32]) -> StructureSearch {
-            let mut at = 0;
-            let mut clues = Vec::new();
-            for p in placements.chunks_exact(4) {
-                let count = chunks[at] as usize;
-                let list: Vec<(i32, i32)> = chunks[at + 1..at + 1 + 2 * count].chunks_exact(2).map(|c| (c[0], c[1])).collect();
-                at += 1 + 2 * count;
-                let placement = structures::Placement { spacing: p[0], separation: p[1], salt: p[2], triangular: p[3] != 0 };
-                clues.push(structures::Clue::new(placement, &list));
-            }
-            StructureSearch(structures::Search::new(clues))
+            StructureSearch(structures::Search::new(clues(placements, chunks)))
         }
 
         pub fn units(&self) -> f64 {
@@ -92,6 +121,30 @@ mod wasm {
     pub fn match_overworld_bedrock(low48: u64, blocks: &[i32]) -> Vec<i64> {
         let checks: Vec<_> = blocks.chunks_exact(4).filter_map(|b| overworld::Check::new(b[0], b[1], b[2], b[3] != 0)).collect();
         overworld::seeds_matching(low48, &checks)
+    }
+
+    /// Overworld biomes (1.18+) seen high above the terrain, built once per worker.
+    #[wasm_bindgen]
+    pub struct BiomeCheck(biomes::Check);
+
+    #[wasm_bindgen]
+    impl BiomeCheck {
+        /// Quarts as flat (qx, qz) pairs and the biome seen at each, comma separated; biomes the
+        /// vanilla overworld does not have are left out.
+        #[wasm_bindgen(constructor)]
+        pub fn new(quarts: &[i32], names: &str) -> BiomeCheck {
+            let samples = quarts
+                .chunks_exact(2)
+                .zip(names.split(','))
+                .filter_map(|(q, name)| Some(biomes::Sample { qx: q[0], qz: q[1], biome: biomes::biome_index(name)? }))
+                .collect();
+            BiomeCheck(biomes::Check::new(samples))
+        }
+
+        /// Full seeds with these low 48 bits whose biomes match (empty when too many do).
+        pub fn seeds(&self, low48: u64) -> Vec<i64> {
+            self.0.seeds(low48)
+        }
     }
 
     /// Full seeds with these low 48 bits whose hash is the one the server sent.

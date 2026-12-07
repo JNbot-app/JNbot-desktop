@@ -60,11 +60,10 @@
     "frelease:beta": "electron-builder build -wlm -p always -c.publish.channel=beta -c.publish.releaseType=draft && npm run release:win-resources && npm run release:publish:beta",
     "generate-licenses": "node scripts/generate-licenses.js",
     "legal-check": "npx license-checker --summary",
-    "typecheck:renderer": "tsc --project src/renderer/tsconfig.json --noEmit",
-    "typecheck:main": "tsc --project src/main/tsconfig.json --noEmit",
-    "typecheck:tools": "tsc --project tsconfig.tools.json --noEmit",
     "start:diagnostics": "cross-env SENTRY_DIAGNOSTICS=true npm start",
-    "typecheck": "npm run typecheck:renderer && npm run typecheck:main && npm run typecheck:tools"
+    "check": "node scripts/check.mjs",
+    "typecheck": "node scripts/check.mjs --types --all",
+    "typecheck:tsc": "cross-env NODE_OPTIONS=--max-old-space-size=8192 tsc -p src/main/tsconfig.json && cross-env NODE_OPTIONS=--max-old-space-size=8192 tsc -p src/renderer/tsconfig.json && tsc -p tsconfig.tools.json"
   },
   "repository": {
     "type": "git",
@@ -243,6 +242,7 @@
     "@types/qrcode-terminal": "^0.12.2",
     "@types/react-dom": "^18.2.7",
     "@types/three": "^0.170.0",
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2",
     "@vitejs/plugin-react": "^6.1.2",
     "concurrently": "^8.2.1",
     "cross-env": "^7.0.3",

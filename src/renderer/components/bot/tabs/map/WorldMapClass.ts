@@ -59,6 +59,9 @@ const MAX_CHUNK_CANVASES = 256;
 const RASTER_BUDGET_MS = 6;
 const FOLLOW_SNAP_PX = 16 * TILE_SIZE;
 
+// Blocks renamed since an atlas' version, mapped to their name in the atlas.
+const RENAMED_BLOCKS: Record<string, string> = { grass: 'short_grass', grass_path: 'dirt_path', chain: 'iron_chain' };
+
 const chunkKey = (x: number, z: number) => `${x},${z}`;
 
 /**
@@ -71,7 +74,8 @@ class WorldMap {
   ctx: CanvasRenderingContext2D;
   version: string;
 
-  textureMap!: Record<string, number>;
+  /** Atlas tile per block id of the bot's version. */
+  tileById?: Uint16Array;
   tileset!: HTMLImageElement;
   tilesPerRow = 48;
 
@@ -137,8 +141,8 @@ class WorldMap {
   }
 
   // --- lifecycle ----------------------------------------------------------
-  async init() {
-    await this.loadTextures();
+  async init(blockNames: Promise<(string | null)[]>) {
+    await this.loadTextures((await blockNames) ?? []);
     this.tileset = await this.loadImage(this.tileTextures);
     this.tilesPerRow = Math.max(1, Math.floor(this.tileset.width / TILE_SIZE));
 
@@ -165,29 +169,22 @@ class WorldMap {
 
   private tileTextures = '';
 
-  async loadTextures() {
-    let version = this.version;
-    // Year-based releases (26.1+) reuse the newest texture atlas.
-    if (Number(version.split('.')[0]) >= 26) version = '1.21.11';
-    if (version.split('.').length < 3) version = version + '.0';
-    if (!version) throw new Error('No minecraft version specified');
-    version = version.replace(/\.[^.]*$/, '');
-    if (!mapTextures[version]) {
-      for (let v = Number(version.split('.')[1]) - 1; v >= 8; v--) {
-        const vStr = `1.${v}`;
-        if (mapTextures[vStr]) {
-          version = vStr;
-          break;
-        }
-      }
-      if (!mapTextures[version]) {
-        throw new Error(`No textures available for version ${version}`);
-      }
-    }
+  /** Picks the atlas whose block names fit `this.version` and maps the bot's block ids to tiles. */
+  async loadTextures(blockNames: (string | null)[]) {
+    const [major, minor = 0] = this.version.split('.').map(Number);
+    if (!major) throw new Error('No minecraft version specified');
+    const atlases = Object.keys(mapTextures).sort((a, b) => Number(a.split('.')[1]) - Number(b.split('.')[1]));
+    // Pre-flattening (1.8-1.12) names only exist in the 1.8 atlas; later versions take the
+    // oldest atlas that is not older than them, so their newest blocks are included.
+    const atlas = major >= 26 ? atlases.at(-1)!
+      : minor < 13 ? '1.8'
+      : atlases.find((v) => Number(v.split('.')[1]) >= minor) ?? atlases.at(-1)!;
 
-    const t = await Promise.all(mapTextures[version]());
-    this.textureMap = t[1].textures;
-    this.tileTextures = t[0].default;
+    const [image, map] = await Promise.all(mapTextures[atlas]());
+    const textures = map.textures;
+    this.tileById = Uint16Array.from(blockNames, (name) =>
+      name ? textures[name] ?? textures[RENAMED_BLOCKS[name]] ?? 0 : 0);
+    this.tileTextures = image.default;
   }
 
   private loadImage(src: string): Promise<HTMLImageElement> {
@@ -205,7 +202,7 @@ class WorldMap {
   private decodeChunk(chunk: ArrayLike<number>) {
     const tiles = new Uint16Array(256);
     const heights = new Int16Array(256);
-    const t = this.textureMap;
+    const t = this.tileById!;
     let hasHeights = false;
     for (let i = 0; i < 128; i++) {
       const b = chunk[i] ?? 0;
@@ -220,7 +217,7 @@ class WorldMap {
   }
 
   loadChunk(chunk: ArrayLike<number>, pos: ChunkPos) {
-    if (!this.textureMap) return;
+    if (!this.tileById) return;
     const key = chunkKey(pos.x, pos.z);
     const previous = this.chunks.get(key);
     // Keep the old canvas until the redraw replaces it, so reloads never flash.

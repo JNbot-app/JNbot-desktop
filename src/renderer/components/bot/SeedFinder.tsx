@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Card, Flex, InputNumber, Popover, Progress, Select, Spin, Tag, Tooltip, Typography, theme } from 'antd';
-import { CheckCircleFilled, LoadingOutlined, PlusOutlined, PoweroffOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
-import { SEED_FINDER_TOPIC, type SeedFinderState } from '../../../common/seedFinder';
+import { Button, Card, Flex, Input, InputNumber, Popover, Progress, Select, Spin, Tag, Tooltip, Typography, theme } from 'antd';
+import { CheckCircleFilled, LoadingOutlined, PlusOutlined, PoweroffOutlined, SearchOutlined, SnippetsOutlined, StopOutlined } from '@ant-design/icons';
+import { SEED_FINDER_TOPIC, parseStructures, structureName as setName, type SeedFinderState } from '../../../common/seedFinder';
 import botEvents from '../../utils/botEvents';
 import type { BotInfo } from './types';
 
@@ -46,13 +46,16 @@ const SeedFinder: React.FC<{ selectedBot: BotInfo }> = ({ selectedBot }) => {
           </Button>
         </Flex>
       ) : (
-        <Button type="primary" icon={<SearchOutlined />} disabled={!canSearch} onClick={() => botEvents.action(botId, 'findSeed')}>
-          {!ready && state.estimate !== undefined ? `Find seed (~${duration(state.estimate)})` : 'Find seed'}
-        </Button>
+        <>
+          {!ready && <Progress percent={Math.floor(state.ready * 100)} style={{ margin: 0 }} />}
+          <Button type="primary" icon={<SearchOutlined />} disabled={!canSearch} onClick={() => botEvents.action(botId, 'findSeed')}>
+            {!ready && state.estimate !== undefined ? `Find seed (~${duration(state.estimate)})` : 'Find seed'}
+          </Button>
+        </>
       )}
-      {!state.hashedSeed && !state.floorBedrock && (
+      {!state.hashedSeed && !state.floorBedrock && !state.biomes && (
         <Typography.Text type="secondary">
-          No seed hash from the server and no overworld bedrock (1.18+) to read: only the lower 48 bits can be found.
+          No seed hash, overworld bedrock, or biomes (1.18+) to read: only the lower 48 bits can be found.
         </Typography.Text>
       )}
       <SeedResult state={state} />
@@ -68,7 +71,9 @@ function Status({ state }: { state: SeedFinderState }) {
     state.phase === 'searching'
       ? [
           <LoadingOutlined />,
-          `Searching with ${state.searchStructures ?? state.structures.length} structures`,
+          state.candidates
+            ? `Checking ${state.candidates} candidate ${state.candidates === 1 ? 'seed' : 'seeds'}`
+            : `Searching with ${state.searchStructures ?? state.structures.length} structures`,
           'Keep exploring: new structures restart the search when that is faster.',
         ]
       : ready
@@ -91,8 +96,6 @@ function Status({ state }: { state: SeedFinderState }) {
   );
 }
 
-const setName = (set: string) => set[0].toUpperCase() + set.slice(1).replaceAll('_', ' ');
-
 /** The structures found or added, and a way to add one by hand. */
 function Structures({ botId, state }: { botId: number; state: SeedFinderState }) {
   return (
@@ -110,6 +113,7 @@ function Structures({ botId, state }: { botId: number; state: SeedFinderState })
         </Tag>
       ))}
       <AddStructure botId={botId} sets={state.sets} />
+      <PasteStructures botId={botId} sets={state.sets} />
     </Flex>
   );
 }
@@ -120,7 +124,7 @@ function AddStructure({ botId, sets }: { botId: number; sets: string[] }) {
   const [x, setX] = useState<number | null>(null);
   const [z, setZ] = useState<number | null>(null);
   const add = () => {
-    botEvents.action(botId, 'addSeedStructure', { set: set!, x: x!, z: z! });
+    botEvents.action(botId, 'addSeedStructures', [{ set: set!, x: x!, z: z! }]);
     setOpen(false);
     setX(null);
     setZ(null);
@@ -151,6 +155,40 @@ function AddStructure({ botId, sets }: { botId: number; sets: string[] }) {
   );
 }
 
+/** Adds a pasted list of structures, one per line ("Village -5247, 95448"). */
+function PasteStructures({ botId, sets }: { botId: number; sets: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const { structures, unread } = parseStructures(text, sets);
+  const add = () => {
+    botEvents.action(botId, 'addSeedStructures', structures);
+    setOpen(false);
+    setText('');
+  };
+  const form = (
+    <Flex vertical gap={8} style={{ width: 320 }}>
+      <Input.TextArea
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={'Village -5247, 95448\nShipwreck -9004, 86672'}
+        autoSize={{ minRows: 4, maxRows: 12 }}
+      />
+      {unread.length > 0 && <Typography.Text type="danger">Not read: {unread.join(', ')}</Typography.Text>}
+      <Button type="primary" disabled={!structures.length} onClick={add}>
+        Add {structures.length || ''} {structures.length === 1 ? 'structure' : 'structures'}
+      </Button>
+    </Flex>
+  );
+  return (
+    <Popover open={open} onOpenChange={setOpen} trigger="click" content={form}>
+      <Tooltip title="Paste a list">
+        <Button size="small" type="dashed" icon={<SnippetsOutlined />} />
+      </Tooltip>
+    </Popover>
+  );
+}
+
 /** A rough search time: "40 s", "12 min", "1.5 h". */
 function duration(seconds: number) {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
@@ -161,7 +199,7 @@ function duration(seconds: number) {
 function SeedResult({ state }: { state: SeedFinderState }) {
   const { phase, seeds, partialSeeds } = state;
   if (phase === 'notFound') {
-    return <Typography.Text type="danger">No seed matches what the bot saw.</Typography.Text>;
+    return <Typography.Text type="danger">No seed matches what the bot saw. A structure may be misread: explore more and search again.</Typography.Text>;
   }
   if (phase !== 'found') return null;
   return (
@@ -172,6 +210,13 @@ function SeedResult({ state }: { state: SeedFinderState }) {
             {seed}
           </Typography.Text>
         ))}
+        {!seeds.length && partialSeeds.length > 0 && (
+          <Typography.Text type="secondary">
+            {partialSeeds.length > 1 ? 'Possible structure seeds' : 'Structure seed'}: the lower 48 bits of the world seed, which
+            place structures the same. Terrain and biomes need the full seed, which the server's seed hash, bedrock or biomes
+            did not give.
+          </Typography.Text>
+        )}
         {partialSeeds.map((seed) => (
           <Typography.Text key={seed} copyable code>
             {seed}

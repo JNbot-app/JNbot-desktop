@@ -83,7 +83,7 @@ const BotMapCanvas = forwardRef<BotMapCanvasRef, { version: string; palette: Map
       if (!canvasRef.current) return;
       const map = new WorldMap(canvasRef.current, version, palette);
       mapRef.current = map;
-      map.init();
+      map.init(botActionHandler('getMapBlockNames', {}, true) as Promise<(string | null)[]>);
 
       return () => {
         map.destroy();
