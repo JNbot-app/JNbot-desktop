@@ -66,14 +66,20 @@ impl Xoroshiro {
     #[inline]
     pub(crate) fn next_int(&mut self, bound: u32) -> u32 {
         let b = bound as u64;
-        let mut prod = (self.next_long() as u32 as u64) * b;
-        let mut lo = prod as u32;
-        if lo < bound {
-            let thresh = bound.wrapping_neg() % bound;
-            while lo < thresh {
-                prod = (self.next_long() as u32 as u64) * b;
-                lo = prod as u32;
-            }
+        let prod = (self.next_long() as u32 as u64) * b;
+        if (prod as u32) < bound {
+            return self.next_int_slow(bound, prod);
+        }
+        (prod >> 32) as u32
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn next_int_slow(&mut self, bound: u32, mut prod: u64) -> u32 {
+        let b = bound as u64;
+        let thresh = bound.wrapping_neg() % bound;
+        while (prod as u32) < thresh {
+            prod = (self.next_long() as u32 as u64) * b;
         }
         (prod >> 32) as u32
     }

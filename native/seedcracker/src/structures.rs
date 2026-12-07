@@ -265,6 +265,10 @@ impl Search {
 
 /// 35-bit B-space solver: iterates h_lo in 0..32768 and solves for h_hi (13 bits) across all clues
 /// simultaneously using bitmasks on y = (h_hi·MULT) mod 2^13 and z = (y·MULT) mod 2^13.
+///
+/// A mask holds both halves of y (or z) in one u64: bits 0..32 for values below 4096, bits 32..64
+/// for the rest. Each filter's rotated masks are tabulated once per plan, so one filter costs a
+/// multiply, a modulo by a constant and one AND; the per-y tests are table lookups.
 mod bspace {
     use super::{Clue, LOW_BITS, LOW_MASK};
     use crate::java::{ADD, MASK, MULT, MULT_INV};
@@ -291,17 +295,13 @@ mod bspace {
         oz_both: u32,
     }
 
+    /// One filter for one low part: the B-space constants and where its tables start.
     #[derive(Clone, Copy)]
     struct Prepared {
         q_lo: u32,
         c1: u32,
         c2: u32,
-        ox0: u32,
-        ox1: u32,
-        ox_both: u32,
-        oz0: u32,
-        oz1: u32,
-        oz_both: u32,
+        base: u32,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -314,19 +314,69 @@ mod bspace {
 
     struct Group {
         kind: Kind,
-        mask_all: u32,
         inv18: u32,
         pow18: u32,
         halves: bool,
         filters: Vec<Filter>,
         score: f64,
+        /// Per filter, `stride` masks for x (then z) indexed by `index(f)` (see `Ix`).
+        tab_x: Vec<u64>,
+        tab_z: Vec<u64>,
+        /// Per y: the mask bit that tests it on x, and on its z.
+        bit_y: Vec<u8>,
+        bit_z: Vec<u8>,
     }
 
     pub struct Plan {
         primary: Group,
         secondary: Option<Group>,
+        /// Additional modulus groups beyond primary & secondary (e.g. m=3 alongside m=25 and m=13).
+        extras: Vec<Group>,
         /// CRT parameters when both primary and secondary are coprime odd moduli.
         crt: Option<(u32, u32, u32)>,
+    }
+
+    /// Table index of a filter value f (31 bits): residue mod M plus M for the upper half of f, or
+    /// f's top 4 bits for Top16 (M = 0), or a residue mod a modulus known only at run time.
+    trait Ix: Copy {
+        fn ix(self, f: u32) -> u32;
+    }
+
+    #[derive(Clone, Copy)]
+    struct Const<const M: u32>;
+    impl<const M: u32> Ix for Const<M> {
+        #[inline(always)]
+        fn ix(self, f: u32) -> u32 {
+            if M == 0 {
+                f >> 27
+            } else {
+                f % M + M * (f >> 30)
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Runtime(u32);
+    impl Ix for Runtime {
+        #[inline(always)]
+        fn ix(self, f: u32) -> u32 {
+            f % self.0 + self.0 * (f >> 30)
+        }
+    }
+
+    /// Calls `$body` with `$ix` bound to the fastest `Ix` for this kind.
+    macro_rules! with_ix {
+        ($kind:expr, $ix:ident => $body:expr) => {
+            match $kind {
+                Kind::Odd(25) => { let $ix = Const::<25>; $body }
+                Kind::Odd(13) => { let $ix = Const::<13>; $body }
+                Kind::Odd(11) => { let $ix = Const::<11>; $body }
+                Kind::Odd(5) => { let $ix = Const::<5>; $body }
+                Kind::Odd(3) => { let $ix = Const::<3>; $body }
+                Kind::Odd(m) => { let $ix = Runtime(m); $body }
+                Kind::Top16 => { let $ix = Const::<0>; $body }
+            }
+        };
     }
 
     fn gcd(a: u32, b: u32) -> u32 {
@@ -337,9 +387,14 @@ mod bspace {
         (1..m).find(|&x| (a as u64 * x as u64) % m as u64 == 1).unwrap_or(1)
     }
 
-    #[inline]
+    #[inline(always)]
     fn rot_right(mask: u32, r: u32, m: u32) -> u32 {
         (mask >> r) | (mask << (m - r))
+    }
+
+    #[inline(always)]
+    fn both(lo: u32, hi: u32) -> u64 {
+        lo as u64 | (hi as u64) << 32
     }
 
     fn build_odd_filter(k: u64, offsets: &[(i32, i32)], m: u32, lift5_to_25: bool) -> Filter {
@@ -381,6 +436,124 @@ mod bspace {
         Filter { k, ox0, ox1: ox_both, ox_both, oz0, oz1: oz_both, oz_both }
     }
 
+    impl Group {
+        fn new(kind: Kind, filters: Vec<Filter>) -> Group {
+            let (inv18, pow18) = match kind {
+                Kind::Odd(m) => {
+                    let p18 = ((1u64 << 18) % m as u64) as u32;
+                    (mod_inv(p18, m), p18)
+                }
+                Kind::Top16 => (1, 1),
+            };
+            Group { kind, inv18, pow18, halves: false, filters, score: 1.0, tab_x: Vec::new(), tab_z: Vec::new(), bit_y: Vec::new(), bit_z: Vec::new() }
+        }
+
+        /// The rotated masks of every filter and the per-y bit tables, once `halves` is known.
+        fn tabulate(&mut self) {
+            let (mut tab_x, mut tab_z) = (Vec::new(), Vec::new());
+            for f in &self.filters {
+                match self.kind {
+                    Kind::Odd(m) => {
+                        let all = (1u32 << m) - 1;
+                        let rot = |mask: u32, r: u32| rot_right(mask, r, m) & all;
+                        for (tab, (o0, o1, ob)) in [(&mut tab_x, (f.ox0, f.ox1, f.ox_both)), (&mut tab_z, (f.oz0, f.oz1, f.oz_both))] {
+                            // Index r: the filter value is below 2^30; index m + r: above.
+                            for upper in [false, true] {
+                                for r in 0..m {
+                                    tab.push(match (self.halves, upper) {
+                                        (false, _) => both(rot(ob, r), rot(ob, r)),
+                                        (true, false) => both(rot(o0, r), rot(ob, r)),
+                                        (true, true) => both(rot(ob, r), rot(o1, r)),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Kind::Top16 => {
+                        for (tab, ob) in [(&mut tab_x, f.ox_both), (&mut tab_z, f.oz_both)] {
+                            for top in 0..16 {
+                                let m = ((ob >> top) | (ob << (16 - top))) & 0xFFFF;
+                                tab.push(both(m, m));
+                            }
+                        }
+                    }
+                }
+            }
+            let bit = |v: u32| -> u8 {
+                let within = match self.kind {
+                    Kind::Odd(m) => (v * self.pow18) % m,
+                    Kind::Top16 => v >> 9,
+                };
+                (within + if v < 4096 { 0 } else { 32 }) as u8
+            };
+            self.bit_y = (0..8192).map(bit).collect();
+            self.bit_z = (0..8192u32).map(|y| bit(y.wrapping_mul(M_13) & 0x1FFF)).collect();
+            self.tab_x = tab_x;
+            self.tab_z = tab_z;
+        }
+
+        fn stride(&self) -> u32 {
+            match self.kind {
+                Kind::Odd(m) => 2 * m,
+                Kind::Top16 => 16,
+            }
+        }
+
+        fn prepare(&self, low: u64) -> Vec<Prepared> {
+            let stride = self.stride();
+            self.filters
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let t = low.wrapping_add(f.k) & MASK;
+                    let l = t & LOW_MASK;
+                    let q = t >> LOW_BITS;
+                    let q_lo = (q & 0x7FFF) as u32;
+                    let q_hi = (q >> 15) as u32;
+                    let s1 = ((l ^ M_LO20).wrapping_mul(MULT).wrapping_add(ADD)) & MASK;
+                    let s2 = (s1.wrapping_mul(MULT).wrapping_add(ADD)) & MASK;
+                    let c1 = (((s1 >> 17) as u32).wrapping_add((q_hi.wrapping_mul(M_13) & 0x1FFF) << 18)) & 0x7FFF_FFFF;
+                    let c2 = (((s2 >> 17) as u32).wrapping_add((q_hi.wrapping_mul(M2_13) & 0x1FFF) << 18)) & 0x7FFF_FFFF;
+                    Prepared { q_lo, c1, c2, base: i as u32 * stride }
+                })
+                .collect()
+        }
+
+        /// The allowed y (Z = false) or z (Z = true) values of this group's filters at h_lo; 0 when none.
+        #[inline(always)]
+        fn eval_with<const Z: bool>(&self, ix: impl Ix, prep: &[Prepared], h_lo: u32) -> u64 {
+            let tab = if Z { &self.tab_z } else { &self.tab_x };
+            let mut mask = u64::MAX;
+            for f in prep {
+                mask &= tab[(f.base + ix.ix(value::<Z>(f, h_lo))) as usize];
+                if mask == 0 {
+                    return 0;
+                }
+            }
+            mask
+        }
+
+        #[inline]
+        fn eval<const Z: bool>(&self, prep: &[Prepared], h_lo: u32) -> u64 {
+            with_ix!(self.kind, ix => self.eval_with::<Z>(ix, prep, h_lo))
+        }
+    }
+
+    /// The filter's 31-bit LCG output for x (Z = false) or z (Z = true) at h_lo.
+    #[inline(always)]
+    fn value<const Z: bool>(f: &Prepared, h_lo: u32) -> u32 {
+        let (c, delta, mult) = if Z { (f.c2, DELTA2, M31_2) } else { (f.c1, DELTA1, M31_1) };
+        let s = h_lo + f.q_lo;
+        let u = (s & 0x7FFF) ^ M_MID15;
+        let carry = if s >= 0x8000 { delta } else { 0 };
+        c.wrapping_add(carry).wrapping_add(u.wrapping_mul(mult)) & 0x7FFF_FFFF
+    }
+
+    #[inline(always)]
+    fn has(mask: u64, bit: u8) -> bool {
+        (mask >> bit) & 1 != 0
+    }
+
     impl Plan {
         pub fn build(clues: &[Clue]) -> Option<Plan> {
             let has_25 = clues.iter().any(|c| {
@@ -391,17 +564,21 @@ mod bspace {
 
             let mut groups: Vec<Group> = Vec::new();
             let mut add = |kind: Kind, f: Filter| {
-                if let Some(g) = groups.iter_mut().find(|g| g.kind == kind) {
-                    g.filters.push(f);
-                } else {
-                    let (mask_all, inv18, pow18) = match kind {
-                        Kind::Odd(m) => {
-                            let p18 = ((1u64 << 18) % m as u64) as u32;
-                            ((1u32 << m) - 1, mod_inv(p18, m), p18)
-                        }
-                        Kind::Top16 => (0xFFFF, 1, 1),
-                    };
-                    groups.push(Group { kind, mask_all, inv18, pow18, halves: false, filters: vec![f], score: 1.0 });
+                let mask_all = match kind {
+                    Kind::Odd(m) => (1u32 << m) - 1,
+                    Kind::Top16 => 0xFFFF,
+                };
+                // Skip filters that accept every residue on both axes (e.g. 3×3 chunks mod 3).
+                if (f.ox0 & mask_all) == mask_all
+                    && (f.ox1 & mask_all) == mask_all
+                    && (f.oz0 & mask_all) == mask_all
+                    && (f.oz1 & mask_all) == mask_all
+                {
+                    return;
+                }
+                match groups.iter_mut().find(|g| g.kind == kind) {
+                    Some(g) => g.filters.push(f),
+                    None => groups.push(Group::new(kind, vec![f])),
                 }
             };
 
@@ -438,34 +615,43 @@ mod bspace {
                 };
                 // Tightest filters first.
                 g.filters.sort_by_key(|f| (f.ox_both.count_ones(), f.ox0.count_ones(), f.oz_both.count_ones()));
-                // Use 2-half splitting when 1-mask is too dense (e.g. m=3 or wide manual m=5).
+                // Use 2-half splitting when the 1-mask leaves > 0.5 surviving residues per h_lo on average.
                 if let Kind::Odd(m) = g.kind {
-                    let avg_both = g.filters.iter().take(4).map(|f| f.ox_both.count_ones() as f64 / m as f64).sum::<f64>()
-                        / g.filters.len().min(4) as f64;
-                    g.halves = avg_both > 0.5;
+                    let prod_x_both: f64 = g.filters.iter().map(|f| f.ox_both.count_ones() as f64 / m as f64).product();
+                    g.halves = (m as f64) * prod_x_both > 0.5;
                 }
-                let density = |f: &Filter| {
+                let x_density = |f: &Filter| {
                     if g.halves {
                         (f.ox0.count_ones() + f.ox1.count_ones() + 2 * f.ox_both.count_ones()) as f64 / (4.0 * width)
                     } else {
                         f.ox_both.count_ones() as f64 / width
                     }
                 };
-                // Expected surviving y-fraction (smaller = stronger filter).
-                let prod_x: f64 = g.filters.iter().map(density).product();
-                let prod_z: f64 = g.filters.iter().map(|f| f.oz_both.count_ones() as f64 / width).product();
-                let x_surv = (width * prod_x).min(1.0);
-                let z_surv = (width * prod_z).min(1.0);
-                // Prefer strong filtering, and among ties prefer larger modulus (fewer y iterations).
-                g.score = x_surv * z_surv * (1.0 / width.sqrt());
+                let z_density = |f: &Filter| {
+                    if g.halves {
+                        (f.oz0.count_ones() + f.oz1.count_ones() + 2 * f.oz_both.count_ones()) as f64 / (4.0 * width)
+                    } else {
+                        f.oz_both.count_ones() as f64 / width
+                    }
+                };
+                let prod_x: f64 = g.filters.iter().map(x_density).product();
+                let prod_z: f64 = g.filters.iter().map(z_density).product();
+                let h_surv = 1.0 - (1.0 - prod_x).clamp(0.0, 1.0).powf(width);
+                g.score = prod_x * prod_z * (0.25 + 0.75 * h_surv) * (1.0 / width.sqrt());
+                g.tabulate();
             }
 
             groups.sort_by(|a, b| a.score.total_cmp(&b.score));
             let primary = groups.remove(0);
-            let secondary = groups.into_iter().find(|g| match (primary.kind, g.kind) {
+            // Secondary: strongest remaining group coprime to primary (for CRT).
+            let sec_idx = groups.iter().position(|g| match (primary.kind, g.kind) {
                 (Kind::Odd(m0), Kind::Odd(m1)) => gcd(m0, m1) == 1,
                 _ => true,
             });
+            let secondary = sec_idx.map(|i| groups.remove(i));
+            // Only the first four extra groups filter; every clue is checked in full at the end anyway.
+            groups.truncate(4);
+            let extras = groups;
             let crt = match (primary.kind, secondary.as_ref().map(|g| g.kind)) {
                 (Kind::Odd(m0), Some(Kind::Odd(m1))) => {
                     let m01 = m0 * m1;
@@ -476,304 +662,240 @@ mod bspace {
                 _ => None,
             };
 
-            Some(Plan { primary, secondary, crt })
+            Some(Plan { primary, secondary, extras, crt })
         }
 
-        fn prepare(group: &Group, low: u64) -> Vec<Prepared> {
-            group
-                .filters
-                .iter()
-                .map(|f| {
-                    let t = low.wrapping_add(f.k) & MASK;
-                    let l = t & LOW_MASK;
-                    let q = t >> LOW_BITS;
-                    let q_lo = (q & 0x7FFF) as u32;
-                    let q_hi = (q >> 15) as u32;
-                    let s1 = ((l ^ M_LO20).wrapping_mul(MULT).wrapping_add(ADD)) & MASK;
-                    let s2 = (s1.wrapping_mul(MULT).wrapping_add(ADD)) & MASK;
-                    let c1 = (((s1 >> 17) as u32).wrapping_add((q_hi.wrapping_mul(M_13) & 0x1FFF) << 18)) & 0x7FFF_FFFF;
-                    let c2 = (((s2 >> 17) as u32).wrapping_add((q_hi.wrapping_mul(M2_13) & 0x1FFF) << 18)) & 0x7FFF_FFFF;
-                    Prepared { q_lo, c1, c2, ox0: f.ox0, ox1: f.ox1, ox_both: f.ox_both, oz0: f.oz0, oz1: f.oz1, oz_both: f.oz_both }
-                })
-                .collect()
-        }
+        #[inline(never)]
+        #[allow(clippy::too_many_arguments)]
+        fn finish_hlo(
+            &self,
+            low: u64,
+            h_lo: u32,
+            x0: u64,
+            p0: &[Prepared],
+            p1: Option<&[Prepared]>,
+            p_ex: &[Vec<Prepared>],
+            emit: &mut impl FnMut(u64),
+        ) {
+            let (x1, z1) = match (&self.secondary, p1) {
+                (Some(g1), Some(pr1)) => {
+                    let x1 = g1.eval::<false>(pr1, h_lo);
+                    if x1 == 0 {
+                        return;
+                    }
+                    let z1 = g1.eval::<true>(pr1, h_lo);
+                    if z1 == 0 {
+                        return;
+                    }
+                    (x1, z1)
+                }
+                _ => (0, 0),
+            };
+            let z0 = self.primary.eval::<true>(p0, h_lo);
+            if z0 == 0 {
+                return;
+            }
+            let mut ex = [(0u64, 0u64); 4];
+            for (i, g) in self.extras.iter().enumerate() {
+                let x = g.eval::<false>(&p_ex[i], h_lo);
+                if x == 0 {
+                    return;
+                }
+                let z = g.eval::<true>(&p_ex[i], h_lo);
+                if z == 0 {
+                    return;
+                }
+                ex[i] = (x, z);
+            }
+            let ex = &ex[..self.extras.len()];
 
-        #[inline]
-        fn eval_x(g: &Group, prep: &[Prepared], h_lo: u32) -> (u32, u32) {
-            match g.kind {
-                Kind::Odd(m) if !g.halves => {
-                    let mut mask = g.mask_all;
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA1 } else { 0 };
-                        let f1 = f.c1.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_1)) & 0x7FFF_FFFF;
-                        mask &= rot_right(f.ox_both, f1 % m, m);
-                        if mask == 0 {
-                            return (0, 0);
-                        }
-                    }
-                    (mask, mask)
+            let (g0, g1) = (&self.primary, self.secondary.as_ref());
+            let mut test_y = |y: u32| {
+                let yi = y as usize;
+                if !has(z0, g0.bit_z[yi]) {
+                    return;
                 }
-                Kind::Odd(m) => {
-                    let (mut lo, mut hi) = (g.mask_all, g.mask_all);
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA1 } else { 0 };
-                        let f1 = f.c1.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_1)) & 0x7FFF_FFFF;
-                        let r = f1 % m;
-                        if f1 < 0x4000_0000 {
-                            lo &= rot_right(f.ox0, r, m);
-                            hi &= rot_right(f.ox_both, r, m);
-                        } else {
-                            lo &= rot_right(f.ox_both, r, m);
-                            hi &= rot_right(f.ox1, r, m);
-                        }
-                        if (lo | hi) == 0 {
-                            return (0, 0);
-                        }
+                if let Some(g1) = g1 {
+                    if !has(z1, g1.bit_z[yi]) {
+                        return;
                     }
-                    (lo, hi)
                 }
-                Kind::Top16 => {
-                    let mut mask = 0xFFFFu32;
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA1 } else { 0 };
-                        let f1 = f.c1.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_1)) & 0x7FFF_FFFF;
-                        let top = f1 >> 27;
-                        mask &= ((f.ox_both >> top) | (f.ox_both << (16 - top))) & 0xFFFF;
-                        if mask == 0 {
-                            return (0, 0);
+                for (g, &(x, z)) in self.extras.iter().zip(ex) {
+                    if !has(x, g.bit_y[yi]) || !has(z, g.bit_z[yi]) {
+                        return;
+                    }
+                }
+                let h_hi = y.wrapping_mul(M_INV_13) & 0x1FFF;
+                let seed = ((h_hi as u64) << 35) | ((h_lo as u64) << LOW_BITS) | low;
+                emit(seed);
+            };
+
+            // Enumerate candidate y values in 0..8192 across the two halves [0, 4096) and [4096, 8192).
+            for half in 0..2u32 {
+                let (y_start, y_end) = (half * 4096, (half + 1) * 4096);
+                let m0 = (x0 >> (32 * half)) as u32;
+                if m0 == 0 {
+                    continue;
+                }
+                match (g0.kind, g1.map(|g| g.kind)) {
+                    (Kind::Odd(m_a), Some(Kind::Odd(m_b))) => {
+                        let m1 = (x1 >> (32 * half)) as u32;
+                        if m1 == 0 {
+                            continue;
+                        }
+                        let (m01, c0, c1) = self.crt.unwrap();
+                        let (inv0, inv1) = (g0.inv18, g1.unwrap().inv18);
+                        let y_start_mod = y_start % m01;
+                        let mut t1s = [0u32; 32];
+                        let mut n1 = 0usize;
+                        let mut b1 = m1;
+                        while b1 != 0 {
+                            let v1 = b1.trailing_zeros();
+                            b1 &= b1 - 1;
+                            t1s[n1] = ((v1 * inv1) % m_b * c1) % m01;
+                            n1 += 1;
+                        }
+                        let mut b0 = m0;
+                        while b0 != 0 {
+                            let v0 = b0.trailing_zeros();
+                            b0 &= b0 - 1;
+                            let t0 = ((v0 * inv0) % m_a * c0) % m01;
+                            for &t1 in &t1s[..n1] {
+                                let mut y_crt = t0 + t1;
+                                if y_crt >= m01 {
+                                    y_crt -= m01;
+                                }
+                                let rem = if y_crt >= y_start_mod { y_crt - y_start_mod } else { y_crt + m01 - y_start_mod };
+                                let mut y = y_start + rem;
+                                while y < y_end {
+                                    test_y(y);
+                                    y += m01;
+                                }
+                            }
                         }
                     }
-                    (mask, mask)
+                    (Kind::Odd(m_a), Some(Kind::Top16)) => {
+                        let top = x1 as u32;
+                        let inv0 = g0.inv18;
+                        let mut b0 = m0;
+                        while b0 != 0 {
+                            let v0 = b0.trailing_zeros();
+                            b0 &= b0 - 1;
+                            let y0 = (v0 * inv0) % m_a;
+                            let mut y = y_start + (y0 + m_a - y_start % m_a) % m_a;
+                            while y < y_end {
+                                if (top >> (y >> 9)) & 1 != 0 {
+                                    test_y(y);
+                                }
+                                y += m_a;
+                            }
+                        }
+                    }
+                    (Kind::Odd(m_a), None) => {
+                        let inv0 = g0.inv18;
+                        let mut b0 = m0;
+                        while b0 != 0 {
+                            let v0 = b0.trailing_zeros();
+                            b0 &= b0 - 1;
+                            let y0 = (v0 * inv0) % m_a;
+                            let mut y = y_start + (y0 + m_a - y_start % m_a) % m_a;
+                            while y < y_end {
+                                test_y(y);
+                                y += m_a;
+                            }
+                        }
+                    }
+                    (Kind::Top16, Some(Kind::Odd(m_b))) => {
+                        let m1 = (x1 >> (32 * half)) as u32;
+                        if m1 == 0 {
+                            continue;
+                        }
+                        let inv1 = g1.unwrap().inv18;
+                        let block_lo = half * 8;
+                        let mut blocks = (m0 >> block_lo) & 0xFF;
+                        while blocks != 0 {
+                            let b = block_lo + blocks.trailing_zeros();
+                            blocks &= blocks - 1;
+                            let (b_start, b_end) = (b << 9, (b + 1) << 9);
+                            let mut b1 = m1;
+                            while b1 != 0 {
+                                let v1 = b1.trailing_zeros();
+                                b1 &= b1 - 1;
+                                let y1 = (v1 * inv1) % m_b;
+                                let mut y = b_start + (y1 + m_b - b_start % m_b) % m_b;
+                                while y < b_end {
+                                    test_y(y);
+                                    y += m_b;
+                                }
+                            }
+                        }
+                    }
+                    (Kind::Top16, _) => {
+                        let block_lo = half * 8;
+                        let mut blocks = (m0 >> block_lo) & 0xFF;
+                        while blocks != 0 {
+                            let b = block_lo + blocks.trailing_zeros();
+                            blocks &= blocks - 1;
+                            for y in (b << 9)..((b + 1) << 9) {
+                                test_y(y);
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        #[inline]
-        fn eval_z(g: &Group, prep: &[Prepared], h_lo: u32) -> (u32, u32) {
-            match g.kind {
-                Kind::Odd(m) if !g.halves => {
-                    let mut mask = g.mask_all;
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA2 } else { 0 };
-                        let f2 = f.c2.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_2)) & 0x7FFF_FFFF;
-                        mask &= rot_right(f.oz_both, f2 % m, m);
-                        if mask == 0 {
-                            return (0, 0);
-                        }
-                    }
-                    (mask, mask)
+        /// Sweeps h_lo with the primary group's x filters in blocks: the first two filters for a
+        /// whole block without a branch (most h_lo fail there), then the rest on the survivors.
+        #[inline(never)]
+        fn sweep(
+            &self,
+            ix: impl Ix,
+            low: u64,
+            p0: &[Prepared],
+            p1: Option<&[Prepared]>,
+            p_ex: &[Vec<Prepared>],
+            emit: &mut impl FnMut(u64),
+        ) {
+            const BLOCK: usize = 256;
+            let tab = &self.primary.tab_x[..];
+            let (a, b, rest) = match p0 {
+                [a] => (a, a, &[][..]),
+                [a, b, rest @ ..] => (a, b, rest),
+                [] => return,
+            };
+            let mut ia = [0u32; BLOCK];
+            let mut ib = [0u32; BLOCK];
+            let mut alive = [(0u32, 0u64); BLOCK];
+            for start in (0..32_768u32).step_by(BLOCK) {
+                for (i, (ia, ib)) in ia.iter_mut().zip(ib.iter_mut()).enumerate() {
+                    let h_lo = start + i as u32;
+                    *ia = a.base + ix.ix(value::<false>(a, h_lo));
+                    *ib = b.base + ix.ix(value::<false>(b, h_lo));
                 }
-                Kind::Odd(m) => {
-                    let (mut lo, mut hi) = (g.mask_all, g.mask_all);
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA2 } else { 0 };
-                        let f2 = f.c2.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_2)) & 0x7FFF_FFFF;
-                        let r = f2 % m;
-                        if f2 < 0x4000_0000 {
-                            lo &= rot_right(f.oz0, r, m);
-                            hi &= rot_right(f.oz_both, r, m);
-                        } else {
-                            lo &= rot_right(f.oz_both, r, m);
-                            hi &= rot_right(f.oz1, r, m);
-                        }
-                        if (lo | hi) == 0 {
-                            return (0, 0);
-                        }
-                    }
-                    (lo, hi)
+                let mut n = 0;
+                for i in 0..BLOCK {
+                    let x0 = tab[ia[i] as usize] & tab[ib[i] as usize];
+                    alive[n] = (start + i as u32, x0);
+                    n += (x0 != 0) as usize;
                 }
-                Kind::Top16 => {
-                    let mut mask = 0xFFFFu32;
-                    for f in prep {
-                        let s = h_lo + f.q_lo;
-                        let u = (s & 0x7FFF) ^ M_MID15;
-                        let c = if s >= 0x8000 { DELTA2 } else { 0 };
-                        let f2 = f.c2.wrapping_add(c).wrapping_add(u.wrapping_mul(M31_2)) & 0x7FFF_FFFF;
-                        let top = f2 >> 27;
-                        mask &= ((f.oz_both >> top) | (f.oz_both << (16 - top))) & 0xFFFF;
-                        if mask == 0 {
-                            return (0, 0);
+                'h: for &(h_lo, mut x0) in &alive[..n] {
+                    for f in rest {
+                        x0 &= tab[(f.base + ix.ix(value::<false>(f, h_lo))) as usize];
+                        if x0 == 0 {
+                            continue 'h;
                         }
                     }
-                    (mask, mask)
+                    self.finish_hlo(low, h_lo, x0, p0, p1, p_ex, emit);
                 }
             }
         }
 
         pub fn search_low(&self, low: u64, mut emit: impl FnMut(u64)) {
-            let p0 = Self::prepare(&self.primary, low);
-            let p1 = self.secondary.as_ref().map(|g| Self::prepare(g, low));
-
-            for h_lo in 0..32_768u32 {
-                let (x0_lo, x0_hi) = Self::eval_x(&self.primary, &p0, h_lo);
-                if (x0_lo | x0_hi) == 0 {
-                    continue;
-                }
-                let (x1_lo, x1_hi) = match (&self.secondary, &p1) {
-                    (Some(g1), Some(pr1)) => {
-                        let r = Self::eval_x(g1, pr1, h_lo);
-                        if (r.0 | r.1) == 0 {
-                            continue;
-                        }
-                        r
-                    }
-                    _ => (0, 0),
-                };
-                let (z0_lo, z0_hi) = Self::eval_z(&self.primary, &p0, h_lo);
-                if (z0_lo | z0_hi) == 0 {
-                    continue;
-                }
-                let (z1_lo, z1_hi) = match (&self.secondary, &p1) {
-                    (Some(g1), Some(pr1)) => {
-                        let r = Self::eval_z(g1, pr1, h_lo);
-                        if (r.0 | r.1) == 0 {
-                            continue;
-                        }
-                        r
-                    }
-                    _ => (0, 0),
-                };
-
-                let mut test_y = |y: u32| {
-                    let z = y.wrapping_mul(M_13) & 0x1FFF;
-                    let z0 = if z < 4096 { z0_lo } else { z0_hi };
-                    let ok0 = match self.primary.kind {
-                        Kind::Odd(m) => (z0 >> ((z * self.primary.pow18) % m)) & 1 != 0,
-                        Kind::Top16 => (z0 >> (z >> 9)) & 1 != 0,
-                    };
-                    if !ok0 {
-                        return;
-                    }
-                    if let Some(g1) = &self.secondary {
-                        let z1 = if z < 4096 { z1_lo } else { z1_hi };
-                        let ok1 = match g1.kind {
-                            Kind::Odd(m) => (z1 >> ((z * g1.pow18) % m)) & 1 != 0,
-                            Kind::Top16 => (z1 >> (z >> 9)) & 1 != 0,
-                        };
-                        if !ok1 {
-                            return;
-                        }
-                    }
-                    let h_hi = y.wrapping_mul(M_INV_13) & 0x1FFF;
-                    let seed = ((h_hi as u64) << 35) | ((h_lo as u64) << LOW_BITS) | low;
-                    emit(seed);
-                };
-
-                // Enumerate candidate y values in 0..8192 across the two halves [0, 4096) and [4096, 8192).
-                for half in 0..2u32 {
-                    let (y_start, y_end) = (half * 4096, (half + 1) * 4096);
-                    let m0 = if half == 0 { x0_lo } else { x0_hi };
-                    if m0 == 0 {
-                        continue;
-                    }
-                    match (self.primary.kind, self.secondary.as_ref().map(|g| g.kind)) {
-                        (Kind::Odd(m_a), Some(Kind::Odd(m_b))) => {
-                            let m1 = if half == 0 { x1_lo } else { x1_hi };
-                            if m1 == 0 {
-                                continue;
-                            }
-                            let (m01, c0, c1) = self.crt.unwrap();
-                            let inv0 = self.primary.inv18;
-                            let inv1 = self.secondary.as_ref().unwrap().inv18;
-                            let mut b0 = m0;
-                            while b0 != 0 {
-                                let v0 = b0.trailing_zeros();
-                                b0 &= b0 - 1;
-                                let y0 = (v0 * inv0) % m_a;
-                                let mut b1 = m1;
-                                while b1 != 0 {
-                                    let v1 = b1.trailing_zeros();
-                                    b1 &= b1 - 1;
-                                    let y1 = (v1 * inv1) % m_b;
-                                    let y_crt = (y0 * c0 + y1 * c1) % m01;
-                                    let mut y = y_start + (y_crt + m01 - y_start % m01) % m01;
-                                    while y < y_end {
-                                        test_y(y);
-                                        y += m01;
-                                    }
-                                }
-                            }
-                        }
-                        (Kind::Odd(m_a), Some(Kind::Top16)) => {
-                            let top = x1_lo; // Top16 mask covers all 16 blocks
-                            let inv0 = self.primary.inv18;
-                            let mut b0 = m0;
-                            while b0 != 0 {
-                                let v0 = b0.trailing_zeros();
-                                b0 &= b0 - 1;
-                                let y0 = (v0 * inv0) % m_a;
-                                let mut y = y_start + (y0 + m_a - y_start % m_a) % m_a;
-                                while y < y_end {
-                                    if (top >> (y >> 9)) & 1 != 0 {
-                                        test_y(y);
-                                    }
-                                    y += m_a;
-                                }
-                            }
-                        }
-                        (Kind::Odd(m_a), None) => {
-                            let inv0 = self.primary.inv18;
-                            let mut b0 = m0;
-                            while b0 != 0 {
-                                let v0 = b0.trailing_zeros();
-                                b0 &= b0 - 1;
-                                let y0 = (v0 * inv0) % m_a;
-                                let mut y = y_start + (y0 + m_a - y_start % m_a) % m_a;
-                                while y < y_end {
-                                    test_y(y);
-                                    y += m_a;
-                                }
-                            }
-                        }
-                        (Kind::Top16, Some(Kind::Odd(m_b))) => {
-                            let m1 = if half == 0 { x1_lo } else { x1_hi };
-                            if m1 == 0 {
-                                continue;
-                            }
-                            let inv1 = self.secondary.as_ref().unwrap().inv18;
-                            let block_lo = half * 8;
-                            let mut blocks = (m0 >> block_lo) & 0xFF;
-                            while blocks != 0 {
-                                let b = block_lo + blocks.trailing_zeros();
-                                blocks &= blocks - 1;
-                                let (b_start, b_end) = (b << 9, (b + 1) << 9);
-                                let mut b1 = m1;
-                                while b1 != 0 {
-                                    let v1 = b1.trailing_zeros();
-                                    b1 &= b1 - 1;
-                                    let y1 = (v1 * inv1) % m_b;
-                                    let mut y = b_start + (y1 + m_b - b_start % m_b) % m_b;
-                                    while y < b_end {
-                                        test_y(y);
-                                        y += m_b;
-                                    }
-                                }
-                            }
-                        }
-                        (Kind::Top16, _) => {
-                            let block_lo = half * 8;
-                            let mut blocks = (m0 >> block_lo) & 0xFF;
-                            while blocks != 0 {
-                                let b = block_lo + blocks.trailing_zeros();
-                                blocks &= blocks - 1;
-                                for y in (b << 9)..((b + 1) << 9) {
-                                    test_y(y);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let p0 = self.primary.prepare(low);
+            let p1 = self.secondary.as_ref().map(|g| g.prepare(low));
+            let p_ex: Vec<Vec<Prepared>> = self.extras.iter().map(|g| g.prepare(low)).collect();
+            with_ix!(self.primary.kind, ix => self.sweep(ix, low, &p0, p1.as_deref(), &p_ex, &mut emit));
         }
     }
 }
@@ -802,6 +924,15 @@ mod tests {
             ("desert_pyramid_halves", vec![make("desert_pyramid", 3, -2, true), make("igloo", -2, 4, true)]),
             ("portal_and_shipwreck", vec![make("ruined_portal", 3, -2, true), make("shipwreck", 2, 2, true)]),
             ("portal_and_monument", vec![make("ruined_portal", 3, -2, false), make("monument", 1, -1, false)]),
+            (
+                "three_coprime_moduli",
+                vec![
+                    make("ruined_portal", 3, -2, true),
+                    make("village", -1, 2, true),
+                    make("igloo", -2, 4, true),
+                    make("pillager_outpost", 4, -3, true),
+                ],
+            ),
         ];
         for (name, clues) in cases {
             let plan = bspace::Plan::build(&clues).expect(name);

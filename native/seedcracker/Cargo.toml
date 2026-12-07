@@ -22,3 +22,8 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# LLVM (opt-level=3, LTO) already optimizes the WASM; wasm-opt aggressively inlines #[inline(never)]
+# helpers into giant functions that stall V8 TurboFan tier-up for >1s per worker thread.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

@@ -27,90 +27,81 @@ const M31_1 = Number((8n * MULT) & 0x7fffffffn) >>> 0;
 const DELTA2 = (M2_13 << 18) >>> 0;
 const M31_2 = Number((8n * MULT2) & 0x7fffffffn) >>> 0;
 
-/** Generates one odd-modulus compute entry point with a compile-time modulus literal (fast %). */
-function oddKernel(mExpr: string, maskAllExpr: string, name: string): string {
+/**
+ * Generates one compute entry point around `primary`, the WGSL body that returns the primary group's
+ * y-mask for `h_lo` (zero when it fails). Every lane tests one h_lo per round; survivors queue in
+ * shared memory and the whole workgroup finishes them together once 128 are waiting, so the costly
+ * finish_hlo runs on full SIMD groups instead of on the few lanes whose primary mask survived.
+ */
+function sweepKernel(name: string, primary: string): string {
   return /* wgsl */ `
+fn prim_${name}(h_lo: u32) -> vec2<u32> {${primary}}
+
 @compute @workgroup_size(128)
 fn ${name}(@builtin(workgroup_id) wgid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
   let li = wgid.y;
   if (li >= p.lowCount) { return; }
   let low = lows[li];
   prepare_wg(low, lid.x);
+  if (lid.x == 0u) { atomicStore(&q_n, 0u); }
   workgroupBarrier();
 
-  let n0 = p.f0Count;
-  let m = ${mExpr};
-  let maskAll = ${maskAllExpr};
-  let totalThreads = p.groupsPerLow * 128u;
-  let tid = wgid.x * 128u + lid.x;
-  let perThread = 32768u / totalThreads;
-  let hStart = tid * perThread;
-  let hEnd = hStart + perThread;
-
-  if ((p.flags & 1u) == 0u) {
-    if (n0 >= 3u) {
-      let q0 = wg_q[0]; let c0 = wg_c1[0]; let ox0 = wg_oxB[0];
-      let q1 = wg_q[1]; let c1 = wg_c1[1]; let ox1 = wg_oxB[1];
-      let q2 = wg_q[2]; let c2 = wg_c1[2]; let ox2 = wg_oxB[2];
-      for (var h_lo = hStart; h_lo < hEnd; h_lo++) {
-        let s0 = h_lo + q0;
-        let f0 = (c0 + select(0u, DELTA1, s0 >= 0x8000u) + ((s0 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-        let r0 = f0 % ${mExpr};
-        var mY = ((ox0 >> r0) | (ox0 << (m - r0))) & maskAll;
-
-        let s1 = h_lo + q1;
-        let f1 = (c1 + select(0u, DELTA1, s1 >= 0x8000u) + ((s1 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-        let r1 = f1 % ${mExpr};
-        mY &= (ox1 >> r1) | (ox1 << (m - r1));
-        if (mY == 0u) { continue; }
-
-        let s2 = h_lo + q2;
-        let f2 = (c2 + select(0u, DELTA1, s2 >= 0x8000u) + ((s2 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-        let r2 = f2 % ${mExpr};
-        mY &= (ox2 >> r2) | (ox2 << (m - r2));
-        if (mY == 0u) { continue; }
-
-        for (var i = 3u; i < n0; i++) {
-          let s = h_lo + wg_q[i];
-          let f = (wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-          let r = f % ${mExpr};
-          let ox = wg_oxB[i];
-          mY &= (ox >> r) | (ox << (m - r));
-          if (mY == 0u) { break; }
-        }
-        if (mY != 0u) { finish_hlo(low, h_lo, vec2(mY, mY)); }
-      }
-    } else {
-      for (var h_lo = hStart; h_lo < hEnd; h_lo++) {
-        var mY = maskAll;
-        for (var i = 0u; i < n0; i++) {
-          let s = h_lo + wg_q[i];
-          let f = (wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-          let r = f % ${mExpr};
-          let ox = wg_oxB[i];
-          mY &= (ox >> r) | (ox << (m - r));
-          if (mY == 0u) { break; }
-        }
-        if (mY != 0u) { finish_hlo(low, h_lo, vec2(mY, mY)); }
-      }
+  let span = 32768u / p.groupsPerLow;
+  let base = wgid.x * span;
+  for (var off = 0u; off < span; off += 128u) {
+    let h_lo = base + off + lid.x;
+    let x = prim_${name}(h_lo);
+    if ((x.x | x.y) != 0u) {
+      let i = atomicAdd(&q_n, 1u);
+      q_h[i] = h_lo;
+      q_x[i] = x;
     }
-  } else {
-    for (var h_lo = hStart; h_lo < hEnd; h_lo++) {
-      var mY = vec2(maskAll, maskAll);
-      for (var i = 0u; i < n0; i++) {
-        let s = h_lo + wg_q[i];
-        let f = (wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
-        let r = f % ${mExpr};
-        let oxB = wg_oxB[i];
-        let t = select(vec2(wg_ox0[i], oxB), vec2(oxB, wg_ox1[i]), f >= 0x40000000u);
-        mY &= (t >> vec2(r)) | (t << vec2(m - r));
-        if ((mY.x | mY.y) == 0u) { break; }
-      }
-      if ((mY.x | mY.y) != 0u) { finish_hlo(low, h_lo, mY); }
+    workgroupBarrier();
+    if (lid.x == 0u) { q_count = atomicLoad(&q_n); }
+    let n = workgroupUniformLoad(&q_count);
+    if (n >= 128u || off + 128u >= span) {
+      for (var i = lid.x; i < n; i += 128u) { finish_hlo(low, q_h[i], q_x[i]); }
+      workgroupBarrier();
+      if (lid.x == 0u) { atomicStore(&q_n, 0u); }
+      workgroupBarrier();
     }
   }
 }
 `;
+}
+
+/** Primary y-mask of an odd-modulus group, with a compile-time modulus literal (fast %). */
+function oddKernel(mExpr: string, maskAllExpr: string, name: string): string {
+  return sweepKernel(
+    name,
+    /* wgsl */ `
+  let m = ${mExpr};
+  let maskAll = ${maskAllExpr};
+  if ((p.flags & 1u) == 0u) {
+    var mY = maskAll;
+    for (var i = 0u; i < p.f0Count; i++) {
+      let s = h_lo + wg_q[i];
+      let f = (wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
+      let r = f % ${mExpr};
+      let ox = wg_oxB[i];
+      mY &= (ox >> r) | (ox << (m - r));
+      if (mY == 0u) { break; }
+    }
+    return vec2(mY, mY);
+  }
+  var mY = vec2(maskAll, maskAll);
+  for (var i = 0u; i < p.f0Count; i++) {
+    let s = h_lo + wg_q[i];
+    let f = (wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu;
+    let r = f % ${mExpr};
+    let oxB = wg_oxB[i];
+    let t = select(vec2(wg_ox0[i], oxB), vec2(oxB, wg_ox1[i]), f >= 0x40000000u);
+    mY &= (t >> vec2(r)) | (t << vec2(m - r));
+    if ((mY.x | mY.y) == 0u) { break; }
+  }
+  return mY;
+`,
+  );
 }
 
 const COMMON_SHADER = /* wgsl */ `
@@ -119,6 +110,7 @@ struct Params {
   f0Count: u32, f1Count: u32, m0: u32, m1: u32,
   flags: u32, inv18_0: u32, pow18_0: u32, inv18_1: u32,
   pow18_1: u32, m01: u32, crt0: u32, crt1: u32,
+  f2Count: u32, m2: u32, pow18_2: u32, pad0: u32,
 }
 struct Filter {
   kLo: u32, kHi: u32, ox0: u32, ox1: u32,
@@ -146,7 +138,7 @@ const DELTA1 = ${DELTA1}u;
 const M31_1 = ${M31_1}u;
 const DELTA2 = ${DELTA2}u;
 const M31_2 = ${M31_2}u;
-const MAX_F = 24u;
+const MAX_F = 32u;
 
 var<workgroup> wg_q: array<u32, MAX_F>;
 var<workgroup> wg_c1: array<u32, MAX_F>;
@@ -157,6 +149,11 @@ var<workgroup> wg_oxB: array<u32, MAX_F>;
 var<workgroup> wg_oz0: array<u32, MAX_F>;
 var<workgroup> wg_oz1: array<u32, MAX_F>;
 var<workgroup> wg_ozB: array<u32, MAX_F>;
+// Queue of h_lo whose primary mask survived, finished by the whole workgroup (see sweepKernel).
+var<workgroup> q_h: array<u32, 256>;
+var<workgroup> q_x: array<vec2<u32>, 256>;
+var<workgroup> q_n: atomic<u32>;
+var<workgroup> q_count: u32;
 
 // 32 x 32 -> 64 bit product as (lo, hi).
 fn mul32(a: u32, b: u32) -> vec2<u32> {
@@ -250,7 +247,7 @@ fn check(seed: vec2<u32>) {
 }
 
 fn prepare_wg(low: u32, lid: u32) {
-  let totalF = p.f0Count + p.f1Count;
+  let totalF = p.f0Count + p.f1Count + p.f2Count;
   if (lid < totalF) {
     let f = filters[lid];
     let t = add48(vec2(low, 0u), vec2(f.kLo, f.kHi));
@@ -347,7 +344,7 @@ fn eval_group_z(start: u32, count: u32, m: u32, halves: bool, h_lo: u32) -> vec2
   return mask;
 }
 
-fn test_y(low: u32, h_lo: u32, y: u32, z0: vec2<u32>, z1: vec2<u32>) {
+fn test_y(low: u32, h_lo: u32, y: u32, z0: vec2<u32>, z1: vec2<u32>, x2: vec2<u32>, z2: vec2<u32>) {
   let z = (y * M_13) & 0x1FFFu;
   let mZ0 = select(z0.y, z0.x, z < 4096u);
   if (p.m0 == 0u) {
@@ -361,6 +358,20 @@ fn test_y(low: u32, h_lo: u32, y: u32, z0: vec2<u32>, z1: vec2<u32>) {
       if (((mZ1 >> (z >> 9u)) & 1u) == 0u) { return; }
     } else {
       if (((mZ1 >> modM(z * p.pow18_1, p.m1)) & 1u) == 0u) { return; }
+    }
+  }
+  if (p.f2Count > 0u) {
+    let mX2 = select(x2.y, x2.x, y < 4096u);
+    if (p.m2 == 0u) {
+      if (((mX2 >> (y >> 9u)) & 1u) == 0u) { return; }
+    } else {
+      if (((mX2 >> modM(y * p.pow18_2, p.m2)) & 1u) == 0u) { return; }
+    }
+    let mZ2 = select(z2.y, z2.x, z < 4096u);
+    if (p.m2 == 0u) {
+      if (((mZ2 >> (z >> 9u)) & 1u) == 0u) { return; }
+    } else {
+      if (((mZ2 >> modM(z * p.pow18_2, p.m2)) & 1u) == 0u) { return; }
     }
   }
   let h_hi = (y * M_INV_13) & 0x1FFFu;
@@ -380,6 +391,15 @@ fn finish_hlo(low: u32, h_lo: u32, x0: vec2<u32>) {
   if (p.f1Count > 0u) {
     z1 = eval_group_z(p.f0Count, p.f1Count, p.m1, (p.flags & 2u) != 0u, h_lo);
     if ((z1.x | z1.y) == 0u) { return; }
+  }
+  var x2 = vec2(0u, 0u);
+  var z2 = vec2(0u, 0u);
+  if (p.f2Count > 0u) {
+    let f2Start = p.f0Count + p.f1Count;
+    x2 = eval_group_x(f2Start, p.f2Count, p.m2, (p.flags & 4u) != 0u, h_lo);
+    if ((x2.x | x2.y) == 0u) { return; }
+    z2 = eval_group_z(f2Start, p.f2Count, p.m2, (p.flags & 4u) != 0u, h_lo);
+    if ((z2.x | z2.y) == 0u) { return; }
   }
 
   for (var half = 0u; half < 2u; half++) {
@@ -407,7 +427,7 @@ fn finish_hlo(low: u32, h_lo: u32, x0: vec2<u32>) {
             let y1 = modM(v1 * p.inv18_1, mb);
             let yCrt = (y0 * p.crt0 + y1 * p.crt1) % m01;
             var y = yStart + (yCrt + m01 - yStart % m01) % m01;
-            for (; y < yEnd; y += m01) { test_y(low, h_lo, y, z0, z1); }
+            for (; y < yEnd; y += m01) { test_y(low, h_lo, y, z0, z1, x2, z2); }
           }
         }
       } else {
@@ -420,7 +440,7 @@ fn finish_hlo(low: u32, h_lo: u32, x0: vec2<u32>) {
           var y = yStart + (y0 + ma - yStart % ma) % ma;
           for (; y < yEnd; y += ma) {
             if (!hasTop || ((x1.x >> (y >> 9u)) & 1u) != 0u) {
-              test_y(low, h_lo, y, z0, z1);
+              test_y(low, h_lo, y, z0, z1, x2, z2);
             }
           }
         }
@@ -444,14 +464,14 @@ fn finish_hlo(low: u32, h_lo: u32, x0: vec2<u32>) {
             b1 &= b1 - 1u;
             let y1 = modM(v1 * p.inv18_1, mb);
             var y = bStart + (y1 + mb - bStart % mb) % mb;
-            for (; y < bEnd; y += mb) { test_y(low, h_lo, y, z0, z1); }
+            for (; y < bEnd; y += mb) { test_y(low, h_lo, y, z0, z1, x2, z2); }
           }
         }
       } else {
         while (blocks != 0u) {
           let b = blockLo + firstTrailingBit(blocks);
           blocks &= blocks - 1u;
-          for (var y = b << 9u; y < (b + 1u) << 9u; y++) { test_y(low, h_lo, y, z0, z1); }
+          for (var y = b << 9u; y < (b + 1u) << 9u; y++) { test_y(low, h_lo, y, z0, z1, x2, z2); }
         }
       }
     }
@@ -467,65 +487,20 @@ const ENTRY_SHADERS: Record<string, string> = {
   main_5: oddKernel('5u', '0x1Fu', 'main_5'),
   main_3: oddKernel('3u', '0x7u', 'main_3'),
   main_odd: oddKernel('p.m0', '((1u << p.m0) - 1u)', 'main_odd'),
-  main_top16: /* wgsl */ `
-@compute @workgroup_size(128)
-fn main_top16(@builtin(workgroup_id) wgid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  let li = wgid.y;
-  if (li >= p.lowCount) { return; }
-  let low = lows[li];
-  prepare_wg(low, lid.x);
-  workgroupBarrier();
-
-  let n0 = p.f0Count;
-  let totalThreads = p.groupsPerLow * 128u;
-  let tid = wgid.x * 128u + lid.x;
-  let perThread = 32768u / totalThreads;
-  let hStart = tid * perThread;
-  let hEnd = hStart + perThread;
-
-  if (n0 >= 3u) {
-    let q0 = wg_q[0]; let c0 = wg_c1[0]; let ox0 = wg_oxB[0];
-    let q1 = wg_q[1]; let c1 = wg_c1[1]; let ox1 = wg_oxB[1];
-    let q2 = wg_q[2]; let c2 = wg_c1[2]; let ox2 = wg_oxB[2];
-    for (var h_lo = hStart; h_lo < hEnd; h_lo++) {
-      let s0 = h_lo + q0;
-      let t0 = ((c0 + select(0u, DELTA1, s0 >= 0x8000u) + ((s0 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
-      var mY = ((ox0 >> t0) | (ox0 << (16u - t0))) & 0xFFFFu;
-
-      let s1 = h_lo + q1;
-      let t1 = ((c1 + select(0u, DELTA1, s1 >= 0x8000u) + ((s1 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
-      mY &= (ox1 >> t1) | (ox1 << (16u - t1));
-      if (mY == 0u) { continue; }
-
-      let s2 = h_lo + q2;
-      let t2 = ((c2 + select(0u, DELTA1, s2 >= 0x8000u) + ((s2 & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
-      mY &= (ox2 >> t2) | (ox2 << (16u - t2));
-      if (mY == 0u) { continue; }
-
-      for (var i = 3u; i < n0; i++) {
-        let s = h_lo + wg_q[i];
-        let t = ((wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
-        let ox = wg_oxB[i];
-        mY &= (ox >> t) | (ox << (16u - t));
-        if (mY == 0u) { break; }
-      }
-      if (mY != 0u) { finish_hlo(low, h_lo, vec2(mY, mY)); }
-    }
-  } else {
-    for (var h_lo = hStart; h_lo < hEnd; h_lo++) {
-      var mY = 0xFFFFu;
-      for (var i = 0u; i < n0; i++) {
-        let s = h_lo + wg_q[i];
-        let t = ((wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
-        let ox = wg_oxB[i];
-        mY &= (ox >> t) | (ox << (16u - t));
-        if (mY == 0u) { break; }
-      }
-      if (mY != 0u) { finish_hlo(low, h_lo, vec2(mY, mY)); }
-    }
+  main_top16: sweepKernel(
+    'main_top16',
+    /* wgsl */ `
+  var mY = 0xFFFFu;
+  for (var i = 0u; i < p.f0Count; i++) {
+    let s = h_lo + wg_q[i];
+    let t = ((wg_c1[i] + select(0u, DELTA1, s >= 0x8000u) + ((s & 0x7FFFu) ^ 0x5DEEu) * M31_1) & 0x7FFFFFFFu) >> 27u;
+    let ox = wg_oxB[i];
+    mY &= (ox >> t) | (ox << (16u - t));
+    if (mY == 0u) { break; }
   }
-}
+  return vec2(mY, mY);
 `,
+  ),
   main_scan: /* wgsl */ `
 // Fallback scan when no linear filter clues exist (e.g. only triangular monuments).
 @compute @workgroup_size(64)
@@ -544,19 +519,294 @@ fn main_scan(@builtin(global_invocation_id) gid: vec3<u32>) {
 `,
 };
 
+const BIOME_SHADER = /* wgsl */ `
+struct BiomeParams {
+  lowCount: u32,
+  numStages: u32,
+  maxMisses: u32,
+  capacity: u32,
+}
+
+@group(0) @binding(0) var<uniform> bp: BiomeParams;
+@group(0) @binding(1) var<storage, read> lows: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read> plan: array<u32>;
+@group(0) @binding(3) var<storage, read_write> found: array<atomic<u32>>;
+
+const GOLDEN = vec2<u32>(0x7F4A7C15u, 0x9E3779B9u);
+const SILVER = vec2<u32>(0xF3BCC909u, 0x6A09E667u);
+const STAF1  = vec2<u32>(0x1CE4E5B9u, 0xBF58476Du);
+const STAF2  = vec2<u32>(0x133111EBu, 0x94D049BBu);
+const INV_2P24 = 5.960464477539063e-8;
+
+// 32 threads * 64 u32s (256 packed bytes per thread) = 8 KB SRAM, bank-conflict-free strided by lid.
+var<workgroup> wg_perm: array<u32, 2048>;
+
+fn mul32(a: u32, b: u32) -> vec2<u32> {
+  let al = a & 0xFFFFu; let ah = a >> 16u; let bl = b & 0xFFFFu; let bh = b >> 16u;
+  let ll = al * bl; let lh = al * bh; let hl = ah * bl;
+  let mid = (ll >> 16u) + (lh & 0xFFFFu) + (hl & 0xFFFFu);
+  return vec2((ll & 0xFFFFu) | (mid << 16u), ah * bh + (lh >> 16u) + (hl >> 16u) + (mid >> 16u));
+}
+
+fn u64_add(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+  let lo = a.x + b.x;
+  return vec2(lo, a.y + b.y + select(0u, 1u, lo < a.x));
+}
+
+fn u64_mul(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+  let p = mul32(a.x, b.x);
+  return vec2(p.x, p.y + a.x * b.y + a.y * b.x);
+}
+
+fn u64_rotl_lt32(v: vec2<u32>, k: u32) -> vec2<u32> {
+  let r = 32u - k;
+  return vec2((v.x << k) | (v.y >> r), (v.y << k) | (v.x >> r));
+}
+
+fn u64_rotl_49(v: vec2<u32>) -> vec2<u32> {
+  return vec2((v.y << 17u) | (v.x >> 15u), (v.x << 17u) | (v.y >> 15u));
+}
+
+fn u64_shl21(v: vec2<u32>) -> vec2<u32> {
+  return vec2(v.x << 21u, (v.y << 21u) | (v.x >> 11u));
+}
+
+fn u64_shr(v: vec2<u32>, k: u32) -> vec2<u32> {
+  return vec2((v.x >> k) | (v.y << (32u - k)), v.y >> k);
+}
+
+fn mix_stafford(z0: vec2<u32>) -> vec2<u32> {
+  var z = u64_mul(z0 ^ u64_shr(z0, 30u), STAF1);
+  z = u64_mul(z ^ u64_shr(z, 27u), STAF2);
+  return z ^ u64_shr(z, 31u);
+}
+
+struct Xoro { s0: vec2<u32>, s1: vec2<u32> }
+
+fn xoro_new(lo: vec2<u32>, hi: vec2<u32>) -> Xoro {
+  if ((lo.x | lo.y | hi.x | hi.y) == 0u) { return Xoro(GOLDEN, SILVER); }
+  return Xoro(lo, hi);
+}
+
+fn xoro_from_seed(seed: vec2<u32>) -> Xoro {
+  let lo = seed ^ SILVER;
+  return xoro_new(mix_stafford(lo), mix_stafford(u64_add(lo, GOLDEN)));
+}
+
+fn xoro_next_long(r: ptr<function, Xoro>) -> vec2<u32> {
+  let lo = (*r).s0;
+  var hi = (*r).s1;
+  let out = u64_add(u64_rotl_lt32(u64_add(lo, hi), 17u), lo);
+  hi = hi ^ lo;
+  (*r).s0 = u64_rotl_49(lo) ^ hi ^ u64_shl21(hi);
+  (*r).s1 = u64_rotl_lt32(hi, 28u);
+  return out;
+}
+
+fn xoro_next_int_small(r: ptr<function, Xoro>, bound: u32) -> u32 {
+  var x = xoro_next_long(r).x;
+  var lo = x * bound;
+  if (lo < bound) {
+    let thresh = (0u - bound) % bound;
+    while (lo < thresh) {
+      x = xoro_next_long(r).x;
+      lo = x * bound;
+    }
+  }
+  return (((x >> 16u) * bound) + (((x & 0xFFFFu) * bound) >> 16u)) >> 16u;
+}
+
+fn fade(t: f32) -> f32 {
+  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+fn grad_dot(hash: u32, x: f32, y: f32, z: f32) -> f32 {
+  var h = hash & 15u;
+  let hHi = select(select(0u, 9u, h == 13u), select(1u, 11u, h == 15u), h >= 14u);
+  h = select(h, hHi, h >= 12u);
+  let u = select(y, x, h < 8u);
+  let v = select(z, y, h < 4u);
+  return select(u, -u, (h & 1u) != 0u) + select(v, -v, (h & 2u) != 0u);
+}
+
+fn perm_get(lid: u32, idx: u32) -> u32 {
+  let i = idx & 255u;
+  return (wg_perm[(i >> 2u) * 32u + lid] >> ((i & 3u) * 8u)) & 0xFFu;
+}
+
+struct OctOff {
+  xo_i: u32, xo_f: f32, fy: u32, dy: f32,
+  dy1: f32, v: f32, zo_i: u32, zo_f: f32,
+}
+
+fn init_perm_wg(r: ptr<function, Xoro>, lid: u32) -> OctOff {
+  let vx = xoro_next_long(r);
+  let vy = xoro_next_long(r);
+  let vz = xoro_next_long(r);
+  let dy = f32(vy.y & 0x00FFFFFFu) * INV_2P24;
+  for (var w = 0u; w < 64u; w++) {
+    wg_perm[w * 32u + lid] = 0x03020100u + w * 0x04040404u;
+  }
+  for (var i = 0u; i < 255u; i++) {
+    let j = xoro_next_int_small(r, 256u - i);
+    let k = i + j;
+    let wi = (i >> 2u) * 32u + lid;
+    let wk = (k >> 2u) * 32u + lid;
+    let si = (i & 3u) * 8u;
+    let sk = (k & 3u) * 8u;
+    let vi = (wg_perm[wi] >> si) & 0xFFu;
+    let vk = (wg_perm[wk] >> sk) & 0xFFu;
+    wg_perm[wi] = (wg_perm[wi] & ~(0xFFu << si)) | (vk << si);
+    wg_perm[wk] = (wg_perm[wk] & ~(0xFFu << sk)) | (vi << sk);
+  }
+  return OctOff(
+    vx.y >> 24u, f32(vx.y & 0x00FFFFFFu) * INV_2P24,
+    vy.y >> 24u, dy, dy - 1.0, fade(dy),
+    vz.y >> 24u, f32(vz.y & 0x00FFFFFFu) * INV_2P24,
+  );
+}
+
+fn eval_perm_wg(lid: u32, off: OctOff, xi: u32, xf: f32, zi: u32, zf: f32) -> f32 {
+  var dx = xf + off.xo_f;
+  var fx = xi + off.xo_i;
+  if (dx >= 1.0) { dx -= 1.0; fx += 1u; }
+  var dz = zf + off.zo_f;
+  var fz = zi + off.zo_i;
+  if (dz >= 1.0) { dz -= 1.0; fz += 1u; }
+  let a = perm_get(lid, fx) + off.fy;
+  let b = perm_get(lid, fx + 1u) + off.fy;
+  let aa = perm_get(lid, a) + fz;
+  let ab = perm_get(lid, a + 1u) + fz;
+  let ba = perm_get(lid, b) + fz;
+  let bb = perm_get(lid, b + 1u) + fz;
+  let u = fade(dx);
+  let w = fade(dz);
+  let dx1 = dx - 1.0;
+  let dz1 = dz - 1.0;
+  let dy = off.dy;
+  let dy1 = off.dy1;
+  let v = off.v;
+  let x00 = mix(grad_dot(perm_get(lid, aa), dx, dy, dz), grad_dot(perm_get(lid, ba), dx1, dy, dz), u);
+  let x10 = mix(grad_dot(perm_get(lid, ab), dx, dy1, dz), grad_dot(perm_get(lid, bb), dx1, dy1, dz), u);
+  let x01 = mix(grad_dot(perm_get(lid, aa + 1u), dx, dy, dz1), grad_dot(perm_get(lid, ba + 1u), dx1, dy, dz1), u);
+  let x11 = mix(grad_dot(perm_get(lid, ab + 1u), dx, dy1, dz1), grad_dot(perm_get(lid, bb + 1u), dx1, dy1, dz1), u);
+  return mix(mix(x00, x10, v), mix(x01, x11, v), w);
+}
+
+fn sample_ok_gpu(boundsBase: u32, i: u32, q: i32, pad: i32, isRidge: bool) -> bool {
+  let b = boundsBase + i * 8u;
+  let lo0 = bitcast<i32>(plan[b]);
+  let hi0 = bitcast<i32>(plan[b + 1u]);
+  if (q >= lo0 - pad && q <= hi0 + pad) { return true; }
+  if (!isRidge) { return false; }
+  for (var j = 1u; j < 4u; j++) {
+    let lo = bitcast<i32>(plan[b + j * 2u]);
+    let hi = bitcast<i32>(plan[b + j * 2u + 1u]);
+    if (lo > hi) { break; }
+    if (q >= lo - pad && q <= hi + pad) { return true; }
+  }
+  return false;
+}
+
+@compute @workgroup_size(32)
+fn main_biomes(@builtin(workgroup_id) wgid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let li = wgid.y;
+  if (li >= bp.lowCount) { return; }
+  let high16 = wgid.x * 32u + lid.x;
+  let low = lows[li];
+  let seed = vec2<u32>(low.x, (low.y & 0xFFFFu) | (high16 << 16u));
+
+  var wr = xoro_from_seed(seed);
+  let base0 = xoro_next_long(&wr);
+  let base1 = xoro_next_long(&wr);
+
+  var acc: array<f32, 64>;
+  var pos = 4u;
+  for (var si = 0u; si < bp.numStages; si++) {
+    let dim = plan[pos];
+    let h0 = vec2<u32>(plan[pos + 1u], plan[pos + 2u]);
+    let h1 = vec2<u32>(plan[pos + 3u], plan[pos + 4u]);
+    let numOct = plan[pos + 5u];
+    let numAct = plan[pos + 6u];
+    let shiftPad = i32(plan[pos + 7u]);
+    let prefOcts = plan[pos + 8u];
+    let prefRem = i32(plan[pos + 9u]);
+    let isRidge = dim == 4u;
+
+    let octBase = pos + 10u;
+    let boundsBase = octBase + numOct * 6u;
+    let coordsBase = boundsBase + numAct * 8u;
+
+    var nr = xoro_new(h0 ^ base0, h1 ^ base1);
+    let fa0 = xoro_next_long(&nr);
+    let fa1 = xoro_next_long(&nr);
+    let fb0 = xoro_next_long(&nr);
+    let fb1 = xoro_next_long(&nr);
+
+    for (var i = 0u; i < numAct; i++) { acc[i] = 0.0; }
+
+    for (var k = 0u; k < numOct; k++) {
+      let ob = octBase + k * 6u;
+      let oh0 = vec2<u32>(plan[ob], plan[ob + 1u]);
+      let oh1 = vec2<u32>(plan[ob + 2u], plan[ob + 3u]);
+      let w = bitcast<f32>(plan[ob + 4u]);
+      let rowBase = coordsBase + k * numAct * 8u;
+
+      var ra = xoro_new(oh0 ^ fa0, oh1 ^ fa1);
+      let offA = init_perm_wg(&ra, lid.x);
+      for (var i = 0u; i < numAct; i++) {
+        let cb = rowBase + i * 8u;
+        acc[i] += w * eval_perm_wg(lid.x, offA, plan[cb], bitcast<f32>(plan[cb + 1u]), plan[cb + 2u], bitcast<f32>(plan[cb + 3u]));
+      }
+
+      var rb = xoro_new(oh0 ^ fb0, oh1 ^ fb1);
+      let offB = init_perm_wg(&rb, lid.x);
+      let checkNow = (prefOcts > 0u && k + 1u == prefOcts) || (k + 1u == numOct);
+      if (checkNow) {
+        let pad = select(shiftPad + prefRem, shiftPad, k + 1u == numOct);
+        var misses = 0u;
+        for (var i = 0u; i < numAct; i++) {
+          let cb = rowBase + i * 8u + 4u;
+          let val = acc[i] + w * eval_perm_wg(lid.x, offB, plan[cb], bitcast<f32>(plan[cb + 1u]), plan[cb + 2u], bitcast<f32>(plan[cb + 3u]));
+          acc[i] = val;
+          if (!sample_ok_gpu(boundsBase, i, i32(val * 10000.0), pad, isRidge)) {
+            misses++;
+            if (misses > bp.maxMisses) { return; }
+          }
+        }
+      } else {
+        for (var i = 0u; i < numAct; i++) {
+          let cb = rowBase + i * 8u + 4u;
+          acc[i] += w * eval_perm_wg(lid.x, offB, plan[cb], bitcast<f32>(plan[cb + 1u]), plan[cb + 2u], bitcast<f32>(plan[cb + 3u]));
+        }
+      }
+    }
+    pos = coordsBase + numOct * numAct * 8u;
+  }
+
+  let idx = atomicAdd(&found[0], 1u);
+  if (idx < bp.capacity) {
+    atomicStore(&found[1u + idx], (li << 16u) | high16);
+  }
+}
+`;
+
 /**
- * Page code: answers `seed-gpu` messages ({ id, job }) with ({ id, seeds }) or ({ id, error }).
- * Pipelines and static job buffers are cached across low-part batches to minimize overhead.
+ * Page code: answers `seed-gpu` messages ({ id, job }) with ({ id, seeds/hits }) or ({ id, error }).
+ * Pipelines and static job buffers are cached across batches to minimize overhead.
  */
 export const GPU_PAGE = `
 const { ipcRenderer } = require('electron');
 const COMMON_SHADER = ${JSON.stringify(COMMON_SHADER)};
 const ENTRY_SHADERS = ${JSON.stringify(ENTRY_SHADERS)};
+const BIOME_SHADER = ${JSON.stringify(BIOME_SHADER)};
 const CAPACITY = 1 << 16;
+const BIOME_CAPACITY = CAPACITY * 2;
 const MAX_Y_GROUPS = 32768;
 const SCAN_PER_DISPATCH = 1 << 18;
 let gpu;
 let cached = null;
+let cachedBiome = null;
 let lowsBuf = null;
 let lowsCap = 0;
 
@@ -565,7 +815,8 @@ async function setup() {
   if (!adapter) return null;
   const device = await adapter.requestDevice();
   const S = GPUBufferUsage.STORAGE;
-  const uniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const uniform = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const biomeUniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const found = device.createBuffer({ size: 4 + 8 * CAPACITY, usage: S | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
   const read = device.createBuffer({ size: 4 + 8 * CAPACITY, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
   const info = adapter.info ?? {};
@@ -573,6 +824,7 @@ async function setup() {
     device,
     pipelines: new Map(),
     uniform,
+    biomeUniform,
     found,
     read,
     name: info.description || info.device || info.vendor || 'GPU',
@@ -582,7 +834,7 @@ async function setup() {
 async function getPipeline(entry) {
   let pipe = gpu.pipelines.get(entry);
   if (!pipe) {
-    const code = COMMON_SHADER + ENTRY_SHADERS[entry];
+    const code = entry === 'main_biomes' ? BIOME_SHADER : COMMON_SHADER + ENTRY_SHADERS[entry];
     pipe = await gpu.device.createComputePipelineAsync({
       layout: 'auto',
       compute: { module: gpu.device.createShaderModule({ code }), entryPoint: entry },
@@ -594,7 +846,7 @@ async function getPipeline(entry) {
 
 function createStorage(data) {
   const { device } = gpu;
-  const array = data.length ? Uint32Array.from(data) : new Uint32Array(8);
+  const array = data.length ? (data instanceof Uint32Array ? data : Uint32Array.from(data)) : new Uint32Array(8);
   const buf = device.createBuffer({ size: Math.max(32, array.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(buf, 0, array);
   return buf;
@@ -618,6 +870,19 @@ function ensureJobBuffers(job) {
   return cached;
 }
 
+function ensureBiomePlan(job) {
+  if (cachedBiome && cachedBiome.id === job.id) return cachedBiome;
+  cachedBiome?.plan.destroy();
+  const planArr = job.plan instanceof Uint32Array ? job.plan : Uint32Array.from(job.plan);
+  cachedBiome = {
+    id: job.id,
+    numStages: planArr[0] || 0,
+    maxMisses: planArr[1] || 0,
+    plan: createStorage(planArr),
+  };
+  return cachedBiome;
+}
+
 function ensureLowsBuffer(count) {
   if (lowsBuf && lowsCap >= count) return lowsBuf;
   lowsBuf?.destroy();
@@ -626,12 +891,49 @@ function ensureLowsBuffer(count) {
   return lowsBuf;
 }
 
+async function runBiomes(job) {
+  const lowsArr = job.lows instanceof Uint32Array ? job.lows : Uint32Array.from(job.lows);
+  const lowCount = lowsArr.length >> 1;
+  if (!lowCount) return { hits: [], overflow: false };
+  const { device, biomeUniform, found, read } = gpu;
+  const pipeline = await getPipeline('main_biomes');
+  const bp = ensureBiomePlan(job);
+  if (!bp.numStages) return { hits: [], overflow: true };
+  const lBuf = ensureLowsBuffer(lowsArr.length);
+  device.queue.writeBuffer(lBuf, 0, lowsArr);
+  device.queue.writeBuffer(biomeUniform, 0, new Uint32Array([lowCount, bp.numStages, bp.maxMisses, BIOME_CAPACITY]));
+  device.queue.writeBuffer(found, 0, new Uint32Array(1));
+  const bind = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: biomeUniform } },
+      { binding: 1, resource: { buffer: lBuf } },
+      { binding: 2, resource: { buffer: bp.plan } },
+      { binding: 3, resource: { buffer: found } },
+    ],
+  });
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bind);
+  pass.dispatchWorkgroups(2048, lowCount);
+  pass.end();
+  enc.copyBufferToBuffer(found, 0, read, 0, 4 + 4 * BIOME_CAPACITY);
+  device.queue.submit([enc.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const out = new Uint32Array(read.getMappedRange().slice(0));
+  read.unmap();
+  const total = out[0];
+  const count = Math.min(total, BIOME_CAPACITY);
+  return { hits: Array.from(out.subarray(1, 1 + count)), overflow: total > BIOME_CAPACITY };
+}
+
 async function run(job) {
   if (!job.lows.length) return [];
   const { device, uniform, found, read } = gpu;
   const pipeline = await getPipeline(job.entry);
   const jb = ensureJobBuffers(job);
-  const params = new Uint32Array(16);
+  const params = new Uint32Array(20);
   params.set(job.params);
   params[3] = CAPACITY;
   device.queue.writeBuffer(found, 0, new Uint32Array(1));
@@ -705,7 +1007,12 @@ ipcRenderer.on('seed-gpu', async (_event, { id, job }) => {
   try {
     gpu ??= await setup();
     if (!gpu) return ipcRenderer.send('seed-gpu', { id, error: 'No GPU' });
-    ipcRenderer.send('seed-gpu', { id, name: gpu.name, seeds: job ? await run(job) : [] });
+    if (!job) return ipcRenderer.send('seed-gpu', { id, name: gpu.name, seeds: [] });
+    if (job.kind === 'biomes') {
+      const res = await runBiomes(job);
+      return ipcRenderer.send('seed-gpu', { id, name: gpu.name, ...res });
+    }
+    ipcRenderer.send('seed-gpu', { id, name: gpu.name, seeds: await run(job) });
   } catch (error) {
     ipcRenderer.send('seed-gpu', { id, error: String(error?.message ?? error) });
   }

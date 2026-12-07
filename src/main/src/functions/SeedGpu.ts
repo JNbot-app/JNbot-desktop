@@ -6,13 +6,17 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { GPU_PAGE } from '../workers/bot/seedFinder/gpuPage';
-import type { GpuJob } from '../workers/bot/seedFinder/gpuJob';
+import type { GpuRequest } from '../workers/bot/seedFinder/gpuJob';
 
 export interface GpuReply {
   /** The adapter's name. */
   name?: string;
-  /** Seeds found, as (lo, hi) pairs of their low 48 bits. */
+  /** Structure seeds found, as (lo, hi) pairs of their low 48 bits. */
   seeds?: number[];
+  /** Biome pre-filter survivors, packed as (lowIdx << 16) | high16. */
+  hits?: number[];
+  /** True when the GPU survivor buffer filled up and the batch should be split. */
+  overflow?: boolean;
   error?: string;
 }
 
@@ -57,7 +61,7 @@ function open(): Promise<BrowserWindow> {
 }
 
 /** Runs one range of a GPU job, or with `null` only says whether there is a GPU. */
-export async function runSeedGpu(job: (GpuJob & { lows: Uint32Array | number[] }) | null): Promise<GpuReply> {
+export async function runSeedGpu(job: GpuRequest | null): Promise<GpuReply> {
   if (!BrowserWindow) return { error: 'No GPU in this build.' };
   clearTimeout(idle);
   try {

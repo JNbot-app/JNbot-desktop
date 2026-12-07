@@ -14,7 +14,6 @@ import { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { logText } from '../../../common/logText';
 import { runSeedGpu } from './SeedGpu';
-import type { GpuJob } from '../workers/bot/seedFinder/gpuJob';
 
 /** Hard cap on stored cooldowns to stop a script from spamming new ones. */
 const MAX_COOLDOWNS = 10;
@@ -821,7 +820,7 @@ class BotEvents_ {
   }
 
   /** A range of the seed finder's GPU search (null: is there a GPU). */
-  SEED_GPU(job: (GpuJob & { lows: Uint32Array | number[] }) | null) {
+  SEED_GPU(job: Parameters<typeof runSeedGpu>[0]) {
     return runSeedGpu(job);
   }
 

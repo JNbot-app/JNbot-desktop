@@ -11,15 +11,16 @@ export interface GpuClue {
   chunks: [number, number][];
 }
 
-/** The parts of a job that stay the same for every range of low parts. */
+/** The parts of a structure job that stay the same for every range of low parts. */
 export interface GpuJob {
+  kind?: 'structures';
   /** Monotonic job id so gpuPage.ts can cache static GPU buffers across low-part batches. */
   id: number;
   /** Compute shader entry point for this job's primary filter group. */
   entry: string;
-  /** 16 u32 uniform parameters (lowCount, groupsPerLow, capacity are filled per batch). */
+  /** 20 u32 uniform parameters (lowCount, groupsPerLow, capacity are filled per batch). */
   params: number[];
-  /** Primary then secondary filter clues: 8 u32s each (kLo, kHi, ox0, ox1, oz0, oz1, oxBoth, ozBoth). */
+  /** Primary, secondary, then tertiary filter clues: 8 u32s each (kLo, kHi, ox0, ox1, oz0, oz1, oxBoth, ozBoth). */
   filters: number[];
   /** All clues for full verification: 4 u32s each (range | tri<<31, 0, firstRegion, regionCount). */
   clues: number[];
@@ -29,14 +30,32 @@ export interface GpuJob {
   offsets: number[];
 }
 
+/** A batch of candidate low 48-bit seeds to pre-filter against overworld biomes on the GPU. */
+export interface BiomeGpuJob {
+  kind: 'biomes';
+  /** Monotonic job id so gpuPage.ts caches the biome plan buffer across low48 batches. */
+  id: number;
+  /** Flat u32 plan exported by Rust `BiomeCheck::gpuPlan()`. */
+  plan: Uint32Array | number[];
+  /** Candidate low 48-bit seeds packed as (lo32, hi16) u32 pairs. */
+  lows: Uint32Array | number[];
+}
+
+export type GpuRequest = (GpuJob & { lows: Uint32Array | number[] }) | BiomeGpuJob;
+
 const MASK = (1n << 48n) - 1n;
 /** High parts one invocation checks in fallback scan mode (when no linear filter clues exist). */
 const SCAN_SLICE = 2048;
 const MAX_F0 = 16;
 const MAX_F1 = 8;
+const MAX_F2 = 8;
 const SPECIALIZED_MODS = new Set([25, 13, 11, 5, 3]);
 
 let nextJobId = 1;
+
+export function nextGpuJobId(): number {
+  return nextJobId++;
+}
 
 const range = ({ spacing, separation }: Placement) => spacing - separation;
 
@@ -192,6 +211,15 @@ export function gpuJob(all: GpuClue[]): GpuJob {
 
   const groups = new Map<number, Group>();
   const addFilter = (m: number, f: Filter) => {
+    const maskAll = m > 0 ? ((1 << m) - 1) >>> 0 : 0xffff;
+    if (
+      (f.ox0 & maskAll) === maskAll &&
+      (f.ox1 & maskAll) === maskAll &&
+      (f.oz0 & maskAll) === maskAll &&
+      (f.oz1 & maskAll) === maskAll
+    ) {
+      return;
+    }
     let g = groups.get(m);
     if (!g) {
       const pow18 = m > 0 ? Number((1n << 18n) % BigInt(m)) : 1;
@@ -221,7 +249,7 @@ export function gpuJob(all: GpuClue[]): GpuJob {
 
   if (!groups.size) {
     const slices = Math.ceil(2 ** 28 / SCAN_SLICE);
-    const params = [0, 1, ordered.length, 0, 0, 0, slices, SCAN_SLICE, 0, 0, 0, 0, 0, 0, 0, 0];
+    const params = [0, 1, ordered.length, 0, 0, 0, slices, SCAN_SLICE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     return { id, entry: 'main_scan', params, filters: [], clues, regions, offsets };
   }
 
@@ -232,29 +260,31 @@ export function gpuJob(all: GpuClue[]): GpuJob {
       (a, b) => popcount(a.oxBoth) - popcount(b.oxBoth) || popcount(a.ox0) - popcount(b.ox0) || popcount(a.ozBoth) - popcount(b.ozBoth),
     );
     if (g.m > 0) {
-      const sample = g.filters.slice(0, 4);
-      const avgBoth = sample.reduce((sum, f) => sum + popcount(f.oxBoth) / width, 0) / sample.length;
-      g.halves = avgBoth > 0.5;
+      const prodXBoth = g.filters.reduce((p, f) => p * (popcount(f.oxBoth) / width), 1);
+      g.halves = width * prodXBoth > 0.5;
     }
     let prodX = 1;
     let prodZ = 1;
     for (const f of g.filters.slice(0, MAX_F0)) {
       const dx = g.halves ? (popcount(f.ox0) + popcount(f.ox1) + 2 * popcount(f.oxBoth)) / (4 * width) : popcount(f.oxBoth) / width;
+      const dz = g.halves ? (popcount(f.oz0) + popcount(f.oz1) + 2 * popcount(f.ozBoth)) / (4 * width) : popcount(f.ozBoth) / width;
       prodX *= dx;
-      prodZ *= popcount(f.ozBoth) / width;
+      prodZ *= dz;
     }
-    const xSurv = Math.min(1, width * prodX);
-    const zSurv = Math.min(1, width * prodZ);
-    g.score = xSurv * zSurv * (1 / Math.sqrt(width));
+    const hSurv = 1 - Math.max(0, Math.min(1, 1 - prodX)) ** width;
+    g.score = prodX * prodZ * (0.25 + 0.75 * hSurv) * (1 / Math.sqrt(width));
   }
   ranked.sort((a, b) => a.score - b.score);
 
-  const primary = ranked[0];
-  const secondary = ranked.slice(1).find((g) => (primary.m > 0 && g.m > 0 ? gcd(primary.m, g.m) === 1 : true));
+  const primary = ranked.shift()!;
+  const secIdx = ranked.findIndex((g) => (primary.m > 0 && g.m > 0 ? gcd(primary.m, g.m) === 1 : true));
+  const secondary = secIdx >= 0 ? ranked.splice(secIdx, 1)[0] : undefined;
+  const tertiary = ranked[0];
 
   const f0 = primary.filters.slice(0, MAX_F0);
   const f1 = secondary ? secondary.filters.slice(0, MAX_F1) : [];
-  const filters = [...f0, ...f1].flatMap((f) => [f.kLo, f.kHi, f.ox0, f.ox1, f.oz0, f.oz1, f.oxBoth, f.ozBoth]);
+  const f2 = tertiary ? tertiary.filters.slice(0, MAX_F2) : [];
+  const filters = [...f0, ...f1, ...f2].flatMap((f) => [f.kLo, f.kHi, f.ox0, f.ox1, f.oz0, f.oz1, f.oxBoth, f.ozBoth]);
 
   let m01 = 0;
   let crt0 = 0;
@@ -265,7 +295,7 @@ export function gpuJob(all: GpuClue[]): GpuJob {
     crt1 = primary.m * modInv(primary.m % secondary.m, secondary.m);
   }
 
-  const flags = (primary.halves ? 1 : 0) | (secondary?.halves ? 2 : 0);
+  const flags = (primary.halves ? 1 : 0) | (secondary?.halves ? 2 : 0) | (tertiary?.halves ? 4 : 0);
   const entry = primary.m === 0 ? 'main_top16' : SPECIALIZED_MODS.has(primary.m) ? `main_${primary.m}` : 'main_odd';
   const params = [
     0,
@@ -284,6 +314,10 @@ export function gpuJob(all: GpuClue[]): GpuJob {
     m01,
     crt0,
     crt1,
+    f2.length,
+    tertiary ? tertiary.m : 0xffffffff,
+    tertiary?.pow18 ?? 1,
+    0,
   ];
   return { id, entry, params, filters, clues, regions, offsets };
 }

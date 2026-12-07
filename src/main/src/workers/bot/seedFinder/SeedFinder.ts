@@ -24,7 +24,7 @@
  */
 import type { Bot } from 'mineflayer';
 import { BiomeClues } from './biomeClues';
-import { THREADS, canFinish, crack, finish, type Candidate, type CrackRun, type Finisher, type GpuRunner, type SearchInput } from './cracker';
+import { canFinish, crack, finish, type Candidate, type CrackRun, type Finisher, type GpuRunner, type SearchInput } from './cracker';
 import { StructureClues, clueSets, hasBlocks, structureBits } from './structureClues';
 import { IDLE_SEED_FINDER, type AddedStructure, type SeedFinderState } from '../../../../../common/seedFinder';
 
@@ -53,17 +53,16 @@ const MAX_EARLY_SECONDS = 4 * 3600;
 const FLOOR_BITS = 128;
 /** Bedrock-only floor blocks (y -60..-63): ~32 chunks (~16k blocks) cannot be faked and break even Xoroshiro near-twins. */
 const MAX_FLOOR_BLOCKS = 16384;
-/** Most low parts whose top bits are checked at once: one per thread, as each takes a second or so. */
-const MAX_FINISH = THREADS;
+/**
+ * Most low parts of a set whose top bits are checked right after its search. A set without wrong
+ * structures holds the seed, but its chance matches explain as much: they tie, so all are checked
+ * (a moment each for biomes, a few ms for the hash or overworld bedrock).
+ */
+const MAX_FINISH = 256;
+/** Wrong structures the search gets past (see clueSets): low parts that explain fewer are chance matches. */
+const MAX_WRONG = 2;
 /** Most low parts shown when nothing finished them. */
 const MAX_PARTIAL = 64;
-/** Structure information that chance matches of a search set seldom explain: such low parts are checked at once. */
-const SURE_BITS = 44;
-/**
- * Low parts close to the seed (one chunk off in most regions) explain a few bits less than it, so
- * only the low parts within this of the best one are checked.
- */
-const TWIN_BITS = 3;
 /** Structure information that leaves one low part, without anything to check it. */
 const UNIQUE_BITS = 54;
 
@@ -383,30 +382,25 @@ export class SeedFinder {
         const sets = clueSets(clues, { hashed: canFinish(finisher), gpu: this.#gpu });
         const found = new Map<bigint, Candidate>();
         const checked = new Set<bigint>();
-        /** Most information a checked (rejected) low part explained: low parts explaining less are chance matches too. */
-        let rejected = 0;
         for (const [i, set] of sets.entries()) {
-          for (const candidate of await this.#search({ kind: 'structures', clues: set, all: clues }, i / sets.length, 1 / sets.length)) found.set(candidate.low, candidate);
+          const own = await this.#search({ kind: 'structures', clues: set, all: clues }, i / sets.length, 1 / sets.length);
+          for (const candidate of own) found.set(candidate.low, candidate);
           if (this.#stopped || this.#restart) break;
-          // Best first: a set's chance matches explain little beyond the set itself, the seed nearly
-          // everything. The last set checks the best ones anyway, in case many structures are wrong.
+          // The last set checks the best of all sets, in case many structures are wrong.
           const last = i === sets.length - 1;
-          const ranked = [...found.values()].filter((c) => !checked.has(c.low)).sort((a, b) => b.bits - a.bits);
-          const most = ranked[0]?.bits ?? 0;
-          const top = ranked.filter((c) => last || (c.bits >= SURE_BITS && c.bits >= rejected && c.bits > most - TWIN_BITS)).slice(0, MAX_FINISH);
+          const ranked = (last ? [...found.values()] : own).filter((c) => !checked.has(c.low)).sort((a, b) => b.bits - a.bits);
+          const top = ranked.filter((c) => last || c.hits >= clues.length - MAX_WRONG).slice(0, MAX_FINISH);
           top.forEach((c) => checked.add(c.low));
-          rejected = Math.max(rejected, ...top.map((c) => c.bits));
           const seeds = await this.#finish(finisher, top.map((c) => c.low));
           if (seeds.length) return { seeds, partial: [] };
-          const best = ranked[0];
+          const best = [...found.values()].reduce<Candidate | undefined>((a, c) => (!a || c.bits > a.bits ? c : a), undefined);
           // Every set holds the first one's seeds that explain all clues: later sets cannot do better.
           // Without a finisher, low bits that explain this much are the answer.
           if (best && (best.hits === clues.length || (!canFinish(finisher) && best.bits >= UNIQUE_BITS))) break;
         }
         if (!this.#stopped && !this.#restart) {
-          // Two wrong structures can leave too little to rank the seed above chance matches: check
-          // every low part that explains all but two, best first.
-          const rest = [...found.values()].filter((c) => !checked.has(c.low) && c.hits >= clues.length - 2).sort((a, b) => b.bits - a.bits);
+          // Low parts a set had too many of to check at once.
+          const rest = [...found.values()].filter((c) => !checked.has(c.low) && c.hits >= clues.length - MAX_WRONG).sort((a, b) => b.bits - a.bits);
           const seeds = await this.#finish(finisher, rest.map((c) => c.low));
           if (seeds.length) return { seeds, partial: [] };
         }
@@ -437,7 +431,7 @@ export class SeedFinder {
   /** Full seeds of these low parts (none without a finisher). */
   async #finish(finisher: Finisher, lows: bigint[]): Promise<bigint[]> {
     if (!canFinish(finisher) || !lows.length || this.#stopped) return [];
-    const run = finish(finisher, lows, (left) => this.#update({ candidates: left || undefined }, false));
+    const run = finish(finisher, lows, (left) => this.#update({ candidates: left || undefined }, false), this.#gpu ? this.#gpuRunner : undefined);
     this.#run = run;
     this.#update({ candidates: lows.length });
     try {

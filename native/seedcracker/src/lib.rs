@@ -145,6 +145,17 @@ mod wasm {
         pub fn seeds(&self, low48: u64) -> Vec<i64> {
             self.0.seeds(low48)
         }
+
+        /// Exact verification of GPU-filtered candidate top 16-bit values for this low 48-bit seed.
+        pub fn verify(&self, low48: u64, highs: &[u32]) -> Vec<i64> {
+            self.0.verify(low48, highs)
+        }
+
+        /// Precomputed unshifted biome pre-filter stages for the WebGPU compute kernel.
+        #[wasm_bindgen(js_name = gpuPlan)]
+        pub fn gpu_plan(&self) -> Vec<u32> {
+            self.0.gpu_plan()
+        }
     }
 
     /// Full seeds with these low 48 bits whose hash is the one the server sent.
