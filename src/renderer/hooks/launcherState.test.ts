@@ -62,6 +62,27 @@ describe('launcherStateReducer', () => {
     });
   });
 
+  test('never moves the download bar backwards', () => {
+    const progress = (value: number) => ({
+      type: 'progress' as const,
+      payload: {
+        bridgeInstanceId: 'launch-a',
+        name: 'installDependencies',
+        progress: value,
+        total: 100,
+        state: 'running',
+      },
+    });
+    let state = launcherStateReducer(
+      { kind: 'starting', bridgeInstanceId: 'launch-a' },
+      progress(50),
+    );
+    state = launcherStateReducer(state, progress(30));
+    expect(state).toMatchObject({ kind: 'downloading', percent: 50 });
+    state = launcherStateReducer(state, progress(70));
+    expect(state).toMatchObject({ kind: 'downloading', percent: 70 });
+  });
+
   test('ignores status and progress from older processes', () => {
     const running = { kind: 'running', bridgeInstanceId: 'launch-b' } as const;
     expect(

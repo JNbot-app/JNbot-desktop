@@ -1,88 +1,87 @@
 import { createFork, type Task, type TaskContext } from '@xmcl/task';
 
-interface TaskProgress {
-  name: string;
-  progress: number;
-  total: number;
-  from?: string;
-  to?: string;
-  path: string;
-  state: string;
-}
-
-/** Progress updates per run are capped to this rate; a download fires thousands. */
+/** Progress updates are capped to this rate; a download fires thousands. */
 const PROGRESS_INTERVAL_MS = 100;
+/** A task with no activity for this long is cancelled instead of hanging forever. */
+const STALL_TIMEOUT_MS = 2 * 60_000;
 
 export class TaskRunner {
+  /**
+   * Tasks run per channel. Tasks running at the same time (Java and game
+   * files) are reported as one, or the bar jumps between their percentages.
+   */
+  private readonly tasks = new Map<string, Task<unknown>[]>();
+  private lastSent = 0;
+
   constructor(
     private readonly onProgress: (event: string, data: unknown) => void
   ) {}
 
-  async run<T>(task: Task<T>, channel: string): Promise<T> {
-    const fork = createFork();
-
-    const toProgress = (t: Task<unknown>): TaskProgress => ({
-      name: t.name,
-      progress: t.progress,
-      total: t.total,
-      from: t.from,
-      to: t.to,
-      path: t.path,
-      state: String(t.state),
+  private report(channel: string, latest: Task<unknown>, error?: unknown) {
+    let progress = 0;
+    let total = 0;
+    for (const t of this.tasks.get(channel) ?? []) {
+      // Only roots carry a whole download's progress (they sum their children).
+      const size = Math.max(0, t.total);
+      total += size;
+      progress += t.isDone ? size : Math.max(0, t.progress);
+    }
+    this.onProgress(channel, {
+      name: latest.name,
+      progress,
+      total,
+      from: latest.from,
+      to: latest.to,
+      path: latest.path,
+      state: String(latest.state),
+      ...(error === undefined
+        ? {}
+        : { error: (error as Error)?.message ?? String(error) }),
     });
+  }
 
-    // Only the root carries the whole download's progress (it sums its
-    // children); a child's own numbers would make the bar jump around.
-    let lastSent = 0;
-    const report = (t: Task<unknown>) => {
-      if (t !== task) return;
+  async run<T>(task: Task<T>, channel: string): Promise<T> {
+    const tasks = this.tasks.get(channel) ?? [];
+    tasks.push(task);
+    this.tasks.set(channel, tasks);
+
+    // Any activity in the task tree shows the download is still alive.
+    let stalled = false;
+    let watchdog: NodeJS.Timeout | undefined;
+    const alive = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        stalled = true;
+        task.cancel().catch(() => {});
+      }, STALL_TIMEOUT_MS);
+    };
+
+    const onActivity = (t: Task<unknown>) => {
+      alive();
       const now = Date.now();
-      if (now - lastSent < PROGRESS_INTERVAL_MS) return;
-      lastSent = now;
-      this.onProgress(channel, toProgress(t));
+      if (t !== task || now - this.lastSent < PROGRESS_INTERVAL_MS) return;
+      this.lastSent = now;
+      this.report(channel, t);
     };
 
     const context: TaskContext = {
-      fork,
-      onStart: report,
-      onUpdate: report,
-      onFailed: (t, error) => {
-        if (t !== task) return;
-        this.onProgress(channel, {
-          ...toProgress(t),
-          error: error?.message ?? String(error),
-        });
-      },
-      onSucceed: (t) => t === task && this.onProgress(channel, toProgress(t)),
+      fork: createFork(),
+      onStart: onActivity,
+      onUpdate: onActivity,
+      onFailed: (t, error) => t === task && this.report(channel, t, error),
+      onSucceed: (t) => (t === task ? this.report(channel, t) : alive()),
     };
 
-    return await task.startAndWait(context);
-  }
-
-  async runWithRetry<T>(params: {
-    createTask: () => Task<T>;
-    channel: string;
-    maxAttempts: number;
-    isRetryable: (error: unknown) => boolean;
-    onRetry?: (attempt: number, error: unknown) => void;
-  }): Promise<T> {
-    let lastError: unknown;
-
-    for (let attempt = 1; attempt <= params.maxAttempts; attempt++) {
-      try {
-        return await this.run(params.createTask(), params.channel);
-      } catch (error) {
-        console.error(error);
-        lastError = error;
-
-        if (attempt >= params.maxAttempts || !params.isRetryable(error)) {
-          break;
-        }
-
-        params.onRetry?.(attempt, error);
-      }
+    alive();
+    try {
+      return await task.startAndWait(context);
+    } catch (error) {
+      if (!stalled) throw error;
+      throw new Error(
+        `Download made no progress for ${STALL_TIMEOUT_MS / 60_000} minutes. Check your internet connection and try again.`,
+      );
+    } finally {
+      clearTimeout(watchdog);
     }
-
-    throw lastError;
   }
 }

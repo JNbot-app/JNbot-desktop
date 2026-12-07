@@ -165,14 +165,17 @@ export const launcherStateReducer = (
 
   if (action.type === 'progress') {
     if (activeId(state) !== action.payload.bridgeInstanceId) return state;
+    const percent = Math.min(
+      100,
+      Math.round((action.payload.progress / action.payload.total) * 100),
+    );
     return {
       kind: 'downloading',
       bridgeInstanceId: action.payload.bridgeInstanceId,
       taskName: action.payload.name || 'Minecraft files',
-      percent: Math.min(
-        100,
-        Math.round((action.payload.progress / action.payload.total) * 100),
-      ),
+      // The total grows as more files are found; never move the bar backwards.
+      percent:
+        state.kind === 'downloading' ? Math.max(state.percent, percent) : percent,
     };
   }
 
