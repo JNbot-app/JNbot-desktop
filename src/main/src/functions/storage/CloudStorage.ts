@@ -4,7 +4,7 @@ import { BackupTransport } from './BackupTransport';
 import { readFile, writeFile } from 'fs/promises';
 import zlib from 'zlib';
 import { promisify } from 'util';
-import ScriptHandler_ from '../ScriptHandler';
+import type ScriptHandler_ from '../ScriptHandler';
 import generateUID from '../../../UID';
 import type { CustomProfile } from '../../../../common/profiles';
 import type { ShareState } from '../../../../common/share';

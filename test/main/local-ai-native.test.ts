@@ -3,9 +3,9 @@ import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
 import { z } from 'zod';
+import type { NativeBinding } from '../../src/main/src/ai/runtime/engine';
 import InferenceRuntime, {
-  nativeBinding,
-  NativeBinding,
+  nativeBinding
 } from '../../src/main/src/ai/runtime/engine';
 import type { ToolDefinition } from '../../src/main/src/ai/protocol';
 

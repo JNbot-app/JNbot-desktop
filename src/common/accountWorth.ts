@@ -1,4 +1,4 @@
-import type { JNdataServer } from "../../main/src/types";
+import type { JNdataServer } from "../main/src/types";
 
 function calcAccountWorth(
   gkits: Record<string, string[]> = {},

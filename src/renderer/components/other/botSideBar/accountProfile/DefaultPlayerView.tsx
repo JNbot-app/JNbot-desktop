@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Card, Descriptions, Flex, Tag, theme } from 'antd';
 import type { AltWithData } from 'main/src/types';
 import { playerSkinUrl } from 'common/uiExtension';

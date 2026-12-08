@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Empty, Flex, Tag, Typography } from 'antd';
 import { WarningOutlined } from '@ant-design/icons';
 import {

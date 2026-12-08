@@ -37,6 +37,7 @@ jest.mock('../../src/main/src/functions/Script', () => ({
 }));
 
 import ScriptHandler from '../../src/main/src/functions/ScriptHandler';
+import CooldownScheduler from '../../src/main/src/functions/CooldownScheduler';
 import runner from '../../src/main/src/workers/bot/plugin/runner';
 import scriptActionRunner from '../../src/main/src/workers/compiler/scriptActions';
 import { resolvePluginOptions } from '../../src/main/src/workers/bot/plugin/resolvePluginOptions';
@@ -296,8 +297,7 @@ describe('ScriptHandler', () => {
       getMacro: () => ({ status: 'success', info: plugin, code: { code: '' } }),
     };
     handler.scriptIds = { allocate: () => 1 };
-    handler.isPluginDisallowed = () => false;
-    handler.profileScriptByPluginId = () => undefined;
+    handler.plugins = { isDisallowed: () => false, profileScript: () => undefined };
     return handler;
   };
   const run = (handler: any, optionOverrides?: Record<string, unknown>) =>
@@ -336,10 +336,6 @@ describe('ScriptHandler', () => {
 
   test('a due schedule only replaces the instance on its own preset', () => {
     const stops = { default: jest.fn(), second: jest.fn() };
-    const handler = setup({ gifter: stored() }, [
-      { stop: stops.default, presetId: 'default' },
-      { stop: stops.second, presetId: 'second' },
-    ]);
     const options = { $preset: 'second' };
     const profile = {
       scripts: { gifter: stored() },
@@ -347,15 +343,26 @@ describe('ScriptHandler', () => {
         { kind: 'schedule', id: 's', name: 'S', pluginId: 'gifter', nextRunAt: Date.now() - 1, autoStart: true, options },
       ],
     };
-    handler.settings = {
-      getProfileSettings: () => profile,
-      updateProfileSettings: jest.fn(),
+    const run = jest.fn(async () => true);
+    const scheduler = new CooldownScheduler({
+      settings: { getProfileSettings: () => profile, updateProfileSettings: jest.fn() } as any,
+      isDisallowed: () => false,
+      run,
+    });
+    const runtime = {
+      profileId: 1,
+      profileKey: 'profile',
+      activeScripts: {
+        getScriptsByScriptId: () => [
+          { stop: stops.default, presetId: 'default' },
+          { stop: stops.second, presetId: 'second' },
+        ],
+      },
     };
-    handler.getRuntime().cooldownLastTickAt = Date.now() - 1_000;
-    handler.runByPluginId = jest.fn(async () => true);
-    handler.tickCooldowns(1);
+    scheduler.tick(runtime, Date.now() - 1_000);
+    scheduler.tick(runtime);
     expect(stops.second).toHaveBeenCalled();
     expect(stops.default).not.toHaveBeenCalled();
-    expect(handler.runByPluginId).toHaveBeenCalledWith(1, 'gifter', options);
+    expect(run).toHaveBeenCalledWith(1, 'gifter', options);
   });
 });

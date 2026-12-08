@@ -1,6 +1,7 @@
 import { Form, Select, type SelectProps } from 'antd';
-import { FC, memo } from 'react';
-import {
+import type { FC } from 'react';
+import { memo } from 'react';
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_GamemodeSelect,
 } from '../ScriptSettingsProps.d';

@@ -1,7 +1,8 @@
-import { FC, memo, useMemo } from 'react';
+import type { FC } from 'react';
+import { memo, useMemo } from 'react';
 import { Form, Select, Avatar, Tag, Badge, Typography, Space, theme } from 'antd';
 import { useSettingsStore, selectActiveBots } from '../../../../redux/settings';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_ActiveBotSelect,
 } from '../ScriptSettingsProps.d';

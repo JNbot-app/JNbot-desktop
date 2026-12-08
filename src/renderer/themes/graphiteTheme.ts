@@ -1,5 +1,5 @@
 import { theme } from 'antd';
-import { ThemeConfig } from 'antd/es/config-provider';
+import type { ThemeConfig } from 'antd/es/config-provider';
 
 /**
  * Near-black page (#070708) inside a slightly lifted frame (#111114), with an

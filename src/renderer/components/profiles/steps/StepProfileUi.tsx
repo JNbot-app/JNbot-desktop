@@ -1,4 +1,5 @@
-import { FC, useEffect, useState } from 'react';
+import type { FC } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, Empty, Flex, Segmented, Select, Space, theme } from 'antd';
 import { EyeOutlined } from '@ant-design/icons';
 import {

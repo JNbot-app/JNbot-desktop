@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 import { FaDiscord } from "react-icons/fa";
 
 

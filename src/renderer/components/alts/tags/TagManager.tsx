@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { InputRef } from 'antd';
 import {
   Button,
   ColorPicker,
   Empty,
   Input,
-  InputRef,
   Modal,
   Popconfirm,
   Space,

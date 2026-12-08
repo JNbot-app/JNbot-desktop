@@ -4,7 +4,7 @@ import fs from 'fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
-import { RecordingHeader } from '../../../../common/types/proxyApi';
+import type { RecordingHeader } from '../../../../common/types/proxyApi';
 import { decodeRecording } from './decodeRecording';
 
 const gzip = promisify(zlib.gzip);

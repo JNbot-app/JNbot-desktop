@@ -4,7 +4,8 @@ import { existsSync } from 'fs';
 import type { AiCall } from '../../../common/types/pluginApi';
 import type { ToolDefinition } from './protocol';
 import { aiError, isObject, jsonValue } from './schema';
-import { AiModel, modelFile } from './model';
+import type { AiModel } from './model';
+import { modelFile } from './model';
 
 export interface EnginePrediction {
   calls: AiCall[];

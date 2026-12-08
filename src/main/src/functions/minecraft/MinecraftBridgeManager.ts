@@ -8,7 +8,8 @@ import {
 } from './bridge';
 import type JnbotMcBridgeServer from './bridge/JnbotMcBridgeServer';
 import McClient from './bridge/McClient';
-import McClientEventSubscriptions, { McClientEventName } from './bridge/McClientEventSubscriptions';
+import type { McClientEventName } from '../../../../common/mcClientEvents';
+import McClientEventSubscriptions from './bridge/McClientEventSubscriptions';
 import type Script_ from '../Script';
 import type { JnbotMcBridgeEvent } from './bridge/protocol';
 

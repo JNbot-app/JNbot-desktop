@@ -1,4 +1,5 @@
-import { FC, useContext, useEffect, useRef, useState } from 'react';
+import type { FC } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   Button as AntButton,
   Flex,

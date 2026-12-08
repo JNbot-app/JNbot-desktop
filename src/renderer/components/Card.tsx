@@ -1,5 +1,6 @@
-import { FC, ReactNode } from 'react';
-import { Card as AntCard, Typography,CardProps } from 'antd';
+import type { FC, ReactNode } from 'react';
+import type {CardProps } from 'antd';
+import { Card as AntCard, Typography } from 'antd';
 
 const Card: FC<{
   title?: string | ReactNode;

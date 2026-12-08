@@ -10,6 +10,7 @@ Guidelines for AI coding agents (and humans) working in this repository.
   - Do not run `tsc`, `npm run typecheck:tsc`, ESLint or full builds to check work; they are slow and tsgo reports the same errors.
 - If you have any suggestions or other ideas for improving or adding features that could actually by useful, please add them to your message. 
 - Any changes to the plugin API must be updated to ../docs as well. 
+- `test/main/architecture.test.ts` enforces layering, import cycles and dead files. Run it after moving or deleting modules; only shrink its allowlists.
 
 ## Coding
 - Write clean, readable code that follows the existing conventions. Keep it simple and maintainable, and simplify existing code where possible.

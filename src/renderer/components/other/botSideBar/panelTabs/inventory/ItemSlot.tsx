@@ -1,8 +1,9 @@
 import { McAnsiText } from './Mc';
 import ItemIcon from './ItemIcon';
-import { FC, Fragment } from 'react';
+import type { FC } from 'react';
+import { Fragment } from 'react';
 import { Tooltip, Typography } from 'antd';
-import { WindowItem } from './Inventory';
+import type { WindowItem } from './Inventory';
 import botEvents from '../../../../../utils/botEvents';
 
 type ItemSlotProps = {

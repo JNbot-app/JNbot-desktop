@@ -16,15 +16,16 @@ import type {
   MacroInfo,
   ActiveProfileObj,
 } from '../../main/src/types';
-import type { RemoteCapability } from '../../common/clientPermissions';
+import type { ActiveScriptsService } from '../services/ActiveScriptsService';
 import {
-  makeActiveScriptsService,
-  ActiveScriptsService,
+  makeActiveScriptsService
 } from '../services/ActiveScriptsService';
-import { CustomProfile, mergeProfilesIntoJNdata } from '../../common/profiles';
+import type { CustomProfile } from '../../common/profiles';
+import { mergeProfilesIntoJNdata } from '../../common/profiles';
 import { STATIC_JNDATA } from '../../common/jndata';
 import { normalizeLauncherSettings } from '../../common/launcher';
-import { getInstalledServerMeta, getServerMeta, ServerMeta } from '../../common/serverInfo';
+import type { ServerMeta } from '../../common/serverInfo';
+import { getInstalledServerMeta, getServerMeta } from '../../common/serverInfo';
 import { useSettingsStore, set, mergeAlts, type SettingsState } from './store';
 import type { ProfilePublication } from '../../common/messaging';
 import {
@@ -119,11 +120,6 @@ export * from './settingReducers';
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-
-export const nextTutorialStep = () =>
-  set((state) => {
-    state.tutorial.step++;
-  });
 
 export const startTutorial = (tutorial: number) =>
   set((state) => {
@@ -381,8 +377,6 @@ export const selectSettings = (state: SettingsState): SettingsObj =>
   state.settings;
 export const selectAppSettings = (state: SettingsState): AppSettings =>
   state.appSettings;
-export const selectRemotePermissionMask = (state: SettingsState): number | null =>
-  state.remotePermissionMask;
 export const selectCanUseActiveBots = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseActiveBots ?? true;
 export const selectCanUsePlugins = (state: SettingsState): boolean =>
@@ -393,19 +387,12 @@ export const selectCanUseScripts = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseScripts ?? true;
 export const selectCanChangeGlobalSettings = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canChangeGlobalSettings ?? true;
-export const selectCanManageProfiles = (state: SettingsState): boolean =>
-  state.remoteCapabilities?.canManageProfiles ?? true;
 export const selectCanManageAccess = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canManageAccess ?? true;
 export const selectCanUseHostTools = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseHostTools ?? true;
-export const selectCanUseCapability = (capability: RemoteCapability) =>
-  (state: SettingsState): boolean =>
-    state.remoteCapabilities?.can(capability) ?? true;
 /** True once the initial appSettings (active server) has been received. */
 export const selectReady = (state: SettingsState): boolean => state.ready;
-export const selectActiveScripts = (state: SettingsState): ActiveScriptsType =>
-  state.activeScripts;
 export const selectActiveBots = (state: SettingsState): ActiveBotsType =>
   state.activeBots;
 export const selectNotifications = (state: SettingsState) =>
@@ -511,17 +498,6 @@ export const selectInstalledServers = memoSelector(
 export const selectInstalledServerIds = (state: SettingsState): string[] =>
   state.JNdata?.serverList ?? EMPTY_STRING_ARRAY;
 
-/**
- * True once JNdata + appSettings have loaded AND the active server points
- * at something the user can actually use. False during initial load or
- * after the active server has been deleted/uninstalled.
- */
-export const selectActiveServerValid = (state: SettingsState): boolean => {
-  const server = state.appSettings.server;
-  if (!server) return false;
-  return selectInstalledServerIds(state).includes(server);
-};
-
 /** ID of the server/profile the user currently has selected. */
 export const selectActiveServerId = (
   state: SettingsState,
@@ -542,11 +518,6 @@ export const selectActiveServerGamemodes = memoSelector(
     return getServerMeta(jndata, serverId).gamemodes;
   },
 );
-
-export const selectProfileById =
-  (id: string | null | undefined) =>
-  (state: SettingsState): CustomProfile | undefined =>
-    id ? state.customProfiles.find((p) => p.id === id) : undefined;
 
 export const selectMacros = (state: SettingsState) => state.macros;
 export const selectPluginMetadata = (state: SettingsState) =>

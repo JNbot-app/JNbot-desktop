@@ -7,7 +7,6 @@ import {
   type BrainInputGroup,
   type BrainInteraction,
   type BrainLearnSettings,
-  type BrainSpec,
   interactionEffect,
   interactionLabel,
   stateRule,
@@ -36,13 +35,6 @@ const INPUTS: Record<BrainInputGroup, string> = {
   around: 'Blocks around the thing',
   memory: 'What it did last',
 };
-
-/** one-line summary of what it learns, for the rail */
-export function actionsSummary(spec: BrainSpec) {
-  const [first, ...rest] = spec.interactions;
-  if (!first) return 'Move around';
-  return `${interactionLabel(first)}${rest.length ? ` +${rest.length} more` : ''}`;
-}
 
 interface SectionProps {
   title: string;

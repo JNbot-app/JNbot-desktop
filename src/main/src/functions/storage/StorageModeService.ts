@@ -4,7 +4,7 @@ import AdmZip from 'adm-zip';
 import { DROPBOX_APP_KEY, DropboxHttp } from './DropboxHttp';
 import { devicePath, isPortableFile, selectPortableRoot } from './portablePaths';
 import { PROFILES_VERSION } from '../../../../common/profiles';
-import { PortableWrites, portableWrites, setPortableWrites, type WriteStatus } from './PortableWrites';
+import { PortableWrites, portableWrites, setPortableWrites, writeFileAtomic, type WriteStatus } from './PortableWrites';
 import { activatePortableMemory, clearPortableMemory, portableMemoryFiles } from './portableFs';
 
 export type StorageMode = 'local' | 'dropbox';
@@ -42,10 +42,7 @@ export class FileDropboxCredentialStore implements DropboxCredentialStore {
   }
 
   async write(credentials: DropboxAccounts): Promise<void> {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const temporary = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(credentials), { mode: 0o600 });
-    fs.renameSync(temporary, this.file);
+    writeFileAtomic(this.file, JSON.stringify(credentials), 0o600);
   }
 
 }
@@ -186,10 +183,7 @@ export class StorageModeService {
   }
 
   private writeBytes(file: string, bytes: Buffer): void {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, bytes);
-    fs.renameSync(temporary, file);
+    writeFileAtomic(file, bytes);
   }
 
   /** Download before any Settings or other portable file owner constructs. */
@@ -287,10 +281,7 @@ export class StorageModeService {
   }
 
   private write(file: string, value: unknown): void {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const temporary = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
-    fs.renameSync(temporary, file);
+    writeFileAtomic(file, JSON.stringify(value), 0o600);
   }
 }
 

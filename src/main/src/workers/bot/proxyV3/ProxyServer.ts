@@ -1,4 +1,5 @@
-import { createServer, Server, Client } from 'minecraft-protocol';
+import type { Server, Client } from 'minecraft-protocol';
+import { createServer } from 'minecraft-protocol';
 import { workerData } from 'worker_threads';
 
 import { raceAbort } from './Barrier';

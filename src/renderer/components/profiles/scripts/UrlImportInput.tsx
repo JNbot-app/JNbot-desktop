@@ -1,4 +1,5 @@
-import { FC, useState } from 'react';
+import type { FC } from 'react';
+import { useState } from 'react';
 import { Button, Input, Space, message as antdMessage } from 'antd';
 import { LinkOutlined } from '@ant-design/icons';
 import { importFromUrl, type ImportedSource } from './scriptImport';

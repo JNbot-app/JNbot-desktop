@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import ProfileActionPicker from '../scripts/ProfileActionPicker';
 import SectionHeader from '../SectionHeader';
 import type { ProfileScript } from '../../../../common/profileScripts';

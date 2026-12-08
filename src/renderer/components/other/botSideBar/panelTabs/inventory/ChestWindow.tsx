@@ -1,7 +1,7 @@
 import React from 'react';
 import InventoryRow from './InventoryRow';
 import { Typography } from 'antd';
-import { WindowItem } from './Inventory';
+import type { WindowItem } from './Inventory';
 
 interface ChestWindowProps {
   endIndex: number;

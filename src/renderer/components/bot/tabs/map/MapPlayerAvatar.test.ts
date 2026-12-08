@@ -1,4 +1,5 @@
-import { drawTopDownPlayer, DrawPlayerAvatarParams } from './MapPlayerAvatar';
+import type { DrawPlayerAvatarParams } from './MapPlayerAvatar';
+import { drawTopDownPlayer } from './MapPlayerAvatar';
 
 describe('drawTopDownPlayer', () => {
   let mockCtx: any;

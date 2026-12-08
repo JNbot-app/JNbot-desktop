@@ -1,14 +1,11 @@
 import {
-  Address,
   BACKEND,
   FIELD_BASE,
   KIND_FACTOR,
   MAX_FIELD_ID,
   MessageRouter,
   Messenger,
-  RegisteredRoute,
   RunIdAllocator,
-  TransportFrame,
   clientAddress,
   decodeAddress,
   formatAddress,
@@ -19,7 +16,12 @@ import {
   encodeNetworkFrame,
   materializeFrame,
 } from '../../src/common/messaging';
-import type { EndpointTransport } from '../../src/common/messaging';
+import type {
+  EndpointTransport,
+  Address,
+  RegisteredRoute,
+  TransportFrame,
+} from '../../src/common/messaging';
 import { BotMessenger } from '../../src/main/src/workers/lib/BotMessenger';
 import type { Bot } from '../../src/main/src/workers/workerTypes';
 

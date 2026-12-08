@@ -1,11 +1,11 @@
 import { EventEmitter, once } from 'node:events';
-import { getMcBridgeServer } from '.';
 
 const START_TIMEOUT_MS = 20_000;
 
 /** Running JNbot proxies, keyed by `${profileId}:${scriptInstanceId}`. */
 const proxies = new Map<string, { profileId: number; port: number }>();
-const listening = new EventEmitter();
+/** Emits `<profileId>` with the port when a proxy starts, and `changed` on any change. */
+const events = new EventEmitter();
 
 /** Starts the proxy for the profile owning a Minecraft instance, or the default profile. */
 type ProxyStarter = {
@@ -24,7 +24,7 @@ export const proxyPort = (profileId: number) =>
 /** Resolves with the port once a proxy of `profileId` is listening. */
 export const waitForProxy = async (profileId: number) =>
   proxyPort(profileId) ??
-  ((await once(listening, String(profileId), {
+  ((await once(events, String(profileId), {
     signal: AbortSignal.timeout(START_TIMEOUT_MS),
   })) as [number])[0];
 
@@ -47,12 +47,18 @@ export const proxyServersCommand = () => {
   };
 };
 
+/** Calls `listener` whenever the proxy list changes; returns the unsubscribe function. */
+export const onProxyServersChanged = (listener: () => void) => {
+  events.on('changed', listener);
+  return () => void events.off('changed', listener);
+};
+
 export const setProxyServer = (key: string, proxy?: { profileId: number; port: number }) => {
   if (proxy) {
     proxies.set(key, proxy);
-    listening.emit(String(proxy.profileId), proxy.port);
+    events.emit(String(proxy.profileId), proxy.port);
   } else if (!proxies.delete(key)) return;
-  getMcBridgeServer()?.broadcastCommand('proxy.servers', proxyServersCommand());
+  events.emit('changed');
 };
 
 export const startProxy = async (minecraftInstanceId?: string) => {

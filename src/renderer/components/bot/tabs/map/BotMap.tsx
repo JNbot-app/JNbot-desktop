@@ -8,8 +8,9 @@ import {
   useMemo,
 } from 'react';
 
-import BotMapCanvas, { BotMapCanvasRef } from './BotMapCanvas';
-import { BotInfo, ChunkUpdate, MapData, MovementData, TabRef } from '../../types';
+import type { BotMapCanvasRef } from './BotMapCanvas';
+import BotMapCanvas from './BotMapCanvas';
+import type { BotInfo, ChunkUpdate, MapData, MovementData, TabRef } from '../../types';
 import type { MapEntity } from './WorldMapClass';
 import botActionHandler from '../../botActionHandler';
 import botEvents from '../../../../utils/botEvents';

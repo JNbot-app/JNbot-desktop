@@ -1,4 +1,5 @@
-import { FC, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { FC, ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Skeleton, Typography } from 'antd';
 import type {
   UiHostRequest,

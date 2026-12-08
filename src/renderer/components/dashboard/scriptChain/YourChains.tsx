@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Button, Card, Empty, Flex, Menu, Typography } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useSettingsStore } from '../../../redux/settings';

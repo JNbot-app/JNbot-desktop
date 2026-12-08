@@ -17,7 +17,7 @@ import type {
   MacroInfo,
 } from '../../main/src/types';
 import { UpdateState } from '../../common/CommonEnums';
-import { CustomProfile } from '../../common/profiles';
+import type { CustomProfile } from '../../common/profiles';
 import type { RemoteAccessCapabilities } from '../../common/clientPermissions';
 import type { ProxyInfo as SharedProxyInfo } from '../../common/types/proxyApi';
 import type { NotificationButton } from '../../common/mobileClientContract';

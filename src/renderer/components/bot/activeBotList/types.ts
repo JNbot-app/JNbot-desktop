@@ -1,4 +1,4 @@
-import { ActiveBotsType } from 'main/src/types';
+import type { ActiveBotsType } from 'main/src/types';
 import React from 'react';
 
 export type ActiveBot = ActiveBotsType[number];

@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { Dropdown, Button, Flex, MenuProps } from 'antd';
+import type { MenuProps } from 'antd';
+import { Dropdown, Button, Flex } from 'antd';
 import {
   FileSearchOutlined,
   AlertOutlined,

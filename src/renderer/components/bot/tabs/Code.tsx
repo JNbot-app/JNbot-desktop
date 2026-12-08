@@ -4,9 +4,10 @@ import { Button, Space, Typography, Tooltip } from 'antd';
 import { PlayCircleOutlined, ClearOutlined } from '@ant-design/icons';
 import Editor from '@monaco-editor/react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { BotInfo } from '../types';
+import type { BotInfo } from '../types';
 import useApp from '../../../hooks/useApp';
-import ConsoleLog, { ConsoleLogRef } from '../../../windows/console/ConsoleLog';
+import type { ConsoleLogRef } from '../../../windows/console/ConsoleLog';
+import ConsoleLog from '../../../windows/console/ConsoleLog';
 import botEvents from '../../../utils/botEvents';
 // @ts-ignore
 import autoCompleteText from '../../../assets/autoComplete/botTypes.txt?raw';

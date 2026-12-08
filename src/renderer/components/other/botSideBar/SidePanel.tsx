@@ -8,8 +8,8 @@ import {
 } from './panelTabs';
 import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import { Badge, Button, Spin, Tabs, theme } from 'antd';
+import type { FC } from 'react';
 import {
-  FC,
   lazy,
   Suspense,
   useCallback,
@@ -18,7 +18,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { ActiveBotsType } from 'main/src/types';
+import type { ActiveBotsType } from 'main/src/types';
 import {
   useSettingsStore,
   selectActiveBots,
@@ -27,9 +27,11 @@ import {
 import type { PanelData as PluginPanelData } from '../../macros/PluginInfoTab';
 import { usePanelContext, type PageTabs } from './SidePanelContextProvider';
 import { ALT_EDITOR_TAB, type AltEditorPanelData } from './panelTabs';
-import {
-  ACCOUNT_PROFILE_TAB,
+import type {
   AccountProfilePanelData,
+} from './accountProfile/accountProfileTab';
+import {
+  ACCOUNT_PROFILE_TAB
 } from './accountProfile/accountProfileTab';
 import {
   MINECRAFT_PROJECT_TAB,

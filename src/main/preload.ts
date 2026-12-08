@@ -1,16 +1,12 @@
+import type { IpcRendererEvent } from 'electron';
 import {
-  IpcRendererEvent,
   contextBridge,
   ipcRenderer,
   webUtils,
 } from 'electron';
 import {
-  Address,
   BACKEND,
-  BroadcastTarget,
-  EndpointTransport,
   Messenger,
-  TransportFrame,
   workerBotAddress,
   workerScriptAddress,
 } from '../common/messaging';
@@ -19,7 +15,13 @@ import type {
   IpcActionName,
   IpcActionResult,
 } from '../common/ipcEvents';
-import type { ProfilePublication } from '../common/messaging';
+import type {
+  ProfilePublication,
+  Address,
+  BroadcastTarget,
+  EndpointTransport,
+  TransportFrame,
+} from '../common/messaging';
 import { PROFILE_ACTIONS } from '../common/profileActions';
 import { llmRequestOptions } from '../common/llm';
 import { DESKTOP_REMOTE_KEY } from '../common/desktopRemote';

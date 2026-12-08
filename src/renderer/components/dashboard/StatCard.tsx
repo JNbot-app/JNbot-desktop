@@ -1,4 +1,5 @@
-import React, { ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import React from 'react';
 import { Card, Flex, Typography, theme } from 'antd';
 import type { GlobalToken } from 'antd/es/theme/interface';
 import Sparkline from './Sparkline';

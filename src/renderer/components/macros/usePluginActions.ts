@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { SettingsState } from '../../redux/settings';
 import {
   PLUGINS_UI_STORAGE_KEY,
-  SettingsState,
   useSettingsStore,
   selectScripts,
   setPluginsUi,

@@ -19,6 +19,19 @@ export function portableFileChanged(file: string): void {
   active?.changed(file);
 }
 
+/** Writes through a temporary file, so a crash never leaves `file` truncated. */
+export function writeFileAtomic(file: string, data: string | Uint8Array, mode?: number): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temporary, data, { mode });
+    fs.renameSync(temporary, file);
+  } finally {
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
+  portableFileChanged(file);
+}
+
 export function portableWrites(): PortableWrites | undefined {
   return active;
 }

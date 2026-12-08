@@ -7,7 +7,7 @@ import {
   ArrowUpOutlined,
   PauseOutlined,
 } from '@ant-design/icons';
-import { BotInfo, MovementData } from '../types';
+import type { BotInfo, MovementData } from '../types';
 import { botEvents } from '../../../utils/botEvents';
 import MovementAim from './MovementAim';
 

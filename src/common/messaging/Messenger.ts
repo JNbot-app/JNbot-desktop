@@ -1,20 +1,23 @@
-import { Address, assertAddress, decodeAddress } from './Address';
+import type { Address } from './Address';
+import { assertAddress, decodeAddress } from './Address';
 import {
   MessageTimeoutError,
   MessengerClosedError,
   MessagingError,
 } from './Errors';
-import {
+import type {
   BroadcastTarget,
   ProfilePublication,
   MessageEnvelope,
   MessageTarget,
+} from './Protocol';
+import {
   MESSAGING_PROTOCOL_VERSION,
   isBroadcastTarget,
   serializeError,
   validateEnvelope,
 } from './Protocol';
-import { EndpointTransport, TransportFrame } from './Transport';
+import type { EndpointTransport, TransportFrame } from './Transport';
 import { materializeFrame } from './NetworkFrame';
 
 export type Unsubscribe = () => void;

@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Button, Dropdown, Flex, Skeleton, Tooltip, Typography } from 'antd';
 import {
   CloseOutlined,

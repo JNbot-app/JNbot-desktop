@@ -1,10 +1,10 @@
-import { ActiveBotsType, BotInfo } from '../types';
+import type { ActiveBotsType, BotInfo } from '../types';
 import Bot from './Bot';
-import { BrowserWindow } from 'electron';
+import type { BrowserWindow } from 'electron';
 
-import ScriptHandler_ from './ScriptHandler';
-import Settings_ from './Settings';
-import Script_ from './Script';
+import type ScriptHandler_ from './ScriptHandler';
+import type Settings_ from './Settings';
+import type Script_ from './Script';
 import EventEmitter from 'node:events';
 import { backendMessaging } from '../messaging';
 

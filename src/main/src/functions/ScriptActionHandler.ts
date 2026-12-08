@@ -1,4 +1,4 @@
-import { ActiveAction } from '../types';
+import type { ActiveAction } from '../types';
 import { backendMessaging } from '../messaging';
 
 class ScriptActionHandler {

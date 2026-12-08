@@ -1,4 +1,4 @@
-import { FC, PropsWithChildren, ReactNode } from 'react';
+import type { FC, PropsWithChildren, ReactNode } from 'react';
 import { Divider, Flex, theme, Typography } from 'antd';
 
 /** `extra` is shown at the end of the heading, e.g. a button. */

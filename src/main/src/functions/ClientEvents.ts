@@ -1,6 +1,6 @@
 import type { BrainLearnSettings } from '../../../common/brainSpec';
 import type { McClientControlRequest } from './minecraft/McClientControls';
-import {
+import type {
   MacroInfo,
   MacroCode,
   Device,
@@ -16,28 +16,31 @@ import {
   SettingsObj,
   AppSettings,
 } from '../types';
-import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
+import { ipcMain } from 'electron';
 import { getPlatform } from '../platform';
 import uuid from './actions/uuid';
 import { app, shell } from 'electron';
 import fs from 'fs';
 import { devicePath } from './storage/portablePaths';
 import { pluginDataFolder } from '../../../common/pluginData';
-import { Socket } from './peer2peer/Socket';
+import type { Socket } from './peer2peer/Socket';
 import { invokeHandler } from './ipcHandle';
 import jnFetch from './actions/jartexRequest';
-import ScriptHandler_, { ScriptDataType } from './ScriptHandler';
+import type { ScriptDataType } from './ScriptHandler';
+import type ScriptHandler_ from './ScriptHandler';
 import { getServerStatus } from './minecraft/pingServer';
 import CloudStorage from './storage/CloudStorage';
 import InstanceTransferService from './InstanceTransferService';
 import MobileInstanceTransferReceiver from './MobileInstanceTransferReceiver';
-import Settings_ from './Settings';
+import type Settings_ from './Settings';
 import { removeMinecraftAuth } from './minecraft/MinecraftAccountService';
-import { ServerTypes } from './peer2peer/DeviceHandler';
-import Macros_, { MacroDatabase } from './Macros';
-import WindowHandler_ from './WindowHandler';
+import type { ServerTypes } from './peer2peer/DeviceHandler';
+import type { MacroDatabase } from './Macros';
+import type Macros_ from './Macros';
+import type WindowHandler_ from './WindowHandler';
 import { getMcBridgeServer } from './minecraft/bridge';
-import { SearchProjectOptions } from '@xmcl/modrinth';
+import type { SearchProjectOptions } from '@xmcl/modrinth';
 import { backendMessaging } from '../messaging';
 import AccessControl from './AccessControl';
 import type { Address } from '../../../common/messaging';
@@ -71,7 +74,7 @@ import type {
   ShareMinecraftClientWorldInput,
   ShareMinecraftLanInput,
 } from '../../../common/minecraftServers';
-import { RecipeDocumentV3 } from 'common/recipeV3';
+import type { RecipeDocumentV3 } from 'common/recipeV3';
 import type {
   AutomationReplayOptions,
   AutomationTargetDescriptor,
@@ -559,7 +562,7 @@ class ClientEvents_ {
         return status;
       }
       case 'GET_SCRIPT_ACTIONS':
-        return this.scriptHandler.getUiActions(profileId);
+        return this.scriptHandler.plugins.uiActions(profileId);
       case 'DELETE_MACRO':
         return this.deleteMacro(runtime, data);
       case 'SET_SETTINGS':
@@ -1530,12 +1533,7 @@ class ClientEvents_ {
         o.options,
       );
     }
-    if (typeof o.target.profileId !== 'number')
-      throw new Error('profileId is required for a bot replay');
-    const bot = this.scriptHandler
-      .getRuntime(o.target.profileId)
-      .activeBots.getBot(Number(o.target.id));
-    if (!bot) throw new Error('Bot is no longer connected');
+    const bot = this.replayBot(o.target);
     const document = await this.scriptHandler.automationService.get(
       o.automationId,
     );
@@ -1556,17 +1554,22 @@ class ClientEvents_ {
         o.sessionId,
         o.action,
       );
-    if (typeof o.target.profileId !== 'number')
-      throw new Error('profileId is required for a bot replay');
-    const bot = this.scriptHandler
-      .getRuntime(o.target.profileId)
-      .activeBots.getBot(Number(o.target.id));
-    if (!bot) throw new Error('Bot is no longer connected');
+    const bot = this.replayBot(o.target);
     return bot.runAction(
       'controlAutomation',
       { sessionId: o.sessionId, action: o.action },
       new EventEmitter(),
     );
+  }
+
+  private replayBot(target: AutomationTargetDescriptor) {
+    if (typeof target.profileId !== 'number')
+      throw new Error('profileId is required for a bot replay');
+    const bot = this.scriptHandler
+      .getRuntime(target.profileId)
+      .activeBots.getBot(Number(target.id));
+    if (!bot) throw new Error('Bot is no longer connected');
+    return bot;
   }
 
   GET_AUTOMATION_SESSIONS() {

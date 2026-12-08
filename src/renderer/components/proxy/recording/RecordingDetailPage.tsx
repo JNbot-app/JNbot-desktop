@@ -1,4 +1,5 @@
-import { useState, useMemo, FC } from 'react';
+import type { FC } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Card,
   Typography,

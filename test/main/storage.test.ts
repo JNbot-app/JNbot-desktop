@@ -87,4 +87,34 @@ describe('StorageModule', () => {
     expect(store.get().items).toEqual(['a', 'injected']);
     store.close();
   });
+
+  test('saves within the delay even while changes keep coming', () => {
+    const file = path.join(freshUserData(), 'store.json');
+    const store = new StorageModule<Doc>(file, makeDefault);
+    for (let i = 1; i <= 10; i++) {
+      store.set({ version: i, items: [] });
+      jest.advanceTimersByTime(1000);
+    }
+    expect(readJson(file).version).toBeGreaterThanOrEqual(5);
+    store.close();
+    expect(readJson(file).version).toBe(10);
+  });
+
+  test('a failed write keeps the previous file and leaves no temporary file', () => {
+    const dir = freshUserData();
+    const file = path.join(dir, 'store.json');
+    writeRaw(file, JSON.stringify({ version: 1, items: ['kept'] }));
+    const store = new StorageModule<Doc>(file, makeDefault);
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('crash');
+    });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    store.set({ version: 2, items: [] });
+    store.close();
+    jest.restoreAllMocks();
+
+    expect(readJson(file)).toEqual({ version: 1, items: ['kept'] });
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
 });

@@ -29,7 +29,7 @@ import {
   ClockCircleOutlined,
 } from '@ant-design/icons';
 import Card from '../Card';
-import { ActiveScriptsType } from '../../../main/src/types';
+import type { ActiveScriptsType } from '../../../main/src/types';
 import { ScriptControl } from '../../../common/CommonEnums';
 
 const { Text } = Typography;

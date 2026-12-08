@@ -1,28 +1,30 @@
+import type {
+  FabricLoaderArtifact,
+  MinecraftVersionList,
+  QuiltLoaderArtifact,
+} from '@xmcl/installer';
 import {
   DEFAULT_META_URL_FABRIC,
   DEFAULT_META_URL_QUILT,
-  FabricLoaderArtifact,
   getForgeVersionList,
   getLabyModManifest,
   getLoaderArtifactListFor,
   getQuiltLoaderVersionsByMinecraft,
   getVersionList,
   installVersion,
-  JavaRuntimeTargetType,
-  MinecraftVersionList,
-  QuiltLoaderArtifact,
+  JavaRuntimeTargetType
 } from '@xmcl/installer';
-import MinecraftInstaller, { JavaRuntime } from './MinecraftInstaller';
+import type { JavaRuntime } from './MinecraftInstaller';
+import MinecraftInstaller from './MinecraftInstaller';
+import type { LaunchOption, ResolvedVersion } from '@xmcl/core';
 import {
   checksum,
   launch,
-  LaunchOption,
   LaunchPrecheck,
   MinecraftFolder,
-  ResolvedVersion,
   Version,
 } from '@xmcl/core';
-import {
+import type {
   ForgeLoaderArtifact,
   LabyModArtifact,
   MinecraftVersionOptions,
@@ -32,7 +34,7 @@ import {
 } from './MinecraftLauncherTypes';
 import path from 'node:path';
 
-import { ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { MinecraftLauncherTypes } from '../../../../../common/CommonEnums';
 
 const OPTIFINE_DOWNLOAD_URL = 'https://optifine.net/downloads';

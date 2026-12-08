@@ -1,8 +1,8 @@
 import WebRTC_nodejs from '../../../../common/WebRTC_nodejs';
 import generateUID from '../../../UID';
-import ClientEvents_ from '../ClientEvents';
-import { Socket } from './Socket';
-import Settings_ from '../Settings';
+import type ClientEvents_ from '../ClientEvents';
+import type { Socket } from './Socket';
+import type Settings_ from '../Settings';
 import { backendMessaging } from '../../messaging';
 import type { TransportFrame } from '../../../../common/messaging';
 import type { Device } from '../../types';

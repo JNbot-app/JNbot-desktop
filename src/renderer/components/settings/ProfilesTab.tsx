@@ -39,12 +39,13 @@ import {
   switchServer,
   upsertCustomProfile,
 } from '../../redux/settings';
+import type { CustomProfile } from '../../../common/profiles';
 import {
-  CustomProfile,
   generateProfileId,
   profileFromJNdata,
 } from '../../../common/profiles';
-import { getAllServerMeta, ServerMeta } from '../../../common/serverInfo';
+import type { ServerMeta } from '../../../common/serverInfo';
+import { getAllServerMeta } from '../../../common/serverInfo';
 import { withAlpha } from '../intro/introUtils';
 import ServerMarketplace from '../marketplace/ServerMarketplace';
 import { useServerInstall } from '../marketplace/useServerInstall';

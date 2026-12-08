@@ -1,4 +1,4 @@
-import { BotInfo } from "../../main/src/types";
+import type { BotInfo } from "../../main/src/types";
 
 interface Vec3 {
   x: number;

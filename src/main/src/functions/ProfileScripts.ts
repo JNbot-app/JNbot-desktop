@@ -6,13 +6,15 @@ import { promisify } from 'util';
 import { devicePath, portablePath } from './storage/portablePaths';
 import { getPlatform } from '../platform';
 import axios from 'axios';
-import {
+import type {
   ProfileScript,
   ProfileScriptBundle,
+} from '../../../common/profileScripts';
+import {
   validatePluginPayload,
 } from '../../../common/profileScripts';
 import type { MacroCode, MacroInfo } from '../types';
-import Macros_ from './Macros';
+import type Macros_ from './Macros';
 import {
   checksumOfCode,
   deobfuscateCode,
@@ -21,8 +23,8 @@ import {
   deobfuscateCodeFromBase64,
   inflatePluginPayload,
 } from './scriptObfuscate';
+import type { PluginSignatureV2 } from './signing';
 import {
-  PluginSignatureV2,
   exportablePluginInfo,
   pluginSecurity,
 } from './signing';

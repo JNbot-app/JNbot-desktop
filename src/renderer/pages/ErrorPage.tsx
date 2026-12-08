@@ -1,6 +1,6 @@
 import { Button, Collapse, Flex, Typography } from 'antd';
 import { RedoOutlined, ReloadOutlined } from '@ant-design/icons';
-import * as Sentry from '@sentry/react';
+import type * as Sentry from '@sentry/react';
 import { DiscordServerLink } from '../components/other/DiscordServer';
 
 

@@ -1,4 +1,5 @@
-import { FC, KeyboardEvent, useState } from 'react';
+import type { FC, KeyboardEvent } from 'react';
+import { useState } from 'react';
 import { Button, Form, Input, Space } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import type {

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, powerSaveBlocker, protocol, shell } from 'electron';
+import type { BrowserWindow } from 'electron';
+import { app, ipcMain, powerSaveBlocker, protocol, shell } from 'electron';
 import generateUID from '../UID';
 
 import ErrorHandler from './functions/ErrorHandler';
@@ -29,7 +30,7 @@ import ScriptHandler from './functions/ScriptHandler';
 import Settings from './functions/Settings';
 import Db from './functions/Db';
 import Macros from './functions/Macros';
-import { Socket } from './functions/peer2peer/Socket';
+import type { Socket } from './functions/peer2peer/Socket';
 import WebRTC_nodejs from '../../common/WebRTC_nodejs';
 import type ClientEvents_ from './functions/ClientEvents';
 import { backendMessaging, bindClientEventMessaging } from './messaging';

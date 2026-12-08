@@ -1,6 +1,6 @@
 import workerScript from '../lib/workerScript';
 import joinBot from '../bot/join';
-import { Bot } from 'common/types/botApi';
+import type { Bot } from 'common/types/botApi';
 
 type JoinRequest = {
   username: string;

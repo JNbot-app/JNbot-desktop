@@ -1,7 +1,6 @@
 import { Themes } from 'common/CommonEnums';
+import type { FC, PropsWithChildren } from 'react';
 import {
-  FC,
-  PropsWithChildren,
   createContext,
   useCallback,
   useEffect,

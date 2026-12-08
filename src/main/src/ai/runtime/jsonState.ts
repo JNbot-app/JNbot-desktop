@@ -1,4 +1,4 @@
-import Ajv from 'ajv';
+import type Ajv from 'ajv';
 import type { AiSchema } from '../../../../common/types/pluginApi';
 import { aiError } from '../schema';
 

@@ -11,7 +11,8 @@ import {
 import type { ReactNode } from 'react';
 import type { CustomProfile } from '../../../common/profiles';
 import { withAlpha } from '../intro/introUtils';
-import { formatAddress, initialsOf, isSectionConfigured, SectionKey } from './wizardUtils';
+import type { SectionKey } from './wizardUtils';
+import { formatAddress, initialsOf, isSectionConfigured } from './wizardUtils';
 
 const { Text } = Typography;
 

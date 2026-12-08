@@ -5,7 +5,7 @@ import type {
   SharedSettings,
   WorkerSettings,
 } from '../types';
-import { WorkerScript } from './lib/workerScript';
+import type { WorkerScript } from './lib/workerScript';
 import type { WorkerMessenger } from './lib/WorkerMessenger';
 
 type LogTypes = 'info' | 'warning' | 'error' | 'success';

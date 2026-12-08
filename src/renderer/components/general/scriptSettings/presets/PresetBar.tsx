@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Button, Dropdown, Flex, Input, Select, Space, Tooltip } from 'antd';
 import {
   DeleteOutlined,

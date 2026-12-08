@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MinecraftLauncherTypes } from '../../common/CommonEnums';
-import { VersionInfo } from '../../main/src/functions/minecraft/launcher/MinecraftLauncherTypes';
+import type { VersionInfo } from '../../main/src/functions/minecraft/launcher/MinecraftLauncherTypes';
 
 export type VersionItem = {
   id: string;

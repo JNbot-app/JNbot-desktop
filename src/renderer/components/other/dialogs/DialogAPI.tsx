@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Modal, Typography } from 'antd';
-import { BaseButtonProps } from 'antd/es/button/Button';
+import type { BaseButtonProps } from 'antd/es/button/Button';
 
 interface Action {
   type: BaseButtonProps["type"];

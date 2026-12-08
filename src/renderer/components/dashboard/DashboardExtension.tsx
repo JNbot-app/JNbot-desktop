@@ -1,4 +1,5 @@
-import { FC, Fragment } from 'react';
+import type { FC } from 'react';
+import { Fragment } from 'react';
 import ExtensionOptionsButton from '../uiExtension/ExtensionOptionsButton';
 import ExtensionSurface from '../uiExtension/ExtensionSurface';
 import { useSurfaceExtensions } from '../uiExtension/useExtensions';

@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Flex, Progress, Typography, theme as antTheme } from 'antd';
 import type { InfoData } from './types';
 

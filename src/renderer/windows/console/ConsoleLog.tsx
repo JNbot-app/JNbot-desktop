@@ -11,7 +11,7 @@ import { nanoid } from 'nanoid';
 import VirtualList from 'rc-virtual-list';
 import { Typography } from 'antd';
 import { LogStatus } from '../../../common/CommonEnums';
-import { FullLogMessage } from '../../../main/src/types';
+import type { FullLogMessage } from '../../../main/src/types';
 import AnsiText from '../../components/common/AnsiText';
 import { logText } from '../../../common/logText';
 import ExplainErrorButton from '../../components/llm/ExplainErrorButton';

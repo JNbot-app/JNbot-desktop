@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { sourceKey, type ProfileScript } from '../../../../common/profileScripts';
 import type { MacroInfo, MacroCode } from '../../../../main/src/types';
-import { ResolvedProfileScript } from 'main/src/functions/ProfileScripts';
+import type { ResolvedProfileScript } from 'main/src/functions/ProfileScripts';
 
 export interface ResolvedView {
   info: MacroInfo | null;

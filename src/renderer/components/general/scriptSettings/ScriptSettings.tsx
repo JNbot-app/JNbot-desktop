@@ -1,10 +1,11 @@
-import { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import type { FC } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   useSettingsStore,
   updateScriptSettings,
   selectSettings,
 } from '../../../redux/settings';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsSection,
 } from './ScriptSettingsProps.d';

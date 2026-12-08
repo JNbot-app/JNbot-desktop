@@ -1,4 +1,4 @@
-import { MacroDatabase } from './Macros';
+import type { MacroDatabase } from './Macros';
 import MixpanelActivityTracker, {
   type BotJoinActivity,
 } from './MixpanelActivityTracker';

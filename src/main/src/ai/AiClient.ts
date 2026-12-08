@@ -11,7 +11,8 @@ import { aiError, compileSchema } from './schema';
 import type { AiOperation, AiRequest, AiResponse } from './protocol';
 import Agent from './Agent';
 import { RequestScope, input, checkContext } from './request';
-import { resolveModel, AiModel } from './model';
+import type { AiModel } from './model';
+import { resolveModel } from './model';
 
 export default class AiClient implements AiAPI {
   private readonly operation: AiOperation;

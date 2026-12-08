@@ -30,7 +30,7 @@ import {
   EditOutlined,
   SwapOutlined,
 } from '@ant-design/icons';
-import { RcFile } from 'antd/lib/upload/interface';
+import type { RcFile } from 'antd/lib/upload/interface';
 import useAppApi from '../../hooks/useAppApi';
 import type { AltWithData, ServerAltInfo } from '../../../main/src/types';
 import { getAllServerMeta, getServerMeta } from '../../../common/serverInfo';

@@ -2,7 +2,8 @@ import { createRef } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { LogStatus } from '../../../common/CommonEnums';
 import type { FullLogMessage } from '../../../main/src/types';
-import ConsoleLog, { ConsoleLogRef } from './ConsoleLog';
+import type { ConsoleLogRef } from './ConsoleLog';
+import ConsoleLog from './ConsoleLog';
 
 jest.mock('nanoid', () => {
   let nextId = 0;

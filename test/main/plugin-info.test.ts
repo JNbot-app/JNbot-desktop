@@ -1,9 +1,4 @@
-jest.mock('../../src/main/src/functions/Script', () => ({
-  __esModule: true,
-  default: class Script {},
-}));
-
-import ScriptHandler from '../../src/main/src/functions/ScriptHandler';
+import PluginCatalog from '../../src/main/src/functions/PluginCatalog';
 import { chainConfig } from '../../src/common/chains';
 
 const installed = { pluginId: 'installed', name: 'Installed' };
@@ -14,10 +9,8 @@ const profile = {
     { id: 's1', pluginId: 'remote', source: { kind: 'url', url: 'https://x' } },
   ],
 };
-const handler = {
-  macros: { toList: () => [installed, { pluginId: 'blocked' }] },
-  getRuntime: () => ({ profileKey: 'p' }),
-  settings: {
+const catalog = new PluginCatalog(
+  {
     JNdata: { data: { p: profile } },
     profiles: { scripts: { resolveInfo: async () => ({ info: remote }) } },
     getProfileSettings: () => ({
@@ -26,13 +19,11 @@ const handler = {
         c1: { name: 'Daily', description: 'Every day' },
       },
     }),
-  },
-  findProfileScript: ScriptHandler.prototype.findProfileScript,
-  isPluginDisallowed: ScriptHandler.prototype.isPluginDisallowed,
-  profileScripts: (ScriptHandler.prototype as any).profileScripts,
-};
-const getInfo = (id: string) =>
-  ScriptHandler.prototype.getPluginInfo.call(handler as any, 1, id);
+  } as any,
+  { toList: () => [installed, { pluginId: 'blocked' }] } as any,
+  () => 'p',
+);
+const getInfo = (id: string) => catalog.info(1, id);
 
 test('resolves installed plugins, profile scripts and chains', async () => {
   await expect(getInfo('installed')).resolves.toBe(installed);

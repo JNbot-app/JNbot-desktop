@@ -3,7 +3,7 @@ import fs from './storage/portableFs';
 import path from 'path';
 import { app } from 'electron';
 import { portablePath } from './storage/portablePaths';
-import { portableFileChanged } from './storage/PortableWrites';
+import { writeFileAtomic } from './storage/PortableWrites';
 import type { MacroCode, MacroInfo } from '../types';
 import type { PluginSignatureV2 } from '../../../common/pluginSignatures';
 
@@ -241,15 +241,7 @@ export class PluginSecurityStore {
   }
 
   private static writeJson(file: string, value: unknown): void {
-    const temporary = `${file}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
-    fs.renameSync(temporary, file);
-    portableFileChanged(file);
-    try {
-      fs.chmodSync(file, 0o600);
-    } catch {
-      // Windows relies on the user's AppData ACLs.
-    }
+    writeFileAtomic(file, JSON.stringify(value), 0o600);
   }
 
   /** The official key pair when this install holds it (maintainer machine). */

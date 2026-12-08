@@ -1,10 +1,10 @@
 import path from 'node:path';
 import StorageModule from '../../storage/Storage';
-import { ModFile, ModpackIndex, ModSettings } from './MinecraftLauncherTypes';
+import type { ModFile, ModpackIndex, ModSettings } from './MinecraftLauncherTypes';
 import fs from 'fs/promises';
 import AdmZip from 'adm-zip';
 import Modrinth from './Modrinth';
-import { ModpackInfo, ModInfo, ModList } from '../../../types';
+import type { ModpackInfo, ModInfo, ModList } from '../../../types';
 
 class ModHandler {
   public readonly modDirectoryPath: string;

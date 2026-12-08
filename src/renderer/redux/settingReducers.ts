@@ -535,26 +535,6 @@ export const setAltTags = (tags: AltTag[]) =>
     pushSettings(state, [{ path: ['altTags'] }]);
   });
 
-export const upsertAltTag = (tag: AltTag) =>
-  set((state) => {
-    if (!tag?.id || !tag.name) return;
-    const tags = (state.settings.altTags ??= []);
-    const index = tags.findIndex((t) => t.id === tag.id);
-    const next: AltTag = { ...tag, alts: Array.from(new Set(tag.alts ?? [])) };
-    if (index === -1) tags.push(next);
-    else tags[index] = next;
-    pushSettings(state, [{ path: ['altTags'] }]);
-  });
-
-export const deleteAltTag = (tagId: string) =>
-  set((state) => {
-    if (!tagId || !state.settings.altTags) return;
-    const index = state.settings.altTags.findIndex((tag) => tag.id === tagId);
-    if (index === -1) return;
-    state.settings.altTags.splice(index, 1);
-    pushSettings(state, [{ path: ['altTags'] }]);
-  });
-
 export const addAltsToTag = ({
   tagId,
   usernames,

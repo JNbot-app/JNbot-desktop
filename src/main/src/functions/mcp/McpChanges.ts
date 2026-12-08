@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../storage/PortableWrites';
 import { randomUUID } from 'node:crypto';
 import type Macros from '../Macros';
 import type { MacroInfo } from '../../types';
@@ -251,8 +252,7 @@ export class McpChanges {
   }
 
   private persist() {
-    fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.changes), { mode: 0o600 });
-    fs.renameSync(`${this.file}.tmp`, this.file);
+    writeFileAtomic(this.file, JSON.stringify(this.changes), 0o600);
   }
 }
 

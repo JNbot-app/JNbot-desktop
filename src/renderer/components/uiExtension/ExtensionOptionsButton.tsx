@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Button, Tooltip } from 'antd';
 import { SettingOutlined } from '@ant-design/icons';
 import type { UiExtensionInfo } from 'common/uiExtension';

@@ -5,7 +5,7 @@ import type {
 import type BotSession from './bot/BotSession';
 import type { BotPluginExtensions } from 'common/types/pluginApi';
 import type { BotMessenger } from './lib/BotMessenger';
-import { SettingsObj, SharedSettings } from '../types';
+import type { SettingsObj, SharedSettings } from '../types';
 import type {
   AutomationDocument,
   AutomationReplayOptions,

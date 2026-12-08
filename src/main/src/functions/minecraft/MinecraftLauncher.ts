@@ -19,7 +19,7 @@ import { getMinecraftRoot, offlineUuid } from './minecraftPaths';
 import { TaskRunner } from './TaskRunner';
 import MinecraftVersion from './launcher/MinecraftVersion';
 import { MinecraftLauncherTypes } from '../../../../common/CommonEnums';
-import { VersionInfo } from './launcher/MinecraftLauncherTypes';
+import type { VersionInfo } from './launcher/MinecraftLauncherTypes';
 import { collectCrashInfo, ensureDir } from './launcher/util/errorHandling';
 import ModHandler from './launcher/ModHandler';
 import {

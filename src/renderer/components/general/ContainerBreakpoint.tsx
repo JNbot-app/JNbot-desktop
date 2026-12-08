@@ -1,6 +1,5 @@
+import type { CSSProperties, ReactNode } from 'react';
 import React, {
-  CSSProperties,
-  ReactNode,
   useLayoutEffect,
   useRef,
   useState,

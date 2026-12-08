@@ -1,7 +1,7 @@
 import React from 'react';
 import { Row, Col } from 'antd';
 import ItemSlot from './ItemSlot';
-import { WindowItem } from './Inventory';
+import type { WindowItem } from './Inventory';
 
 
 

@@ -1,4 +1,5 @@
-import { FC, Suspense, useDeferredValue, useState } from 'react';
+import type { FC } from 'react';
+import { Suspense, useDeferredValue, useState } from 'react';
 import { Skeleton } from 'antd';
 import type { ActiveBotsType } from 'main/src/types';
 import { useBotSections } from 'renderer/components/bot/botSections';

@@ -29,12 +29,12 @@ import type {
 } from '../../common/CommonEnums';
 import type WindowHandler_ from './functions/WindowHandler';
 import type { BaseButtonProps } from 'antd/es/button/Button';
-import { ProfileScript, ProfileScriptList } from '../../common/profileScripts';
+import type { ProfileScript, ProfileScriptList } from '../../common/profileScripts';
 import type Profiles_ from './functions/Profiles';
 import type { ClientPermissions } from '../../common/clientPermissions';
 import type { ConsoleLogValue } from '../../common/mobileClientContract';
 import type { PluginProvenance, PluginSignatureV2 } from './functions/signing';
-import { AutomationDocument } from 'common/automation';
+import type { AutomationDocument } from 'common/automation';
 
 export type consoleType = 'macro' | 'console' | 'macro_console';
 
@@ -176,7 +176,7 @@ export interface Stats {
   [serverId: string]: any; // ServerStats by server id; alts/scripts handled above
 }
 
-export class Script extends BotEvents {
+export class Script {
   name: string;
   id: string;
   worker: Worker;
@@ -506,11 +506,7 @@ export class Settings extends EventEmitter {
     updateClient: boolean,
     origin?: Origin,
   ): void;
-  setProfileAppSetting(
-    profileKey: string,
-    key: string,
-    value: unknown,
-  ): AppSettings;
+  setAppSetting(profileKey: string, key: string, value: unknown): AppSettings;
   setSharedAppSetting(key: string, value: unknown): AppSettings;
   sendShared(socket?: Socket): void;
   sendAppSettings(socket?: Socket): void;
@@ -701,19 +697,6 @@ export type ActiveProfileObj = {
   data: JNdataDataSection;
   server: string;
 };
-
-export class BotEvents {
-  activeBots: ActiveBots;
-  script: Script_ | null;
-  mainWindow: BrowserWindow;
-
-  constructor(activeBots: ActiveBots, mainWindow: BrowserWindow);
-
-  BOT_JOINED(bot: BotInfo): void;
-  SEND([event, data]: [string, any, Socket | boolean | undefined]): void;
-  READY(): void;
-  ERROR(err: any): void;
-}
 
 export type Activity = {
   username: string;

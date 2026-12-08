@@ -1048,7 +1048,7 @@ export class UiExtensionHost {
           throw new Error('This device may not run actions on bots.');
         const profile = this.profileRuntimeOf(runtime);
         const pluginId = String(input.pluginId ?? '');
-        if (!pluginId || this.scriptHandler.isPluginDisallowed(profile.profileId, pluginId))
+        if (!pluginId || this.scriptHandler.plugins.isDisallowed(profile.profileId, pluginId))
           throw new Error('That action does not exist or is not allowed on this profile.');
         const username = String(input.username ?? '').toLowerCase();
         const info = profile.activeBots

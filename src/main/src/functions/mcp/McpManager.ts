@@ -1062,7 +1062,7 @@ export class McpManager {
     }
     if (mode === 'actions') {
       const runtime = this.runtimeFor(client, String(args.profileKey));
-      return this.scriptHandler.getUiActions(runtime.profileId);
+      return this.scriptHandler.plugins.uiActions(runtime.profileId);
     }
     if (mode === 'automations') {
       return this.plugins.getAutomations(this.runtimeFor(client, String(args.profileKey)).profileId);

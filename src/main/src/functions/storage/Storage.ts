@@ -1,6 +1,6 @@
 import fs from './portableFs';
 import nodePath from 'path';
-import { portableFileChanged } from './PortableWrites';
+import { portableFileChanged, writeFileAtomic } from './PortableWrites';
 
 interface Options<T> {
   beforeSave?: (o: T) => T;
@@ -58,12 +58,12 @@ class StorageModule<T> {
       ? this.options.beforeSave(this.storage)
       : this.storage;
     this.needsSave = false;
+    clearTimeout(this.timeout);
+    this.timeout = undefined;
     if (save == null) return console.error('Invalid file: ', save);
 
     try {
-      const content = JSON.stringify(save);
-      fs.writeFileSync(this.path, content, 'utf8');
-      portableFileChanged(this.path);
+      writeFileAtomic(this.path, JSON.stringify(save));
     } catch (err) {
       console.error('Error saving file: ', err);
       console.log('File content: ', save);
@@ -79,18 +79,16 @@ class StorageModule<T> {
     this.requestSave();
   }
 
+  /** Saves within `delay` of the first unsaved change, however often it changes. */
   requestSave(delay = 5000): void {
     if (this.closed) return;
     this.needsSave = true;
-    clearTimeout(this.timeout);
-    this.timeout = setTimeout(() => this.save(), delay);
+    this.timeout ??= setTimeout(() => this.save(), delay);
   }
 
   close(): void {
     if (this.closed) return;
 
-    clearTimeout(this.timeout);
-    this.timeout = undefined;
     if (this.needsSave) this.save();
     this.closed = true;
   }

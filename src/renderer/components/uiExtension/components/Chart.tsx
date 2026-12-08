@@ -1,4 +1,5 @@
-import { FC, useMemo, useState } from 'react';
+import type { FC } from 'react';
+import { useMemo, useState } from 'react';
 import { Flex, Typography, theme } from 'antd';
 import type { UiPropValue } from 'common/uiExtension';
 import type { UiComponentProps } from '../UiView';

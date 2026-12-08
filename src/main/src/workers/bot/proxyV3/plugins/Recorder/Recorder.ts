@@ -13,11 +13,13 @@ import path from 'path';
 import { workerData } from 'worker_threads';
 import zlib from 'zlib';
 
-import {
-  ANY_PACKET,
+import type {
   PacketContext,
   PacketHandler,
   PacketPipeline,
+} from '../../PacketPipeline';
+import {
+  ANY_PACKET
 } from '../../PacketPipeline';
 import type {
   RecordingHeader,

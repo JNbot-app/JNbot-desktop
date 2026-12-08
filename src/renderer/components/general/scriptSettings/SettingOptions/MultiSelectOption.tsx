@@ -1,6 +1,7 @@
-import { FC, memo } from 'react';
+import type { FC } from 'react';
+import { memo } from 'react';
 import { Select, Form } from 'antd';
-import { ScriptSettingProps, ScriptSettingsProps_MultiSelect } from '../ScriptSettingsProps.d';
+import type { ScriptSettingProps, ScriptSettingsProps_MultiSelect } from '../ScriptSettingsProps.d';
 
 const MultiSelectOption: FC<{
   option: ScriptSettingsProps_MultiSelect;

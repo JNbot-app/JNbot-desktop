@@ -4,7 +4,8 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
-import WorldMap, { MapEntity, MapMovement, MapPalette, MapPointer } from './WorldMapClass';
+import type { MapEntity, MapMovement, MapPalette, MapPointer } from './WorldMapClass';
+import WorldMap from './WorldMapClass';
 
 import botActionHandler from '../../botActionHandler';
 

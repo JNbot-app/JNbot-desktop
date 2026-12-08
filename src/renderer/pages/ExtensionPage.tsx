@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Empty, Flex, Typography, theme } from 'antd';
 import { useParams } from 'react-router-dom';
 import ExtensionOptionsButton from '../components/uiExtension/ExtensionOptionsButton';

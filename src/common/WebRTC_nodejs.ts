@@ -1,12 +1,15 @@
-import { ClientEventData, ClientEvents, ServerEvents } from './SocketEvents';
-import {
+import type { ClientEventData } from './SocketEvents';
+import { ClientEvents, ServerEvents } from './SocketEvents';
+import type {
   RTCPeerConnection as nodeJSRTCPeerConnection,
   RTCDataChannel as nodeJSRTCDataChannel,
+} from 'werift';
+import {
   RTCPeerConnection,
   RTCIceCandidate as WeriftRTCIceCandidate,
 } from 'werift';
 import WebRTC_base from './WebRTC_base';
-import { Device } from '../main/src/types';
+import type { Device } from '../main/src/types';
 import packageJSON from '../../release/app/package.json';
 import { REMOTE_PROTOCOL_VERSION } from './remoteProtocol';
 

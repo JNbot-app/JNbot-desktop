@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Flex, Result, Spin } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import useAppApi from '../../hooks/useAppApi';
-import { MacroInfo } from '../macros/types';
+import type { MacroInfo } from '../macros/types';
 import RecipeEditor from '../recipeEditor/RecipeEditor';
 import {
   isRecipeDocument,

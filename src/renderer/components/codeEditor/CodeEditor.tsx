@@ -1,11 +1,13 @@
 import './monaco';
-import Editor, { OnChange, OnMount } from '@monaco-editor/react';
+import type { OnChange, OnMount } from '@monaco-editor/react';
+import Editor from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { useEffect, FC, useCallback, useMemo, useRef } from 'react';
+import type { FC } from 'react';
+import { useEffect, useCallback, useMemo, useRef } from 'react';
 import useApp from '../../hooks/useApp';
 import { Flex, Spin } from 'antd';
 import { LoadingOutlined } from '@ant-design/icons';
-import { MacroInfo } from '../../../main/src/types';
+import type { MacroInfo } from '../../../main/src/types';
 import { chainIdFromPluginId } from '../../../common/chains';
 //@ts-ignore
 import autoCompleteText from '../../assets/autoComplete/fullApiTypes.txt?raw';

@@ -15,19 +15,19 @@ import {
   setTagAlts,
   removeAltsFromTag,
 } from '../../redux/settings';
+import type { MenuProps } from 'antd';
 import {
   Table,
   Card,
   Dropdown,
   Skeleton,
-  MenuProps,
   Typography,
   Flex,
   Tag,
   theme,
   Button,
 } from 'antd';
-import { ColumnsType } from 'antd/es/table';
+import type { ColumnsType } from 'antd/es/table';
 import {
   EditOutlined,
   DeleteOutlined,
@@ -41,8 +41,8 @@ import SearchNotFound from './SearchNotFound';
 import { AppContext } from '../../redux/appContext';
 import GridToolbar from './GridToolbar';
 import TagManager from './tags/TagManager';
+import type { AdvancedFilters } from './AltFilters';
 import {
-  AdvancedFilters,
   EMPTY_FILTERS,
   buildAdvancedFilterPredicate,
 } from './AltFilters';
@@ -51,14 +51,14 @@ import type {
   AltTag,
   ServerAltInfo,
 } from '../../../../src/main/src/types.d.ts';
-import { TableRowSelection } from 'antd/es/table/interface';
+import type { TableRowSelection } from 'antd/es/table/interface';
+import type { DragEndEvent } from '@dnd-kit/core';
 import {
   DndContext,
   closestCenter,
   PointerSensor,
   useSensor,
-  useSensors,
-  DragEndEvent,
+  useSensors
 } from '@dnd-kit/core';
 import {
   arrayMove,

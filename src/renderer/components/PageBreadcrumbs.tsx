@@ -1,6 +1,6 @@
 import { Breadcrumb } from 'antd';
 import { useMemo } from 'react';
-import { NavigationKey } from './Sidebar';
+import type { NavigationKey } from './Sidebar';
 import { useLocation } from 'react-router-dom';
 import { useHeaderSlots } from './PageHeader';
 

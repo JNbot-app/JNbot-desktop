@@ -1,5 +1,7 @@
-import { ConfigProvider, ThemeConfig } from "antd"
-import { FC, PropsWithChildren, useEffect, useMemo } from "react"
+import type { ThemeConfig } from "antd";
+import { ConfigProvider } from "antd"
+import type { FC, PropsWithChildren} from "react";
+import { useEffect, useMemo } from "react"
 
 
 import { lightTheme } from "../../themes/lightTheme"

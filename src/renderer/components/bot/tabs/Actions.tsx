@@ -11,10 +11,10 @@ import {
   useSettingsStore,
   selectJNDataByServer,
 } from '../../../redux/settings';
-import { ScriptActionInfo } from '../../../../main/src/types';
+import type { ScriptActionInfo } from '../../../../main/src/types';
 import { groupActionOptions } from '../../../utils/actionOptions';
 import botActionHandler from '../botActionHandler';
-import { BotInfo } from '../types';
+import type { BotInfo } from '../types';
 import MouseControls from './MouseControls';
 
 interface ActionsProps {

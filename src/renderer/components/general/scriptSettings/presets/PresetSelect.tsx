@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Flex, Select, Typography } from 'antd';
 import {
   DEFAULT_PRESET,

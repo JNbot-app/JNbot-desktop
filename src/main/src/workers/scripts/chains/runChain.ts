@@ -3,7 +3,8 @@ import type { MacroInfo } from '../../../types';
 import { resolvePluginOptions } from '../../bot/plugin/resolvePluginOptions';
 import type { Bot } from '../../workerTypes';
 import workerScript from '../../lib/workerScript';
-import { iterateBots, IterateDirective } from '../iterateAlts';
+import type { IterateDirective } from '../iterateAlts';
+import { iterateBots } from '../iterateAlts';
 import ChainRun from './ChainRun';
 
 /** What the alt loop does once an alt's steps are over. */

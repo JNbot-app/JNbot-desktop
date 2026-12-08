@@ -94,8 +94,10 @@ describe('MCP triggers and chains', () => {
     let profileSettings: any = { triggers: [], scripts: {} };
     const service = new McpPluginService({
       getRuntime: () => ({ profileKey: 'jartex' }),
-      getUiActions: async () => [{ pluginId: 'sell' }],
-      getPluginInfo: async (_id: number, pluginId: string) => (pluginId === 'sell' ? { name: 'Sell' } : null),
+      plugins: {
+        uiActions: async () => [{ pluginId: 'sell' }],
+        info: async (_id: number, pluginId: string) => (pluginId === 'sell' ? { name: 'Sell' } : null),
+      },
       settings: {
         getProfileSettings: () => profileSettings,
         replaceProfileSettings: (_key: string, value: unknown) => {

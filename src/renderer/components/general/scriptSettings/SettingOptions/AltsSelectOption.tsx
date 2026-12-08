@@ -1,6 +1,6 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { useSettingsStore, selectAlts } from '../../../../redux/settings';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_AltsSelect,
 } from '../ScriptSettingsProps.d';

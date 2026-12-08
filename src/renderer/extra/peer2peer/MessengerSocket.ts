@@ -1,10 +1,12 @@
-import { NotificationInstance } from 'antd/es/notification/interface';
-import {
+import type { NotificationInstance } from 'antd/es/notification/interface';
+import type {
   Address,
-  BACKEND,
   EndpointTransport,
-  Messenger,
   ProfilePublication,
+} from '../../../common/messaging';
+import {
+  BACKEND,
+  Messenger,
   workerBotAddress,
   workerScriptAddress,
 } from '../../../common/messaging';

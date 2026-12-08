@@ -122,7 +122,7 @@ describe('getRunnableScripts', () => {
   const runtime = {
     handler: {
       getBootstrapRuntime: () => ({ profileId: 1, profileKey: 'p' }),
-      isPluginDisallowed: (_: number, id: string) => id === 'blocked',
+      plugins: { isDisallowed: (_: number, id: string) => id === 'blocked' },
       macros: {
         toList: () => [info('shared', 'action'), info('library'), info('blocked'), info('ui', 'profileUi')],
       },

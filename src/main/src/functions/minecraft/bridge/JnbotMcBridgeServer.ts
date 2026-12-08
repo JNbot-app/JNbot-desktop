@@ -64,22 +64,6 @@ const now = () => Date.now();
 
 const toError = (code: string, message: string, details?: unknown) =>
   ({ code, message, details }) as const;
-export type McBridgeServerEvents = {
-  'client-connected': (client: JnbotMcBridgeClientInfo) => void;
-  'client-disconnected': (client: JnbotMcBridgeClientInfo) => void;
-  'client-event': (
-    client: JnbotMcBridgeClientInfo,
-    event: JnbotMcBridgeEvent,
-  ) => void;
-  'managed-server-connected': (server: JnbotMcBridgeManagedServerInfo) => void;
-  'managed-server-disconnected': (
-    server: JnbotMcBridgeManagedServerInfo,
-  ) => void;
-  'managed-server-event': (
-    server: JnbotMcBridgeManagedServerInfo,
-    event: JnbotMcBridgeEvent,
-  ) => void;
-};
 
 export default class JnbotMcBridgeServer extends EventEmitter {
   private readonly host: string;
@@ -253,38 +237,7 @@ export default class JnbotMcBridgeServer extends EventEmitter {
     if (!socket) {
       return Promise.reject(new Error(`Client not connected: ${clientId}`));
     }
-
-    const id = `srv-${randomUUID()}`;
-    const timeoutMs = options?.timeoutMs ?? 5_000;
-
-    const payload: JnbotMcBridgeRequest = {
-      v: JNBOT_MC_BRIDGE_PROTOCOL_VERSION,
-      type: 'request',
-      id,
-      method,
-      params,
-    };
-
-    return new Promise<T>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.pendingClientRequests.delete(id);
-        reject(new Error(`Timeout waiting for client response (${method})`));
-      }, timeoutMs);
-
-      this.pendingClientRequests.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-        timeout,
-        socket,
-      });
-
-      const ok = this.send(socket, payload);
-      if (!ok) {
-        clearTimeout(timeout);
-        this.pendingClientRequests.delete(id);
-        reject(new Error(`Failed to send request to client (${method})`));
-      }
-    });
+    return this.sendRequestToSocket<T>(socket, 'client', method, params, options);
   }
 
   sendManagedServerRequest<T = unknown>(

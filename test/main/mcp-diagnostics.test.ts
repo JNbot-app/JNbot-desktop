@@ -7,7 +7,7 @@ const runtime = (logs: unknown[], problems: unknown[] = []) => ({
   activeBots: { toArray: () => [] },
   consoleHandler: { recentProblems: () => problems, getAllLogs: () => logs, getErrors: () => [] },
 });
-const scriptHandler = { profileScriptByPluginId: () => null, macros: { readPluginInfo: () => null, toList: () => [], codeFilePath: () => '' } };
+const scriptHandler = { plugins: { profileScript: () => null }, macros: { readPluginInfo: () => null, toList: () => [], codeFilePath: () => '' } };
 const plugins = { getOptions: () => ({ values: {} }) };
 
 test('without a target it diagnoses the plugin that failed last and spots a loop', async () => {

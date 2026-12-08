@@ -1,6 +1,6 @@
 import { shell } from 'electron';
-import { FullLogMessage, LogMessage } from '../types';
-import ScriptHandler from './ScriptHandler';
+import type { FullLogMessage, LogMessage } from '../types';
+import type ScriptHandler from './ScriptHandler';
 import fs from 'fs';
 import path from 'path';
 import Console from './Console';

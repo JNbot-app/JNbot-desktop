@@ -10,8 +10,8 @@ import {
 } from '../redux/settings';
 import { createCustomProfile, DEFAULT_GAMEMODE } from '../../common/createCustomProfile';
 import type { CreateProfileInput } from '../../common/mobileClientContract';
+import type { CustomProfile } from '../../common/profiles';
 import {
-  CustomProfile,
   gamemodeKey,
   generateProfileId,
   makeEmptyProfile,
@@ -19,8 +19,10 @@ import {
   profileFromJNdata,
 } from '../../common/profiles';
 import WizardSidebar from '../components/profiles/WizardSidebar';
-import StepServer, { ServerErrors } from '../components/profiles/steps/StepServer';
-import StepGamemodes, { GamemodesValues } from '../components/profiles/steps/StepGamemodes';
+import type { ServerErrors } from '../components/profiles/steps/StepServer';
+import StepServer from '../components/profiles/steps/StepServer';
+import type { GamemodesValues } from '../components/profiles/steps/StepGamemodes';
+import StepGamemodes from '../components/profiles/steps/StepGamemodes';
 import StepRanksGkits from '../components/profiles/steps/StepRanksGkits';
 import StepScripts from '../components/profiles/steps/StepScripts';
 import StepProfileUi from '../components/profiles/steps/StepProfileUi';

@@ -1,8 +1,9 @@
 import { Modal, message, notification } from "antd"
-import { MessageInstance } from "antd/es/message/interface"
-import { HookAPI } from "antd/es/modal/useModal"
-import { NotificationInstance } from "antd/lib/notification/interface"
-import { FC, PropsWithChildren, createContext } from "react"
+import type { MessageInstance } from "antd/es/message/interface"
+import type { HookAPI } from "antd/es/modal/useModal"
+import type { NotificationInstance } from "antd/lib/notification/interface"
+import type { FC, PropsWithChildren} from "react";
+import { createContext } from "react"
 
 export type AppApiContextT  = {
   modal: HookAPI,

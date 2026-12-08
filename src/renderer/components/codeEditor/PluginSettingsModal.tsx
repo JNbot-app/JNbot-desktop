@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Tabs, Input, Button, Form, Flex, Select, Popconfirm } from 'antd';
 import { InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
-import { MacroInfo } from '../macros/types';
+import type { MacroInfo } from '../macros/types';
 
 import SettingsBuilder from '../general/scriptSettings/SettingsBuilder';
 import type { ScriptSettingsSection } from '../general/scriptSettings/ScriptSettingsProps.d';

@@ -1,4 +1,5 @@
-import { CSSProperties, FC, useContext, useMemo, useState } from 'react';
+import type { CSSProperties, FC } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import {
   Alert as AntAlert,
   Avatar,

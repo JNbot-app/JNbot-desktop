@@ -3,7 +3,7 @@ import type { MacroInfo } from '../../../main/src/types';
 import type { ProfileScript } from '../../../common/profileScripts';
 import { useSettingsStore, selectJNDataByServer } from '../../redux/settings';
 import { usePanelContext } from './botSideBar/SidePanelContextProvider';
-import { ResolvedProfileScript } from 'main/src/functions/ProfileScripts';
+import type { ResolvedProfileScript } from 'main/src/functions/ProfileScripts';
 import { chainIdFromPluginId } from '../../../common/chains';
 import { CHAIN_OPTIONS_TAB, chainStepErrorKey, type ChainOptionsPanelData } from './botSideBar/panelTabs';
 

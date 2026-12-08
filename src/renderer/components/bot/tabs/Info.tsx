@@ -2,7 +2,7 @@ import React from 'react';
 import { Collapse, Typography, theme as antTheme } from 'antd';
 import BotVitals from '../BotVitals';
 import SeedFinder from '../SeedFinder';
-import { BotInfo } from '../types';
+import type { BotInfo } from '../types';
 import useBotInfo from '../useBotInfo';
 
 interface InfoProps {

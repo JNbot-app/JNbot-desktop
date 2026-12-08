@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import sprite from '../../../../../assets/items/items.webp';
 import iconMap from '../../../../../assets/items/items.json';
 

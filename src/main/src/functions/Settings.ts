@@ -1,4 +1,4 @@
-import {
+import type {
   ActiveProfileObj,
   Alt,
   AltWithData,
@@ -15,7 +15,8 @@ import {
   SharedSettingsUpdate,
   Stats,
 } from '../types';
-import { ipcMain, IpcMainEvent } from 'electron';
+import type { IpcMainEvent } from 'electron';
+import { ipcMain } from 'electron';
 import path from 'path';
 import clone from 'just-clone';
 import Statistics from './Stats';
@@ -30,7 +31,8 @@ import { STATIC_JNDATA } from '../../../common/jndata';
 import { getServerMeta } from '../../../common/serverInfo';
 import { migrateLegacySettings } from './storage/migrateSettings';
 import Profiles_ from './Profiles';
-import { CustomProfile, mergeProfilesIntoJNdata } from '../../../common/profiles';
+import type { CustomProfile } from '../../../common/profiles';
+import { mergeProfilesIntoJNdata } from '../../../common/profiles';
 import {
   isProfileSpecificSetting,
   mergeProfileAppSettings,
@@ -288,10 +290,9 @@ class Settings_ extends EventEmitter {
   }
 
   setAppSetting(profileKey: string, key: string, value: unknown): AppSettings {
-    if (key === 'proxy') value = normalizeProxyConfig(value);
     if (isProfileSpecificSetting(key))
-      return this.setProfileAppSetting(profileKey, key, value);
-    return this.setSharedAppSetting(key, value);
+      return this.updateAppSettings(profileKey, [{ key, value }]);
+    return this.setSharedAppSetting(key, key === 'proxy' ? normalizeProxyConfig(value) : value);
   }
 
   updateAppSettings(
@@ -322,22 +323,6 @@ class Settings_ extends EventEmitter {
     const effective = this.getProfileAppSettings(profileKey);
     this.emit(`profile:appSettings:${profileKey}`, effective);
     if (sharedChanged) this.emit('sharedAppSettings', this.sharedAppSettings);
-    return effective;
-  }
-
-  setProfileAppSetting(
-    profileKey: string,
-    key: string,
-    value: unknown,
-  ): AppSettings {
-    this.profileStorage(profileKey);
-    const stored = this.appSettingsStorage.get();
-    stored.profileOverrides ??= {};
-    stored.profileOverrides[profileKey] ??= {};
-    stored.profileOverrides[profileKey][key] = value;
-    this.appSettingsStorage.set(stored);
-    const effective = this.getProfileAppSettings(profileKey);
-    this.emit(`profile:appSettings:${profileKey}`, effective);
     return effective;
   }
 
@@ -929,7 +914,7 @@ class Settings_ extends EventEmitter {
           this.setProfileAppSettings(profileKey, settings);
         }
         for (const [key, value] of Object.entries(profile)) {
-          this.setProfileAppSetting(this.bootstrapProfileKey, key, value);
+          this.setAppSetting(this.bootstrapProfileKey, key, value);
         }
       }
       if (data.stats) this.stats.setStats(data.stats, true);

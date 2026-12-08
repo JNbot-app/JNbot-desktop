@@ -5,9 +5,10 @@ import {
   DeleteOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
-import ConsoleLog, { ConsoleLogRef } from 'renderer/windows/console/ConsoleLog';
+import type { ConsoleLogRef } from 'renderer/windows/console/ConsoleLog';
+import ConsoleLog from 'renderer/windows/console/ConsoleLog';
 import useAppApi from 'renderer/hooks/useAppApi';
-import { FullLogMessage } from 'main/src/types';
+import type { FullLogMessage } from 'main/src/types';
 
 const LogsTab = () => {
   const consoleBoxRef = useRef<ConsoleLogRef>(null);

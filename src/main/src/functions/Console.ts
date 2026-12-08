@@ -1,4 +1,4 @@
-import { FullLogMessage, LogMessage } from '../types';
+import type { FullLogMessage, LogMessage } from '../types';
 import fs from 'fs';
 import path from 'path';
 import type { AppSettings } from '../types';

@@ -1,5 +1,6 @@
 import { SearchOutlined } from '@ant-design/icons';
-import { Empty, Input, InputRef, List, Modal, Tag, Typography } from 'antd';
+import type { InputRef } from 'antd';
+import { Empty, Input, List, Modal, Tag, Typography } from 'antd';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { recipeActionCatalog } from '../../../common/recipeCatalog';
 import type { RecipeDocumentV3 } from '../../../common/recipeV3';

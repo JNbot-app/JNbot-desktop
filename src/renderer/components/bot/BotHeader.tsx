@@ -17,7 +17,7 @@ import {
 import { useSettingsStore, selectScripts } from '../../redux/settings';
 import Image from '../Image';
 import botActionHandler from './botActionHandler';
-import { BotInfo } from './types';
+import type { BotInfo } from './types';
 
 interface BotHeaderProps {
   selectedBot: BotInfo;

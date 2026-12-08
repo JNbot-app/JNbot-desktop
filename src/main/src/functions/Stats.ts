@@ -1,10 +1,10 @@
 import { ipcMain } from 'electron';
 import { portablePath } from './storage/portablePaths';
-import { AltWithData, Origin, Stats } from '../types';
-import Settings from './Settings';
+import type { AltWithData, Origin, Stats } from '../types';
+import type Settings from './Settings';
 import StorageModule from './storage/Storage';
 //import { Socket } from "socket.io";
-import calcAccountWorth from '../../../renderer/validators/calculateAccountWorth';
+import calcAccountWorth from '../../../common/accountWorth';
 import  EventEmitter from 'node:events';
 import type { MobileActivityStats } from '../../../common/mobileClientContract';
 import { recordWeekly } from '../../../common/statsHistory';

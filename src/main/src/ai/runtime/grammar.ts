@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import type { ToolDefinition } from '../protocol';
-import Tokenizer from './tokenizer';
+import type Tokenizer from './tokenizer';
 import type { Shape } from './jsonState';
 import Sampler from './sampler';
 

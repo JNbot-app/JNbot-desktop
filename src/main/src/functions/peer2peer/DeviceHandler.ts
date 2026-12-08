@@ -1,11 +1,11 @@
-import { Device, DeviceObj } from '../../types';
+import type { Device, DeviceObj } from '../../types';
 import {
   DEFAULT_REMOTE_PERMISSIONS,
   defaultMcpPermissions,
   type ClientPermissions,
 } from '../../../../common/clientPermissions';
-import ClientEvents_ from '../ClientEvents';
-import Settings_ from '../Settings';
+import type ClientEvents_ from '../ClientEvents';
+import type Settings_ from '../Settings';
 import PeerConnection from './PeerConnection';
 import crypto from 'crypto';
 import type { Socket } from './Socket';

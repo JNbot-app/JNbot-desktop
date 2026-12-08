@@ -89,15 +89,6 @@ export type ChunkUpdate = {
   z: number;
 };
 
-export interface TabData {
-  info?: InfoData;
-  chat?: ChatData;
-  movement?: MovementData;
-  inventory?: InventoryData;
-  actions?: ActionsData;
-  map?: MapData;
-}
-
 export interface TabRef {
   update: (data: any) => void;
 }

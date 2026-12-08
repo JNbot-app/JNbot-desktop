@@ -1,34 +1,35 @@
+import type { Platform, ResolvedVersion } from '@xmcl/core';
 import {
   getPlatform,
   MinecraftFolder,
-  Platform,
-  ResolvedVersion,
   Version,
 } from '@xmcl/core';
-import {
+import type {
   FabricLoaderArtifact,
+  QuiltLoaderArtifact,
+  JavaRuntimeManifest,
+  JavaRuntimes,
+  AnyEntry,
+} from '@xmcl/installer';
+import {
   installDependencies,
   installDependenciesTask,
   installFabric,
   installJavaRuntimeTask,
   installQuiltVersion,
-  QuiltLoaderArtifact,
   installForge,
   installLaby4Mod,
   generateOptifineVersion,
-  JavaRuntimeManifest,
-  JavaRuntimes,
-  AnyEntry,
   DEFAULT_RUNTIME_ALL_URL,
 } from '@xmcl/installer';
 import { getDefaultAgent } from '@xmcl/file-transfer';
 import axios from 'axios';
-import { ForgeLoaderArtifact, LabyModArtifact, OptifineLoaderArtifact, VersionData } from './MinecraftLauncherTypes';
+import type { ForgeLoaderArtifact, LabyModArtifact, OptifineLoaderArtifact, VersionData } from './MinecraftLauncherTypes';
 import fs from 'node:fs/promises';
-import { TaskRunner } from '../TaskRunner';
+import type { TaskRunner } from '../TaskRunner';
 import { installJnbotMod } from './JnbotMods';
 import path from 'node:path';
-import { Dirent } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import crypto from 'crypto';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
