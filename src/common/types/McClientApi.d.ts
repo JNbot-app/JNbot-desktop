@@ -58,6 +58,8 @@ export type McItemStack =
       readonly damage?: number;
       readonly maxDamage?: number;
       readonly enchantingGlint?: boolean;
+      /** Plain-text lore lines (tooltip text under the name), when the item has any. */
+      readonly lore?: readonly string[];
       readonly components?: string;
       readonly componentsTruncated?: boolean;
     };

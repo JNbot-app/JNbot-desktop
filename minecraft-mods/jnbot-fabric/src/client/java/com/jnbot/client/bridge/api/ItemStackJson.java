@@ -1,8 +1,12 @@
 package com.jnbot.client.bridge.api;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 
 /** Compact, shared item representation used by snapshots and delta events. */
 public final class ItemStackJson {
@@ -33,6 +37,13 @@ public final class ItemStackJson {
     out.addProperty("damage", stack.getDamageValue());
     out.addProperty("maxDamage", stack.getMaxDamage());
     out.addProperty("enchantingGlint", stack.hasFoil());
+
+    ItemLore lore = stack.get(DataComponents.LORE);
+    if (lore != null && !lore.lines().isEmpty()) {
+      JsonArray lines = new JsonArray();
+      for (Component line : lore.lines()) lines.add(line.getString());
+      out.add("lore", lines);
+    }
 
     String components = includeComponents ? stack.getComponents().toString() : null;
     if (components != null && !components.equals("[]")) {
