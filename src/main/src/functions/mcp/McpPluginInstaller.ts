@@ -69,7 +69,6 @@ type PreparedProposal = Required<
 };
 
 export class McpPluginInstaller {
-  private readonly backupDirectory: string;
   private botMembers?: Set<string>;
   private scriptMembers?: Set<string>;
 
@@ -77,8 +76,8 @@ export class McpPluginInstaller {
     private readonly macros: Macros,
     rootDirectory: string,
   ) {
-    this.backupDirectory = path.join(rootDirectory, 'plugin-backups');
-    fs.mkdirSync(this.backupDirectory, { recursive: true });
+    // Older versions copied every replaced plugin here; undo now keeps its own snapshot.
+    fs.rmSync(path.join(rootDirectory, 'plugin-backups'), { recursive: true, force: true });
   }
 
   preview(input: {
@@ -171,7 +170,7 @@ export class McpPluginInstaller {
   async install(
     input: McpPluginProposal,
     allowNetwork: boolean,
-  ): Promise<{ pluginId: string; sourceHash: string; backupPath?: string }> {
+  ): Promise<{ pluginId: string; sourceHash: string }> {
     const proposal = this.prepare(input);
     const validation = await this.validate(proposal, allowNetwork);
     if (!validation.valid) throw new Error(validation.errors.join('\n'));
@@ -224,12 +223,11 @@ export class McpPluginInstaller {
   private updatePlugin(
     proposal: PreparedProposal,
     allowNetwork: boolean,
-  ): { pluginId: string; sourceHash: string; backupPath: string } {
+  ): { pluginId: string; sourceHash: string } {
     const pluginId = proposal.targetPluginId as string;
     if (!/^[a-z0-9]+$/i.test(pluginId)) throw new Error('Invalid plugin id.');
     const info = this.macros.readPluginInfo(pluginId);
     if (!info) throw new Error('Target plugin not found.');
-    const backupPath = this.backup(pluginId, info);
     const codePath = this.macros.codeFilePath(pluginId, proposal.language);
     const infoPath = path.join(this.macros.macros_path, `_${pluginId}.json`);
     const nextInfo: MacroInfo = {
@@ -260,7 +258,7 @@ export class McpPluginInstaller {
     );
     this.macros.invalidateLocalCache();
     this.assertInstalled(pluginId, proposal.sourceHash);
-    return { pluginId, sourceHash: proposal.sourceHash, backupPath };
+    return { pluginId, sourceHash: proposal.sourceHash };
   }
 
   private prepare(input: McpPluginProposal): PreparedProposal {
@@ -498,20 +496,6 @@ export class McpPluginInstaller {
       clientId: proposal.clientId,
       networkAllowed: proposal.networkRequested && allowNetwork,
     };
-  }
-
-  private backup(pluginId: string, info: MacroInfo): string {
-    const destination = path.join(
-      this.backupDirectory,
-      `${pluginId}-${Date.now()}`,
-    );
-    fs.mkdirSync(destination, { recursive: true });
-    fs.writeFileSync(path.join(destination, 'info.json'), JSON.stringify(info));
-    fs.writeFileSync(
-      path.join(destination, 'code.json'),
-      JSON.stringify(this.macros.readPlugin(pluginId)),
-    );
-    return destination;
   }
 
   private assertInstalled(pluginId: string, sourceHash: string): void {

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -229,5 +230,44 @@ describe('ProfileScripts', () => {
       true,
     );
     expect(escaped).toBeNull();
+  });
+
+  it('prunes cached script files that no profile references', () => {
+    const portable = path.join(testRoot, 'portable', 'profileScripts');
+    const urlCache = path.join(testRoot, 'device', 'profileScripts', '_urlcache');
+    const write = (file: string) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '{}');
+    };
+    const url = 'https://example.com/kept.jnp';
+    const urlHash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 16);
+    const kept = [
+      path.join(portable, 'prof-1', 'a.info.json'),
+      path.join(portable, 'prof-1', 'a.code.jnc'),
+      path.join(urlCache, `${urlHash}.info.json`),
+      path.join(urlCache, 'sum1.code.json'),
+    ];
+    const removed = [
+      path.join(portable, 'prof-1', 'old.code.jnc'),
+      path.join(portable, 'prof-gone', 'x.info.json'),
+      path.join(portable, '_staging', 'p.info.json'),
+      path.join(urlCache, 'ffffffffffffffff.info.json'),
+      path.join(urlCache, 'sum0.code.json'),
+    ];
+    [...kept, ...removed].forEach(write);
+    const inFlight = path.join(portable, '.stage-x', 'y.info.json');
+    write(inFlight);
+
+    service.pruneCache([{
+      id: 'prof-1',
+      scripts: [
+        { id: 'a', pluginId: 'a', source: { kind: 'bundled', infoPath: 'profileScripts/prof-1/a.info.json', codePath: 'profileScripts/prof-1/a.code.jnc' } },
+        { id: 'u', pluginId: 'u', checksum: 'sum1', source: { kind: 'url', url, infoPath: '' } },
+      ],
+    } as any]);
+
+    for (const file of [...kept, inFlight]) expect(fs.existsSync(file)).toBe(true);
+    for (const file of removed) expect(fs.existsSync(file)).toBe(false);
+    expect(fs.existsSync(path.join(portable, 'prof-gone'))).toBe(false);
   });
 });

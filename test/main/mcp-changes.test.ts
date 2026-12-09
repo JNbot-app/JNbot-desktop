@@ -176,4 +176,25 @@ describe('McpChanges', () => {
     expect(reloaded.at(-1)!.summary).toBe('#2');
     expect(fs.readdirSync(path.join(dir, 'changes'))).toHaveLength(100);
   });
+
+  it('drops snapshots of undone changes, orphaned files and changes older than 30 days', async () => {
+    const { dir, profiles, create } = setup();
+    const changes = create();
+    profiles.set('p1', { n: 0 });
+    for (const n of [1, 2])
+      await changes.track({ ...meta, summary: `#${n}`, snapshot: 'profile' }, async () => {
+        profiles.set('p1', { n });
+      });
+    const snapshots = path.join(dir, 'changes');
+    changes.revert(changes.list(['p1'])[0].changeId);
+    expect(fs.readdirSync(snapshots)).toHaveLength(1);
+
+    fs.writeFileSync(path.join(snapshots, 'orphan.json'), '{}');
+    const history = JSON.parse(fs.readFileSync(path.join(dir, 'changes.json'), 'utf8'));
+    history[0].at = Date.now() - 31 * 24 * 60 * 60 * 1000;
+    fs.writeFileSync(path.join(dir, 'changes.json'), JSON.stringify(history));
+
+    expect(create().list(['p1']).map((change) => change.summary)).toEqual(['#2']);
+    expect(fs.readdirSync(snapshots)).toEqual([]);
+  });
 });

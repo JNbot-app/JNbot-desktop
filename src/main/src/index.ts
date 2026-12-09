@@ -177,7 +177,9 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
   // info+code and emit self-contained bundles.
   {
     const ProfileScripts = require('./functions/ProfileScripts').default;
-    settings.profiles.scripts = new ProfileScripts(macros);
+    const scripts = new ProfileScripts(macros);
+    scripts.pruneCache(settings.profiles.list);
+    settings.profiles.scripts = scripts;
   }
   console.info('Loading WebRTC_nodejs...');
   const webRTCHandler = WebRTC_nodejs.getInstance(UID, settings.shared.devices);

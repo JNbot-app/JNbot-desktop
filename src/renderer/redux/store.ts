@@ -181,6 +181,12 @@ const loadCachedMacros = (): { loaded: boolean; list: MacroInfo[] } => {
 const initialProfileKey = loadInitialProfileKey();
 const cachedStartup = loadStartupSnapshot(initialProfileKey);
 
+// init.tsx seeds window.__JNdata with the static data, which has no installed
+// servers. The snapshot holds the real install list (the router needs it once
+// `ready` is true), so prefer it and keep the global in sync.
+const initialJNdata = cachedStartup?.JNdata ?? window.__JNdata ?? STATIC_JNDATA;
+if (cachedStartup) window.__JNdata = initialJNdata;
+
 const initialState: SettingsState = {
   selectedProfileId: null,
   selectedProfileKey: initialProfileKey,
@@ -197,7 +203,7 @@ const initialState: SettingsState = {
   theme: 'default',
   update: { state: UpdateState.NO_UPDATE, data: null },
   selectedBot: null,
-  JNdata: window.__JNdata ?? cachedStartup?.JNdata ?? STATIC_JNDATA,
+  JNdata: initialJNdata,
   devices: {
     devices: [],
     peer2peer: { status: false },

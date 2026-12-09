@@ -13,6 +13,7 @@ import type {
 import {
   validatePluginPayload,
 } from '../../../common/profileScripts';
+import { profileScriptRefs, type CustomProfile } from '../../../common/profiles';
 import type { MacroCode, MacroInfo } from '../types';
 import type Macros_ from './Macros';
 import {
@@ -294,6 +295,47 @@ class ProfileScripts_ {
         return { ok: false, error: err?.message ?? 'Failed' };
       }
     });
+  }
+
+  /**
+   * Delete script files no profile references any more: snapshots of removed
+   * profiles or scripts, abandoned file-picker staging, and `url` caches of
+   * scripts that were removed or updated to a new checksum. Run at startup,
+   * before anything can stage a file that is not referenced yet.
+   */
+  pruneCache(profiles: CustomProfile[]): void {
+    const urlCache = this.urlCacheRoot();
+    const keep = new Set<string>();
+    const sweep = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        // Dot entries are in-flight import staging; the url cache is swept on its own.
+        if (entry.name.startsWith('.') || file === urlCache) continue;
+        if (!entry.isDirectory()) {
+          if (!keep.has(file)) fs.rmSync(file, { force: true });
+          continue;
+        }
+        sweep(file);
+        if (!fs.readdirSync(file).length) fs.rmSync(file, { recursive: true });
+      }
+    };
+    try {
+      for (const script of profiles.flatMap(profileScriptRefs)) {
+        const src = script.source;
+        if (src.kind === 'bundled') {
+          keep.add(resolveScriptPath(src.infoPath));
+          keep.add(resolveScriptPath(src.codePath));
+        } else if (src.kind === 'url') {
+          keep.add(this.urlInfoCachePath(src.url));
+          if (script.checksum) keep.add(this.urlCodeCachePath(script.checksum));
+        }
+      }
+      const root = portablePath('profileScripts');
+      if (fs.existsSync(root)) sweep(root);
+      sweep(urlCache);
+    } catch (err) {
+      console.error('[ProfileScripts] cache cleanup failed', err);
+    }
   }
 
   /** Cache directory for `url` scripts (info + checksum-pinned code). */
