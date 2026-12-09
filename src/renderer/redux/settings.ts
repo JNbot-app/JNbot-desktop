@@ -27,6 +27,7 @@ import { normalizeLauncherSettings } from '../../common/launcher';
 import type { ServerMeta } from '../../common/serverInfo';
 import { getInstalledServerMeta, getServerMeta } from '../../common/serverInfo';
 import { useSettingsStore, set, mergeAlts, type SettingsState } from './store';
+import { saveStartupSnapshot } from './startupSnapshot';
 import type { ProfilePublication } from '../../common/messaging';
 import {
   getSelectedProfileKey,
@@ -45,7 +46,16 @@ export interface ProfileSnapshot {
   serverStatus: { ips: string[] };
 }
 
-export const applyProfileSnapshot = (snapshot: ProfileSnapshot) =>
+let startupSaveTimer: ReturnType<typeof setTimeout> | null = null;
+const scheduleStartupSnapshotSave = () => {
+  if (startupSaveTimer) clearTimeout(startupSaveTimer);
+  startupSaveTimer = setTimeout(() => {
+    startupSaveTimer = null;
+    saveStartupSnapshot(useSettingsStore.getState());
+  }, 1000);
+};
+
+export const applyProfileSnapshot = (snapshot: ProfileSnapshot) => {
   set((state) => {
     if (state.selectedProfileKey !== snapshot.profileKey) return;
     state.selectedProfileId = snapshot.profileId;
@@ -62,6 +72,8 @@ export const applyProfileSnapshot = (snapshot: ProfileSnapshot) =>
     state.activeScriptActions = snapshot.activeScriptActions;
     state.ready = true;
   });
+  scheduleStartupSnapshotSave();
+};
 
 export const applyProfilePublication = (publication: ProfilePublication) =>
   set((state) => {

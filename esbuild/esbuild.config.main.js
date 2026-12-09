@@ -7,6 +7,7 @@ const copyEsbuildWasm = require('./copyEsbuildWasm');
 const copyWasmParser = require('./copyWasmParser');
 const copyNeedle = require('./copyNeedle');
 const buildSecrets = require('./buildSecrets');
+const { splitMainChunks, buildMainChunks } = require('./mainChunks');
 
 async function build() {
   let initialBuild = true;
@@ -45,6 +46,7 @@ async function build() {
     },
     plugins: [
       progress(),
+      splitMainChunks,
       {
         name: 'initial-build-ready',
         setup(build) {
@@ -74,6 +76,10 @@ async function build() {
     ],
   });
 
+  await buildMainChunks({
+    minify: false,
+    define: { 'process.env.NODE_ENV': '"development"', ...buildSecrets },
+  });
   await ctx.watch();
 }
 

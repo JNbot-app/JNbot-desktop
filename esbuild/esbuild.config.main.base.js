@@ -6,6 +6,7 @@ const copyEsbuildWasm = require('./copyEsbuildWasm');
 const copyWasmParser = require('./copyWasmParser');
 const copyNeedle = require('./copyNeedle');
 const buildSecrets = require('./buildSecrets');
+const { splitMainChunks, buildMainChunks } = require('./mainChunks');
 
 async function build(options = {}) {
   const ctx = await esbuild.context({
@@ -42,6 +43,7 @@ async function build(options = {}) {
     define: buildSecrets,
     plugins: [
       progress(),
+      splitMainChunks,
       copy({
         assets: {
           from: ['./node_modules/minecraft-data/minecraft-data/data/**/*'],
@@ -52,8 +54,11 @@ async function build(options = {}) {
     ...options,
   });
 
-  // 2. Run the build and capture the result
-  await ctx.rebuild();
+  // 2. Run the main build and lazy chunk builds in parallel
+  await Promise.all([
+    ctx.rebuild(),
+    buildMainChunks({ minify: true, define: buildSecrets }),
+  ]);
 
   // esbuild-wasm isn't in the packaged node_modules; copy the files transpile.ts
   // needs into the build output so extraResources ships them.

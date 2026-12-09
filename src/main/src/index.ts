@@ -34,8 +34,9 @@ import type { Socket } from './functions/peer2peer/Socket';
 import WebRTC_nodejs from '../../common/WebRTC_nodejs';
 import type ClientEvents_ from './functions/ClientEvents';
 import { backendMessaging, bindClientEventMessaging } from './messaging';
-import McpManager from './functions/mcp/McpManager';
-import LlmService from './functions/llm/LlmService';
+import path from 'node:path';
+import type McpManager from './functions/mcp/McpManager';
+import type LlmService from './functions/llm/LlmService';
 import { handleTextureScheme } from './functions/builder/BlockTextures';
 import { recipeActionCatalog } from '../../common/recipeCatalog';
 import { DROPBOX_APP_KEY, DropboxHttp } from './functions/storage/DropboxHttp';
@@ -228,14 +229,53 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     void refreshDropbox();
   });
   scriptHandler.on('RUNTIME_ACTIVITY_CHANGED', () => { if (reloadPending) void refreshDropbox(); });
-  const mcpManager = new McpManager(scriptHandler, macros);
-  scriptHandler.clientEvents.mcpManager = mcpManager;
-  scriptHandler.llm = scriptHandler.clientEvents.llm = new LlmService(scriptHandler, mcpManager);
-  app.once('before-quit', () => mcpManager.close());
+  let mcpManager: McpManager | undefined;
+  let llmService: LlmService | undefined;
+  const getMcpManager = (): McpManager => {
+    if (!mcpManager) {
+      const McpManagerCtor = (
+        require('./functions/mcp/McpManager') as { default: typeof McpManager }
+      ).default;
+      mcpManager = new McpManagerCtor(scriptHandler, macros);
+    }
+    return mcpManager;
+  };
+  const getLlmService = (): LlmService => {
+    if (!llmService) {
+      const LlmServiceCtor = (
+        require('./functions/llm/LlmService') as { default: typeof LlmService }
+      ).default;
+      llmService = new LlmServiceCtor(scriptHandler, getMcpManager());
+    }
+    return llmService;
+  };
+  Object.defineProperty(scriptHandler.clientEvents, 'mcpManager', {
+    get: getMcpManager,
+    configurable: true,
+  });
+  Object.defineProperty(scriptHandler.clientEvents, 'llm', {
+    get: getLlmService,
+    configurable: true,
+  });
+  Object.defineProperty(scriptHandler, 'llm', {
+    get: getLlmService,
+    configurable: true,
+  });
+  app.once('before-quit', () => mcpManager?.close());
+  // Only eager-boot McpManager if the user previously turned MCP auto-start on.
+  try {
+    const mcpCfgPath = path.join(app.getPath('userData'), 'ai-control', 'config.json');
+    if (fs.existsSync(mcpCfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(mcpCfgPath, 'utf8')) as { autoStart?: string };
+      if (parsed?.autoStart) getMcpManager();
+    }
+  } catch {
+    // Non-fatal: MCP will still instantiate on demand when opened.
+  }
   protocol.handle('jnbot', (request) => {
     const url = new URL(request.url);
     if (url.hostname === 'docs' && url.pathname === '/plugin-api') {
-      return new Response(mcpManager.pluginDocs(), {
+      return new Response(getMcpManager().pluginDocs(), {
         headers: { 'content-type': 'text/plain; charset=utf-8' },
       });
     }

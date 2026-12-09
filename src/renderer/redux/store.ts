@@ -24,6 +24,7 @@ import type { NotificationButton } from '../../common/mobileClientContract';
 import { STATIC_JNDATA } from '../../common/jndata';
 import { defaultLauncherSettings, type LauncherSettings } from '../../common/launcher';
 import { getSelectedProfileKey } from './profileSelection';
+import { loadStartupSnapshot, saveStartupSnapshot } from './startupSnapshot';
 
 // Store State Types
 export interface NotificationType {
@@ -162,15 +163,33 @@ const loadInitialProfileKey = (): string | null =>
     ? getSelectedProfileKey()
     : null;
 
+const loadCachedMacros = (): { loaded: boolean; list: MacroInfo[] } => {
+  if (typeof window === 'undefined') return { loaded: false, list: [] };
+  try {
+    const raw = window.localStorage.getItem('macros_cache');
+    if (!raw) return { loaded: false, list: [] };
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return { loaded: true, list: parsed as MacroInfo[] };
+    }
+  } catch {
+    // Ignore malformed cache.
+  }
+  return { loaded: false, list: [] };
+};
+
+const initialProfileKey = loadInitialProfileKey();
+const cachedStartup = loadStartupSnapshot(initialProfileKey);
+
 const initialState: SettingsState = {
   selectedProfileId: null,
-  selectedProfileKey: loadInitialProfileKey(),
-  settings: initialSettings,
-  alts: [],
+  selectedProfileKey: initialProfileKey,
+  settings: cachedStartup?.settings ?? initialSettings,
+  alts: cachedStartup?.alts ?? [],
   sharedAlts: [],
   pluginMetadata: {},
   launcherOptions: defaultLauncherSettings(),
-  appSettings: {},
+  appSettings: cachedStartup?.appSettings ?? {},
   activeScripts: {},
   activeBots: [],
   activeScriptActions: {},
@@ -178,21 +197,21 @@ const initialState: SettingsState = {
   theme: 'default',
   update: { state: UpdateState.NO_UPDATE, data: null },
   selectedBot: null,
-  JNdata: window.__JNdata ?? STATIC_JNDATA,
+  JNdata: window.__JNdata ?? cachedStartup?.JNdata ?? STATIC_JNDATA,
   devices: {
     devices: [],
     peer2peer: { status: false },
   },
   tutorial: { step: 0, tutorial: 0 },
-  stats: { alts: {}, scripts: {} } as any,
+  stats: (cachedStartup?.stats ?? { alts: {}, scripts: {} }) as any,
   proxy: null,
   recordings: null,
-  macros: { loaded: false, list: [] },
+  macros: loadCachedMacros(),
   pluginsUi: loadPersistedPluginsUi(),
-  customProfiles: [],
+  customProfiles: cachedStartup?.customProfiles ?? [],
   remotePermissionMask: null,
   remoteCapabilities: null,
-  ready: false,
+  ready: Boolean(cachedStartup),
 };
 
 /**
@@ -213,5 +232,11 @@ export const useSettingsStore = create<SettingsState>()(
  */
 export const set = (recipe: (state: Draft<SettingsState>) => void) =>
   useSettingsStore.setState(recipe);
+
+if (typeof window !== 'undefined' && (!window.web || window.localBackend)) {
+  window.addEventListener('beforeunload', () => {
+    saveStartupSnapshot(useSettingsStore.getState());
+  });
+}
 
 export default useSettingsStore;

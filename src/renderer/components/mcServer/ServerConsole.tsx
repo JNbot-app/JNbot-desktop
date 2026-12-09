@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Empty, Flex, Input, Skeleton, theme } from 'antd';
 import { CodeOutlined } from '@ant-design/icons';
+import VirtualList, { type ListRef } from 'rc-virtual-list';
 import type { MinecraftServerSummary } from '../../../common/minecraftServers';
 import useAppApi from '../../hooks/useAppApi';
 
@@ -8,16 +9,41 @@ interface ServerConsoleProps {
   server: MinecraftServerSummary;
 }
 
+interface ConsoleLine {
+  id: number;
+  text: string;
+}
+
+const MAX_LINES = 2000;
+const LINE_HEIGHT = 20;
+
 const ServerConsole = ({ server }: ServerConsoleProps) => {
   const { message } = useAppApi();
   const [command, setCommand] = useState('');
-  const [lines, setLines] = useState<string[]>([]);
+  const [lines, setLines] = useState<ConsoleLine[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
+  const [listHeight, setListHeight] = useState(400);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<ListRef>(null);
+  const nextIdRef = useRef(1);
   const { token } = theme.useToken();
   const serverId = server.id;
   const canSendCommand =
     server.role === 'host' && server.source === 'dedicated';
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const inner = el.clientHeight - token.paddingMD * 2;
+      if (inner > 40) setListHeight(inner);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [token.paddingMD]);
 
   useEffect(() => {
     let active = true;
@@ -29,7 +55,8 @@ const ServerConsole = ({ server }: ServerConsoleProps) => {
       'MC_SERVER_LOG',
       ({ id, line }: { id: string; line: string }) => {
         if (id !== serverId) return;
-        setLines((current) => [...current.slice(-1998), line]);
+        const entry: ConsoleLine = { id: nextIdRef.current++, text: line };
+        setLines((current) => [...current.slice(-(MAX_LINES - 1)), entry]);
       },
     );
 
@@ -40,7 +67,11 @@ const ServerConsole = ({ server }: ServerConsoleProps) => {
           { id: serverId },
         )) as string[];
         if (active) {
-          setLines((current) => [...initialLines, ...current].slice(-2000));
+          const mapped: ConsoleLine[] = initialLines.map((text) => ({
+            id: nextIdRef.current++,
+            text,
+          }));
+          setLines((current) => [...mapped, ...current].slice(-MAX_LINES));
         }
       } finally {
         if (active) setLoading(false);
@@ -61,6 +92,12 @@ const ServerConsole = ({ server }: ServerConsoleProps) => {
     };
   }, [serverId, message]);
 
+  useEffect(() => {
+    if (lines.length > 0) {
+      listRef.current?.scrollTo({ index: lines.length - 1, align: 'bottom' });
+    }
+  }, [lines.length]);
+
   const send = async () => {
     if (!command.trim()) return;
     try {
@@ -77,10 +114,11 @@ const ServerConsole = ({ server }: ServerConsoleProps) => {
   return (
     <Flex vertical gap="middle" style={{ height: '100%' }}>
       <div
+        ref={containerRef}
         style={{
           flex: 1,
           minHeight: 0,
-          overflow: 'auto',
+          overflow: 'hidden',
           padding: token.paddingMD,
           background: token.colorBgLayout,
           borderRadius: token.borderRadius,
@@ -97,17 +135,27 @@ const ServerConsole = ({ server }: ServerConsoleProps) => {
             description={loadError}
           />
         ) : lines.length ? (
-          <pre
-            style={{
-              margin: 0,
-              whiteSpace: 'pre-wrap',
-              overflowWrap: 'anywhere',
-              fontFamily: token.fontFamilyCode,
-              color: token.colorText,
-            }}
+          <VirtualList
+            ref={listRef}
+            data={lines}
+            height={listHeight}
+            itemHeight={LINE_HEIGHT}
+            itemKey="id"
           >
-            {lines.join('\n')}
-          </pre>
+            {(item) => (
+              <div
+                style={{
+                  whiteSpace: 'pre-wrap',
+                  overflowWrap: 'anywhere',
+                  fontFamily: token.fontFamilyCode,
+                  color: token.colorText,
+                  lineHeight: `${LINE_HEIGHT}px`,
+                }}
+              >
+                {item.text || ' '}
+              </div>
+            )}
+          </VirtualList>
         ) : (
           <Empty
             image={

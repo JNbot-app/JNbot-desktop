@@ -56,5 +56,6 @@ export const persistSelectedProfileKey = (profileKey: string): void => {
 export const clearSelectedProfileKey = (): void => {
   removeStorage(window.sessionStorage, STORAGE_KEY);
   removeStorage(window.localStorage, STORAGE_KEY);
+  removeStorage(window.localStorage, 'jnbot_startup_snapshot_v1');
   writeStorage(window.sessionStorage, 'true', CLEARED_STORAGE_KEY);
 };
