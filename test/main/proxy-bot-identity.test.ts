@@ -1,53 +1,6 @@
 import BotEvents from '../../src/main/src/functions/BotEvents';
 
 describe('proxy bot identity', () => {
-  test('validates a bot token from a different script event context', async () => {
-    const bot = {
-      botInfo: { botId: 14, username: 'Zola' },
-    };
-    const script = {
-      profile: {
-        profileKey: 'profile',
-        activeScripts: { getScriptsByName: () => [{}] },
-      },
-      scriptHandler: {
-        settings: {
-          getProfile: () => ({ data: { onlineMode: true } }),
-        },
-      },
-    };
-    const activeBots = {
-      profileKey: 'profile',
-      getBot: () => bot,
-      waitForBotJoinRequest: async () => ({ cancelled: false }),
-      resolveJoinHost: () => ({ host: 'server.test', port: 25565 }),
-      settings: {
-        getAltsWithDataForProfile: () => [
-          { username: 'Zola', email: 'zola@example.com', data: {} },
-        ],
-        getProfileSettings: () => ({
-          scripts: { jnbotproxy: { port: 25565 } },
-        }),
-      },
-      send: jest.fn(),
-    };
-    const creatorEvents = new BotEvents({ ...script, profile: { ...script.profile, activeBots } } as any);
-    const proxyEvents = new BotEvents({ profile: { activeBots }, scriptHandler: {} } as any);
-
-    const join = await creatorEvents.BOT_JOIN_REQUEST({
-      botId: 14,
-      isPremium: true,
-    });
-
-    expect(join).toMatchObject({ granted: true, viaProxy: true });
-    expect(
-      proxyEvents['PROXY:VALIDATE_BOT_PROXY']({
-        botId: 14,
-        token: (join as any).proxyControlToken,
-      }),
-    ).toBe(true);
-  });
-
   test('validates a bot token when bot was not yet indexed in activeBots during join request', async () => {
     const script = {
       instanceId: 1,

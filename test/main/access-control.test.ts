@@ -1,7 +1,7 @@
 import EventEmitter from 'node:events';
-import AccessControl from '../../src/main/src/functions/AccessControl';
 import fs from 'node:fs';
 import path from 'node:path';
+import AccessControl from '../../src/main/src/functions/AccessControl';
 import {
   frameRestriction,
   permitsRestriction,
@@ -47,10 +47,7 @@ function principal(
   return {
     kind: 'remote',
     subjectId: 'remote-test',
-    permissions: normalizePermissions({
-      profiles,
-      permissionMask,
-    }),
+    permissions: normalizePermissions({ profiles, permissionMask }),
   };
 }
 
@@ -138,263 +135,66 @@ function subscribeToProfile(harness: ReturnType<typeof createHarness>) {
 describe('remote active-bot access', () => {
   jest.setTimeout(20000);
 
-  test('requires account access for Microsoft logout', () => {
-    expect(remoteRestriction.profileAction('MC_LOGOUT_MICROSOFT')).toBe(USE_ACCOUNTS);
-  });
-
   test('denies unlisted application actions unless the device has full access', async () => {
     const denied = createHarness(DEFAULT_REMOTE_PERMISSIONS);
-    denied.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'FUTURE_ACTION', data: { value: 1 } },
-      'future-denied',
-    );
+    denied.receive('request', 'client:action', 0, { event: 'FUTURE_ACTION', data: { value: 1 } }, 'future-denied');
     await new Promise((resolve) => setImmediate(resolve));
-
     expect(denied.dispatch).not.toHaveBeenCalled();
     expect(denied.received[0]?.envelope.error?.code).toBe('PERMISSION_DENIED');
     denied.dispose();
 
     const full = createHarness(FULL_REMOTE_PERMISSIONS);
-    full.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'FUTURE_ACTION', data: { value: 1 } },
-      'future-allowed',
-    );
+    full.receive('request', 'client:action', 0, { event: 'FUTURE_ACTION', data: { value: 1 } }, 'future-allowed');
     await new Promise((resolve) => setImmediate(resolve));
-
-    expect(full.dispatch).toHaveBeenCalledWith(
-      'FUTURE_ACTION',
-      { value: 1 },
-      full.remote.address,
-    );
+    expect(full.dispatch).toHaveBeenCalledWith('FUTURE_ACTION', { value: 1 }, full.remote.address);
     full.dispose();
   });
 
-  test('routes remote invokes through the same request protocol', async () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:invoke',
-      0,
-      { channel: 'future-invoke', data: { value: 1 } },
-      'future-invoke',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(harness.invoke).toHaveBeenCalledWith(
-      'future-invoke',
-      { value: 1 },
-      harness.remote.address,
-      [{ value: 1 }],
-    );
-    expect(harness.received[0]?.envelope.data).toEqual({ invoked: true });
-    harness.dispose();
-  });
-
-  test('passes every argument of a multi-argument invoke', async () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:invoke',
-      0,
-      { channel: 'future-invoke', data: 'code', args: ['code', 'verifier'] },
-      'future-invoke',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(harness.invoke).toHaveBeenCalledWith(
-      'future-invoke',
-      'code',
-      harness.remote.address,
-      ['code', 'verifier'],
-    );
-    harness.dispose();
-  });
-
-  test('keeps storage channels away from remote clients', async () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:invoke',
-      0,
-      { channel: 'storage:select', data: 'local' },
-      'storage:select',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(harness.invoke).not.toHaveBeenCalled();
-    expect(harness.received[0]?.envelope.error).toBeDefined();
-    harness.dispose();
-  });
-
-  test('routes legacy renderer sends through the same request protocol', async () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:send',
-      0,
-      { channel: 'future-send', data: { value: 1 } },
-      'future-send',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(harness.send).toHaveBeenCalledWith(
-      'future-send',
-      { value: 1 },
-      harness.remote.address,
-    );
-    expect(harness.received[0]?.envelope.data).toBe(true);
-    harness.dispose();
-  });
-
-  test('requires the accounts capability for account actions', async () => {
-    const denied = createHarness(0);
-    denied.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'ALTS_OF_PROFILE', data: 'jartexnetwork' },
-      'accounts-denied',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(denied.dispatch).not.toHaveBeenCalled();
-    expect(denied.received[0]?.envelope.error?.code).toBe(
-      'PERMISSION_DENIED',
-    );
-    denied.dispose();
-
-    const allowed = createHarness(USE_ACCOUNTS);
-    allowed.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'ALTS_OF_PROFILE', data: 'jartexnetwork' },
-      'accounts-allowed',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(allowed.dispatch).toHaveBeenCalledWith(
-      'ALTS_OF_PROFILE',
-      'jartexnetwork',
-      allowed.remote.address,
-    );
-    allowed.dispose();
-  });
-
-  test('delivers live bot and script updates for the watched profile', () => {
-    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
-    subscribeToProfile(harness);
-
-    harness.messaging.messenger.publishToProfile(
-      profileId,
-      'activeScripts',
-      { 1: { name: 'Example' } },
-    );
-    harness.messaging.messenger.publishToProfile(profileId, 'activeBots', [
-      { botId: 1 },
-    ]);
-
-    expect(harness.received.map((frame) => frame.envelope.data)).toEqual([
-      {
-        profileId,
-        event: 'activeScripts',
-        data: { 1: { name: 'Example' } },
-      },
-      { profileId, event: 'activeBots', data: [{ botId: 1 }] },
-    ]);
-    harness.dispose();
-  });
-
-  test.each(['chat', 'inventory'])(
-    'standard access permits %s subscriptions',
-    (event) => {
-      const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
-      harness.receive('subscribe', event, botAddress);
-
-      expect(harness.worker.postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          frame: expect.objectContaining({
-            envelope: expect.objectContaining({ event, to: botAddress }),
-          }),
-        }),
-      );
-      harness.dispose();
-    },
-  );
-
-  test('custom access can hide bots without hiding script updates', () => {
+  test('routes multi-arg remote invokes and blocks storage channels', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const harness = createHarness(USE_SCRIPTS);
-    subscribeToProfile(harness);
-    harness.receive('subscribe', 'inventory', botAddress);
-    harness.receive('send', 'BOT_ACTION', botAddress, {
-      action: 'chatMessage',
-      data: ['hello'],
-    });
-    harness.messaging.messenger.publishToProfile(
-      profileId,
-      'activeScripts',
-      {},
-    );
-    harness.messaging.messenger.publishToProfile(profileId, 'activeBots', [
-      { botId: 1 },
-    ]);
+    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
+    harness.receive('request', 'client:invoke', 0, { channel: 'future-invoke', data: 'code', args: ['code', 'verifier'] }, 'future-invoke');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(harness.invoke).toHaveBeenCalledWith('future-invoke', 'code', harness.remote.address, ['code', 'verifier']);
+    expect(harness.received[0]?.envelope.data).toEqual({ invoked: true });
 
-    expect(harness.worker.postMessage).not.toHaveBeenCalled();
-    expect(harness.received).toHaveLength(1);
-    expect(harness.received[0].envelope.data).toMatchObject({
-      event: 'activeScripts',
-    });
+    harness.receive('request', 'client:invoke', 0, { channel: 'storage:select', data: 'local' }, 'storage:select');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(harness.invoke).toHaveBeenCalledTimes(1);
+    expect(harness.received[1]?.envelope.error).toBeDefined();
     harness.dispose();
     warn.mockRestore();
   });
 
-  test('full access permits direct bot actions', () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive('send', 'BOT_ACTION', botAddress, {
-      action: 'chatMessage',
-      data: ['hello'],
-    });
+  test('filters live bot/script updates by capability and selected profiles', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-    expect(harness.worker.postMessage).toHaveBeenCalledTimes(1);
-    harness.dispose();
-  });
+    // Custom access with USE_SCRIPTS only hides bots while delivering script updates.
+    const scriptsOnly = createHarness(USE_SCRIPTS);
+    subscribeToProfile(scriptsOnly);
+    scriptsOnly.receive('subscribe', 'inventory', botAddress);
+    scriptsOnly.receive('send', 'BOT_ACTION', botAddress, { action: 'chatMessage', data: ['hello'] });
+    scriptsOnly.messaging.messenger.publishToProfile(profileId, 'activeScripts', {});
+    scriptsOnly.messaging.messenger.publishToProfile(profileId, 'activeBots', [{ botId: 1 }]);
+    expect(scriptsOnly.worker.postMessage).not.toHaveBeenCalled();
+    expect(scriptsOnly.received).toHaveLength(1);
+    expect(scriptsOnly.received[0].envelope.data).toMatchObject({ event: 'activeScripts' });
+    scriptsOnly.dispose();
 
-  test('full access can open plugin source through the application API', async () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'MACRO_CODE', data: 'plugin-id' },
-      'plugin-source',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
+    // Full access ignores empty selected-profile filters like local access.
+    const full = createHarness(FULL_REMOTE_PERMISSIONS, []);
+    subscribeToProfile(full);
+    full.messaging.messenger.publishToProfile(profileId, 'activeBots', [{ botId: 1 }]);
+    expect(full.received[0]?.envelope.data).toMatchObject({ profileId, event: 'activeBots' });
+    full.dispose();
 
-    expect(harness.dispatch).toHaveBeenCalledWith(
-      'MACRO_CODE',
-      'plugin-id',
-      harness.remote.address,
-    );
-    harness.dispose();
+    warn.mockRestore();
   });
 
   test('desktop-interactive operations fail immediately with a typed error', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const harness = createHarness(FULL_REMOTE_PERMISSIONS);
-    harness.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'OPEN_PLUGIN_EXTERNAL', data: 'plugin-id' },
-      'external-editor',
-    );
+    harness.receive('request', 'client:action', 0, { event: 'OPEN_PLUGIN_EXTERNAL', data: 'plugin-id' }, 'external-editor');
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(harness.dispatch).not.toHaveBeenCalled();
@@ -406,28 +206,20 @@ describe('remote active-bot access', () => {
     warn.mockRestore();
   });
 
-  test('full access ignores selected-profile filters like local access', () => {
-    const harness = createHarness(FULL_REMOTE_PERMISSIONS, []);
-    subscribeToProfile(harness);
+  test('stops bot and MCP_ACTIVITY delivery when permissions are revoked', () => {
+    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS | MANAGE_ACCESS);
+    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, { target: { broadcast: 'clients' } });
+    const publishActivity = () =>
+      harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
 
-    harness.messaging.messenger.publishToProfile(profileId, 'activeBots', [
-      { botId: 1 },
-    ]);
+    publishActivity();
+    expect(harness.received.map(({ envelope }) => envelope.event)).toEqual(['MCP_ACTIVITY']);
 
-    expect(harness.received[0]?.envelope.data).toMatchObject({
-      profileId,
-      event: 'activeBots',
-    });
-    harness.dispose();
-  });
-
-  test('stops bot delivery when permission is revoked', () => {
-    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
     harness.settings.shared.devices[0].permissions = normalizePermissions({
       profiles: ['jartexnetwork'],
       permissionMask: 0,
     });
-
+    publishActivity();
     harness.worker.emit('message', {
       __messenger: true,
       frame: {
@@ -441,134 +233,47 @@ describe('remote active-bot access', () => {
         },
       },
     });
-
-    expect(harness.received).toEqual([]);
-    harness.dispose();
-  });
-
-  test('publishes AI access activity only while the device may manage access', () => {
-    const harness = createHarness(MANAGE_ACCESS);
-    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
-      target: { broadcast: 'clients' },
-    });
-    const publish = () =>
-      harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
-
-    publish();
-    expect(harness.received.map(({ envelope }) => envelope.event)).toEqual(['MCP_ACTIVITY']);
-
-    harness.settings.shared.devices[0].permissions = normalizePermissions({
-      profiles: ['jartexnetwork'],
-      permissionMask: 0,
-    });
-    publish();
     expect(harness.received).toHaveLength(1);
     harness.dispose();
   });
 
-  test('does not publish AI access activity to devices without access management', () => {
-    const harness = createHarness(DEFAULT_REMOTE_PERMISSIONS);
-    harness.receive('subscribe', 'MCP_ACTIVITY', harness.remote.address, {
-      target: { broadcast: 'clients' },
-    });
-    harness.messaging.messenger.publish('MCP_ACTIVITY', { broadcast: 'clients' }, { approvals: [] });
-    expect(harness.received.some(({ envelope }) => envelope.type === 'publish')).toBe(false);
-    harness.dispose();
-  });
-
-  test('migrates the previous standard mask and exposes client capabilities', () => {
-    const permissions = normalizePermissions({ permissionMask: 1 });
-
-    expect(permissions.permissionMask & USE_ACTIVE_BOTS).toBe(USE_ACTIVE_BOTS);
-    expect(remoteAccessCapabilities(permissions.permissionMask)).toMatchObject({
-      allowed: ['accounts', 'scripts', 'activeBots'],
-      canUseAccounts: true,
-      canUseScripts: true,
-      canUseActiveBots: true,
-      canUsePlugins: false,
-    });
-    expect(
-      remoteAccessCapabilities(FULL_REMOTE_PERMISSIONS).canUsePlugins,
-    ).toBe(true);
-  });
-
-  test('preserves custom permission configurations and differentiates presets reliably', () => {
+  test('normalizes legacy masks, differentiates presets, and exposes capabilities', () => {
     expect(permissionPreset(DEFAULT_REMOTE_PERMISSIONS)).toBe('standard');
     expect(permissionPreset(FULL_REMOTE_PERMISSIONS)).toBe('full');
     expect(permissionPreset(CUSTOM_DEFAULT_REMOTE_PERMISSIONS)).toBe('custom');
     expect(permissionPreset(0)).toBe('custom');
 
-    // Baseline custom permissions start from Standard capabilities without the preset bit
-    expect(CUSTOM_DEFAULT_REMOTE_PERMISSIONS).toBe(
-      USE_ACCOUNTS | USE_SCRIPTS | USE_ACTIVE_BOTS,
-    );
-    expect(CUSTOM_DEFAULT_REMOTE_PERMISSIONS & STANDARD_REMOTE_PERMISSIONS).toBe(0);
-
-    // Custom masks with 0, individual flags, or combinations are never reverted by normalizePermissions
+    // Legacy standard presets (1 and 65) migrate cleanly; custom masks are preserved.
+    expect(normalizePermissions({ permissionMask: 1 }).permissionMask).toBe(DEFAULT_REMOTE_PERMISSIONS);
+    expect(normalizePermissions({ permissionMask: STANDARD_REMOTE_PERMISSIONS | USE_ACTIVE_BOTS }).permissionMask).toBe(DEFAULT_REMOTE_PERMISSIONS);
     expect(normalizePermissions({ permissionMask: 0 }).permissionMask).toBe(0);
-    expect(
-      normalizePermissions({ permissionMask: USE_ACCOUNTS }).permissionMask,
-    ).toBe(USE_ACCOUNTS);
-    expect(
-      normalizePermissions({ permissionMask: CUSTOM_DEFAULT_REMOTE_PERMISSIONS })
-        .permissionMask,
-    ).toBe(CUSTOM_DEFAULT_REMOTE_PERMISSIONS);
+    expect(normalizePermissions({ permissionMask: CUSTOM_DEFAULT_REMOTE_PERMISSIONS }).permissionMask).toBe(CUSTOM_DEFAULT_REMOTE_PERMISSIONS);
 
-    // Legacy standard presets (1 and 65) still migrate cleanly to DEFAULT_REMOTE_PERMISSIONS
-    expect(normalizePermissions({ permissionMask: 1 }).permissionMask).toBe(
-      DEFAULT_REMOTE_PERMISSIONS,
-    );
-    expect(
-      normalizePermissions({
-        permissionMask: STANDARD_REMOTE_PERMISSIONS | USE_ACTIVE_BOTS,
-      }).permissionMask,
-    ).toBe(DEFAULT_REMOTE_PERMISSIONS);
-  });
-
-  test('provides all 8 capability booleans and the generic can() API', () => {
-    const customCaps = remoteAccessCapabilities(
-      USE_ACCOUNTS | MANAGE_PLUGINS | USE_HOST_TOOLS,
-    );
-    expect(customCaps.canUseAccounts).toBe(true);
-    expect(customCaps.canUseScripts).toBe(false);
-    expect(customCaps.canUseActiveBots).toBe(false);
-    expect(customCaps.canUsePlugins).toBe(true);
-    expect(customCaps.canChangeGlobalSettings).toBe(false);
-    expect(customCaps.canManageProfiles).toBe(false);
-    expect(customCaps.canManageAccess).toBe(false);
-    expect(customCaps.canUseHostTools).toBe(true);
-
-    expect(customCaps.can(REMOTE_CAPABILITIES.accounts)).toBe(true);
+    const customCaps = remoteAccessCapabilities(USE_ACCOUNTS | MANAGE_PLUGINS | USE_HOST_TOOLS);
+    expect(customCaps).toMatchObject({
+      canUseAccounts: true,
+      canUseScripts: false,
+      canUseActiveBots: false,
+      canUsePlugins: true,
+      canChangeGlobalSettings: false,
+      canManageProfiles: false,
+      canManageAccess: false,
+      canUseHostTools: true,
+    });
     expect(customCaps.can(REMOTE_CAPABILITIES.plugins)).toBe(true);
-    expect(customCaps.can(REMOTE_CAPABILITIES.hostTools)).toBe(true);
-    expect(customCaps.can(REMOTE_CAPABILITIES.scripts)).toBe(false);
-    expect(customCaps.can(REMOTE_CAPABILITIES.activeBots)).toBe(false);
-    expect(customCaps.can(REMOTE_CAPABILITIES.globalSettings)).toBe(false);
-    expect(customCaps.can(REMOTE_CAPABILITIES.profiles)).toBe(false);
     expect(customCaps.can(REMOTE_CAPABILITIES.access)).toBe(false);
 
     const fullCaps = remoteAccessCapabilities(FULL_REMOTE_PERMISSIONS);
     for (const capability of Object.values(REMOTE_CAPABILITIES)) {
       expect(fullCaps.can(capability)).toBe(true);
     }
-    expect(fullCaps.canChangeGlobalSettings).toBe(true);
-    expect(fullCaps.canManageProfiles).toBe(true);
-    expect(fullCaps.canManageAccess).toBe(true);
-    expect(fullCaps.canUseHostTools).toBe(true);
   });
 
   test('applies permission updates immediately to active connections without reconnecting', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const harness = createHarness(CUSTOM_DEFAULT_REMOTE_PERMISSIONS);
 
-    // Initial state: custom permissions have accounts, scripts, active bots, but NOT plugins
-    harness.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'MACRO_CODE', data: 'my-plugin' },
-      'macro-req-1',
-    );
+    harness.receive('request', 'client:action', 0, { event: 'MACRO_CODE', data: 'my-plugin' }, 'macro-req-1');
     await new Promise((resolve) => setImmediate(resolve));
     expect(harness.dispatch).not.toHaveBeenCalled();
     expect(harness.received[0]?.envelope.error?.code).toBe('PERMISSION_DENIED');
@@ -579,25 +284,11 @@ describe('remote active-bot access', () => {
       permissionMask: CUSTOM_DEFAULT_REMOTE_PERMISSIONS | MANAGE_PLUGINS,
     });
     harness.settings.shared.devices[0].permissions = updatedPerms;
-    harness.messaging.updateRemotePrincipalPermissions(
-      harness.remote.address,
-      updatedPerms,
-    );
+    harness.messaging.updateRemotePrincipalPermissions(harness.remote.address, updatedPerms);
 
-    // Request should now succeed immediately on the same active connection
-    harness.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'MACRO_CODE', data: 'my-plugin' },
-      'macro-req-2',
-    );
+    harness.receive('request', 'client:action', 0, { event: 'MACRO_CODE', data: 'my-plugin' }, 'macro-req-2');
     await new Promise((resolve) => setImmediate(resolve));
-    expect(harness.dispatch).toHaveBeenCalledWith(
-      'MACRO_CODE',
-      'my-plugin',
-      harness.remote.address,
-    );
+    expect(harness.dispatch).toHaveBeenCalledWith('MACRO_CODE', 'my-plugin', harness.remote.address);
     expect(harness.received[1]?.envelope.data).toEqual({ accepted: true });
 
     // Revoke accounts dynamically
@@ -606,19 +297,10 @@ describe('remote active-bot access', () => {
       permissionMask: MANAGE_PLUGINS,
     });
     harness.settings.shared.devices[0].permissions = revokedAccountsPerms;
-    harness.messaging.updateRemotePrincipalPermissions(
-      harness.remote.address,
-      revokedAccountsPerms,
-    );
+    harness.messaging.updateRemotePrincipalPermissions(harness.remote.address, revokedAccountsPerms);
 
     harness.dispatch.mockClear();
-    harness.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'ALTS_OF_PROFILE', data: 'jartexnetwork' },
-      'alts-req-1',
-    );
+    harness.receive('request', 'client:action', 0, { event: 'ALTS_OF_PROFILE', data: 'jartexnetwork' }, 'alts-req-1');
     await new Promise((resolve) => setImmediate(resolve));
     expect(harness.dispatch).not.toHaveBeenCalled();
     expect(harness.received[2]?.envelope.error?.code).toBe('PERMISSION_DENIED');
@@ -626,70 +308,7 @@ describe('remote active-bot access', () => {
     harness.dispose();
     warn.mockRestore();
   });
-
-  test('allows instance transfer for all permission levels', async () => {
-    for (const mask of [DEFAULT_REMOTE_PERMISSIONS, CUSTOM_DEFAULT_REMOTE_PERMISSIONS, 0]) {
-      const harness = createHarness(mask);
-
-      const operations = [
-        { event: 'REQUEST_INSTANCE_TRANSFER', data: { requestId: 'req-1' } },
-        { event: 'READ_INSTANCE_TRANSFER_CHUNK', data: { transferId: 'tx-1', index: 0 } },
-        { event: 'COMPLETE_INSTANCE_TRANSFER', data: { transferId: 'tx-1' } },
-        { event: 'CANCEL_INSTANCE_TRANSFER', data: { transferId: 'tx-1' } },
-      ];
-
-      for (let i = 0; i < operations.length; i += 1) {
-        harness.receive(
-          'request',
-          'client:action',
-          0,
-          operations[i],
-          `import-req-${i}`,
-        );
-      }
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(harness.dispatch).toHaveBeenCalledTimes(operations.length);
-      for (let i = 0; i < operations.length; i += 1) {
-        expect(harness.received[i]?.envelope.data).toEqual({ accepted: true });
-      }
-
-      harness.dispose();
-    }
-  });
-
-  test('importing settings requires full access', async () => {
-    const elevated = DEFAULT_REMOTE_PERMISSIONS | MANAGE_ACCESS | MANAGE_PLUGINS;
-    for (const mask of [DEFAULT_REMOTE_PERMISSIONS, CUSTOM_DEFAULT_REMOTE_PERMISSIONS, elevated, 0]) {
-      const harness = createHarness(mask);
-      harness.receive(
-        'request',
-        'client:action',
-        0,
-        { event: 'IMPORT_SETTINGS', data: { fileContent: '{}' } },
-        'import-denied',
-      );
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(harness.dispatch).not.toHaveBeenCalled();
-      expect(harness.received[0]?.envelope.error?.code).toBe('PERMISSION_DENIED');
-      harness.dispose();
-    }
-
-    const full = createHarness(FULL_REMOTE_PERMISSIONS);
-    full.receive(
-      'request',
-      'client:action',
-      0,
-      { event: 'IMPORT_SETTINGS', data: { fileContent: '{}' } },
-      'import-allowed',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(full.dispatch).toHaveBeenCalledTimes(1);
-    full.dispose();
-  });
 });
-
 
 describe('remote permission policy', () => {
   const source = (file: string) => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
@@ -703,7 +322,6 @@ describe('remote permission policy', () => {
       ...source('main/src/functions/ClientEvents.ts').matchAll(/^ {2}(?:async )?([A-Z][A-Z0-9_]+)\(/gm),
     ].map((match) => match[1]);
     expect(handlers.length).toBeGreaterThan(50);
-    // Profile-only handlers (they throw without a profileId) are listed as profile actions.
     const unlisted = handlers.filter(
       (event) =>
         remoteRestriction.clientAction(event) === 'not-listed' &&

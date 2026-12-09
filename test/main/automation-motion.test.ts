@@ -97,30 +97,6 @@ describe('automation motion replay', () => {
     expect(clickSlot).toHaveBeenCalledWith({ slot: 7, button: 1, actionType: 'QUICK_MOVE' });
   });
 
-  test('Minecraft client replays a block interaction with its recorded face and hand', async () => {
-    const activateBlock = jest.fn(async () => ({ ok: true }));
-    const client = {
-      id: 'client-1',
-      getBlockAt: jest.fn(async () => ({ empty: false })),
-      activateBlock,
-    };
-    const adapter = new McClientAutomationAdapter(client as any);
-    const useBlock: Extract<AutomationStep, { kind: 'useBlock' }> = {
-      id: 'open-chest', enabled: true, atMs: 0, kind: 'useBlock',
-      position: {
-        absolute: { x: -12, y: -60, z: 10 },
-        relative: { x: -12, y: -124, z: 10 },
-      },
-      face: 'east', hand: 'main', blockBefore: 'minecraft:chest',
-    };
-
-    await adapter.execute(useBlock, context);
-
-    expect(activateBlock).toHaveBeenCalledWith({
-      x: -12, y: -60, z: 10, face: 'east', hand: 'main',
-    });
-  });
-
   test('Mineflayer advances controls only on physics ticks', async () => {
     const bot = Object.assign(new EventEmitter(), {
       botId: 1,

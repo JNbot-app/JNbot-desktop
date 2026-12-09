@@ -27,42 +27,30 @@ describe('app settings updates', () => {
     });
   });
 
-  it('sends a profile setting as a single patch', () => {
+  it('sends profile and global settings as single patches', () => {
     updateAppSetting('ip', 'new.example.test');
+    updateAppSetting('sidebarCollapsed', true);
 
-    expect(profileAction).toHaveBeenCalledWith(7, 'APPSETTINGS_UPDATE', {
+    expect(profileAction).toHaveBeenNthCalledWith(1, 7, 'APPSETTINGS_UPDATE', {
       key: 'ip',
       value: 'new.example.test',
     });
-    expect(ipcAction).not.toHaveBeenCalled();
-  });
-
-  it('sends a global setting through the same patch channel', () => {
-    updateAppSetting('sidebarCollapsed', true);
-
-    expect(profileAction).toHaveBeenCalledWith(7, 'APPSETTINGS_UPDATE', {
+    expect(profileAction).toHaveBeenNthCalledWith(2, 7, 'APPSETTINGS_UPDATE', {
       key: 'sidebarCollapsed',
       value: true,
     });
     expect(ipcAction).not.toHaveBeenCalled();
   });
 
-  it('updates local app settings before a profile is active', () => {
+  it('updates local app settings without persisting when no profile is active', () => {
     useSettingsStore.setState({
       selectedProfileId: null,
       appSettings: { ...useSettingsStore.getState().appSettings, gettingStarted: null },
     });
     updateAppSetting('gettingStarted', []);
-
-    expect(useSettingsStore.getState().appSettings.gettingStarted).toEqual([]);
-    expect(ipcAction).not.toHaveBeenCalled();
-    expect(profileAction).not.toHaveBeenCalled();
-  });
-
-  it('does not persist profile settings without an active profile', () => {
-    useSettingsStore.setState({ selectedProfileId: null });
     updateAppSetting('ip', 'new.example.test');
 
+    expect(useSettingsStore.getState().appSettings.gettingStarted).toEqual([]);
     expect(ipcAction).not.toHaveBeenCalled();
     expect(profileAction).not.toHaveBeenCalled();
   });

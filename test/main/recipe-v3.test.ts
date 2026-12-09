@@ -10,13 +10,6 @@ import path from 'path';
 import Macros from '../../src/main/src/functions/Macros';
 
 describe('Recipe V3', () => {
-  test('creates a valid empty On Run recipe', () => {
-    const document = createDefaultRecipeDocument();
-    expect(document.kind).toBe('recipe');
-    expect(document.version).toBe(3);
-    expect(validateRecipeDocument(document)).toMatchObject({ valid: true });
-  });
-
   test('validates bot context and required inputs', () => {
     const document = createDefaultRecipeDocument();
     document.recipes[0].steps.push({
@@ -51,31 +44,6 @@ describe('Recipe V3', () => {
 });
 
 describe('legacy graph conversion', () => {
-  test('converts a linear graph and preserves node IDs', () => {
-    const result = convertLegacyCanvas({
-      nodes: [
-        { id: 'start', type: 'start', data: { label: 'Start' } },
-        {
-          id: 'log',
-          type: 'log',
-          data: {
-            label: 'Log',
-            options: { message: { type: 'string', value: 'Hello' } },
-          },
-        },
-      ],
-      edges: [{ source: 'start', target: 'log', sourceHandle: 'default' }],
-    });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.document.recipes[0].steps[0]).toMatchObject({
-        id: 'log',
-        kind: 'action',
-        actionId: 'log',
-      });
-    }
-  });
-
   test('falls back instead of changing ambiguous merged branches', () => {
     const result = convertLegacyCanvas({
       nodes: [

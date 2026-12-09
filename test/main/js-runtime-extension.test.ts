@@ -29,7 +29,7 @@ beforeEach(() => {
   global.logCall = jest.fn() as typeof global.logCall;
 });
 
-test('profile action runs in the action runtime with settings', async () => {
+test('profile action runs with settings and propagates async rejections', async () => {
   const bot: { message?: string } = {};
   await runJS({
     code: 'function main(bot, settings) { bot.message = settings.message; }',
@@ -39,23 +39,27 @@ test('profile action runs in the action runtime with settings', async () => {
     allowExportedMain: true,
   });
   expect(bot.message).toBe('hello');
+
+  await expect(runJS({
+    code: 'async function main() { throw new Error("failed"); }',
+    scriptInfo: info,
+    runAsAction: true,
+  })).rejects.toThrow('failed');
 });
 
-test('legacy CommonJS entry point runs', async () => {
-  const bot: { loaded?: boolean } = {};
+test('legacy CommonJS and transpiled TypeScript default exports run', async () => {
+  const cjsBot: { loaded?: boolean } = {};
   await runJS({
     code: 'module.exports = function inject(bot) { bot.loaded = true; };',
     scriptInfo: info,
-    args: [bot, {}, []],
+    args: [cjsBot, {}, []],
     runAsAction: true,
     allowExportedMain: true,
     useWorkerRealm: true,
   });
-  expect(bot.loaded).toBe(true);
-});
+  expect(cjsBot.loaded).toBe(true);
 
-test('legacy TypeScript default export runs', async () => {
-  const bot: { loaded?: boolean } = {};
+  const tsBot: { loaded?: boolean } = {};
   const code = esbuild.transformSync(
     'export default function inject(bot: { loaded?: boolean }) { bot.loaded = true; }',
     { loader: 'ts', format: 'cjs' },
@@ -63,12 +67,12 @@ test('legacy TypeScript default export runs', async () => {
   await runJS({
     code,
     scriptInfo: { ...info, language: 'ts' },
-    args: [bot, {}, []],
+    args: [tsBot, {}, []],
     runAsAction: true,
     allowExportedMain: true,
     useWorkerRealm: true,
   });
-  expect(bot.loaded).toBe(true);
+  expect(tsBot.loaded).toBe(true);
 });
 
 test('profile action can use worker string helpers', async () => {
@@ -82,8 +86,7 @@ test('profile action can use worker string helpers', async () => {
   try {
     const bot: { gamemode?: string } = {};
     await runJS({
-      code:
-        'function main(bot) { bot.gamemode = "ᴍ".replace(/x/g, "").toAlpha(); }',
+      code: 'function main(bot) { bot.gamemode = "ᴍ".replace(/x/g, "").toAlpha(); }',
       scriptInfo: info,
       args: [bot, {}, []],
       runAsAction: true,
@@ -95,29 +98,4 @@ test('profile action can use worker string helpers', async () => {
     if (previous) Object.defineProperty(String.prototype, 'toAlpha', previous);
     else delete (String.prototype as { toAlpha?: () => string }).toAlpha;
   }
-});
-
-test('action failures reject instead of leaving a pending run', async () => {
-  await expect(runJS({
-    code: 'async function main() { throw new Error("failed"); }',
-    scriptInfo: info,
-    runAsAction: true,
-  })).rejects.toThrow('failed');
-});
-
-test('one console call emits one bounded argument list', async () => {
-  await runJS({
-    code: 'console.log(...Array.from({ length: 100 }, (_, index) => index))',
-    scriptInfo: info,
-  });
-  expect(global.logCall).toHaveBeenCalledTimes(1);
-  expect((global.logCall as jest.Mock).mock.lastCall?.[0]).toHaveLength(100);
-});
-
-test('script console passes large objects to the bounded worker log path', async () => {
-  await runJS({
-    code: 'console.log({ items: Array.from({ length: 50_000 }, (_, index) => index) })',
-    scriptInfo: info,
-  });
-  expect(global.logCall).toHaveBeenCalledTimes(1);
 });

@@ -17,19 +17,22 @@ describe('secureFetch', () => {
       expect(isPrivate(ip)).toBe(false);
   });
 
-  it.each([
-    ['file:///etc/passwd', ['etc'], /Only http and https/],
-    ['https://other.com/x', ['api.example.com'], /not one of this extension's allowed sites/],
-    ['http://127.0.0.1:8080/', ['127.0.0.1'], /private address/],
-    ['http://[::1]/', ['[::1]', '::1'], /private address/],
-    ['http://localhost/', ['localhost'], /private address/],
-  ])('refuses %s', async (url, allowed, error) => {
-    await expect(secureFetch({ url }, allowed)).rejects.toThrow(error);
+  it('refuses disallowed schemes, hosts, and private addresses', async () => {
+    const cases: Array<[string, string[], RegExp]> = [
+      ['file:///etc/passwd', ['etc'], /Only http and https/],
+      ['https://other.com/x', ['api.example.com'], /not one of this extension's allowed sites/],
+      ['http://127.0.0.1:8080/', ['127.0.0.1'], /private address/],
+      ['http://[::1]/', ['[::1]', '::1'], /private address/],
+      ['http://localhost/', ['localhost'], /private address/],
+    ];
+    for (const [url, allowed, error] of cases) {
+      await expect(secureFetch({ url }, allowed)).rejects.toThrow(error);
+    }
   });
 });
 
 describe('sanitizeUiTree', () => {
-  it('keeps known components and plain data only', () => {
+  it('keeps known components and plain data only, and enforces size limits', () => {
     expect(
       sanitizeUiTree({
         t: 'Card',
@@ -41,9 +44,7 @@ describe('sanitizeUiTree', () => {
       p: { title: 'x', onClick: { $h: 'r#onClick' }, extra: { $el: { t: 'Tag', c: ['a'] } } },
       c: ['text', '3'],
     });
-  });
 
-  it('refuses trees that are too big', () => {
     const c = Array.from({ length: UI_LIMITS.maxNodes + 1 }, () => ({ t: 'Text' }));
     expect(() => sanitizeUiTree({ t: 'Stack', c })).toThrow(/more than/);
   });

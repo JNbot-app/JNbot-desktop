@@ -17,20 +17,14 @@ describe('portable mobile plugin transfer', () => {
 
   afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-  test('preserves signed legacy metadata through mobile preview, install, and export', async () => {
+  test('preserves signed legacy metadata through preview, install, and export, rejecting tampering', async () => {
     const signer = new PluginSecurityStore(path.join(directory, 'signer'), []);
     signer.setPublisherName('Marketplace publisher');
-    const info = macros.defaultPluginInfo({
-      pluginId: 'advertiserJS',
-      name: 'advertiser',
-      language: 'js',
-    });
-    // Marketplace records can predate scriptType and contain legacy metadata.
+    const info = macros.defaultPluginInfo({ pluginId: 'advertiserJS', name: 'advertiser', language: 'js' });
     Reflect.deleteProperty(info, 'scriptType');
     const bundle = signer.sign({ ...info, flags: 8 }, { code: '\nconsole.log("advertise");\n' });
     const preview = macros.previewPortablePlugins([JSON.stringify(bundle)])[0];
-    expect(preview.state).toBe('new');
-    expect(preview.verification).toBe('valid-untrusted');
+    expect(preview).toMatchObject({ state: 'new', verification: 'valid-untrusted' });
     expect(preview.package.bundle.info).toEqual(bundle.info);
 
     const result = await macros.importPortablePlugins([bundle], [{
@@ -40,7 +34,6 @@ describe('portable mobile plugin transfer', () => {
       acceptUnverified: true,
     }]);
     expect(result.failed).toEqual([]);
-    expect(result.installed).toHaveLength(1);
     const exported = macros.exportPortablePlugin(info.pluginId);
     expect(exported.bundle.signature).toEqual(bundle.signature);
     expect(signer.verify(exported.bundle).status).toBe('trusted');
@@ -51,22 +44,18 @@ describe('portable mobile plugin transfer', () => {
     expect(macros.previewPortablePlugins([tampered])[0].state).toBe('invalid');
   });
 
-  test.each(['plugin-with-dashes', 'plugin_with_underscores'])(
-    'accepts signed marketplace ID %s without rewriting it', (pluginId) => {
-      const signer = new PluginSecurityStore(path.join(directory, 'signer'), []);
-      signer.setPublisherName('Marketplace publisher');
+  test('accepts signed marketplace IDs with dashes/underscores and rejects tampered or unsupported versions', () => {
+    const signer = new PluginSecurityStore(path.join(directory, 'signer'), []);
+    signer.setPublisherName('Marketplace publisher');
+    for (const pluginId of ['plugin-with-dashes', 'plugin_with_underscores']) {
       const info = macros.defaultPluginInfo({ pluginId, name: 'x'.repeat(250), language: 'js' });
       const bundle = signer.sign(info, { code: 'console.log("test");' });
-      expect(macros.previewPortablePlugins([bundle])[0]).toMatchObject({
-        state: 'new', verification: 'valid-untrusted',
-      });
+      expect(macros.previewPortablePlugins([bundle])[0]).toMatchObject({ state: 'new', verification: 'valid-untrusted' });
       expect(macros.parsePortablePlugin(bundle).bundle.info).toEqual(bundle.info);
       expect(macros.previewPortablePlugins([{ ...bundle, version: 3 }])[0].state).toBe('invalid');
-      expect(macros.previewPortablePlugins([{
-        ...bundle, code: { code: 'console.log("tampered");' },
-      }])[0].state).toBe('invalid');
-    },
-  );
+      expect(macros.previewPortablePlugins([{ ...bundle, code: { code: 'console.log("tampered");' } }])[0].state).toBe('invalid');
+    }
+  });
 
   test('does not export a stale signature after stored metadata changes', async () => {
     const signer = new PluginSecurityStore(path.join(directory, 'signer'), []);
@@ -78,8 +67,10 @@ describe('portable mobile plugin transfer', () => {
     const changedInfo = { ...bundle.info, name: 'After migration' };
     fs.writeFileSync(path.join(directory, '_migratedplugin.json'), JSON.stringify(changedInfo));
     pluginSecurity().setProvenance(info.pluginId, {
-      status: 'accepted-once', signature: bundle.signature,
-      contentDigest: pluginContentDigest(changedInfo, code), installedAt: Date.now(),
+      status: 'accepted-once',
+      signature: bundle.signature,
+      contentDigest: pluginContentDigest(changedInfo, code),
+      installedAt: Date.now(),
     });
     macros.invalidateLocalCache();
     const exported = macros.exportPortablePlugin(info.pluginId);
@@ -87,35 +78,8 @@ describe('portable mobile plugin transfer', () => {
     expect(macros.previewPortablePlugins([exported])[0].verification).toBe('unsigned');
   });
 
-  test('exports executable metadata without local security state or option values', () => {
-    const created = macros.create({
-      name: 'Portable script',
-      description: 'test transfer',
-      language: 'js',
-      scriptType: 'script',
-    });
-    const packageData = macros.exportPortablePlugin(created.pluginId);
-
-    expect(packageData.version).toBe(1);
-    expect(packageData.source.pluginId).toBe(created.pluginId);
-    expect(packageData.bundle.info).toMatchObject({
-      pluginId: created.pluginId,
-      language: 'js',
-      scriptType: 'script',
-      public: false,
-    });
-    expect(packageData.bundle.info).not.toHaveProperty('security');
-    expect(packageData.bundle.info).not.toHaveProperty('downloads');
-    expect(packageData.bundle).not.toHaveProperty('settings');
-  });
-
-  test('classifies identical, conflicting, invalid, and unsupported packages', () => {
-    const created = macros.create({
-      name: 'Portable script',
-      description: 'test transfer',
-      language: 'js',
-      scriptType: 'script',
-    });
+  test('classifies identical/conflict/invalid/unsupported packages and requires confirmation for unsigned duplicates', async () => {
+    const created = macros.create({ name: 'Portable script', description: 'test', language: 'js', scriptType: 'script' });
     const identical = macros.exportPortablePlugin(created.pluginId);
     expect(macros.previewPortablePlugins([identical])[0].state).toBe('identical');
 
@@ -132,54 +96,16 @@ describe('portable mobile plugin transfer', () => {
     unsupported.bundle.info.scriptType = 'botExtension';
     unsupported.revision = pluginContentDigest(unsupported.bundle.info, unsupported.bundle.code as any);
     expect(macros.previewPortablePlugins([unsupported])[0].state).toBe('unsupported');
-  });
 
-  test('requires confirmation for unsigned code and can duplicate a conflict', async () => {
-    const created = macros.create({
-      name: 'Portable script',
-      description: 'test transfer',
-      language: 'js',
-      scriptType: 'script',
-    });
-    const incoming = macros.exportPortablePlugin(created.pluginId);
-    (incoming.bundle.code as { code: string }).code = 'module.exports = async () => 3;';
-    incoming.revision = pluginContentDigest(incoming.bundle.info, incoming.bundle.code as any);
-    const denied = await macros.importPortablePlugins([incoming], [{
-      ownerId: incoming.source.ownerId,
-      pluginId: incoming.source.pluginId,
-      revision: incoming.revision,
-      action: 'keep-both',
-      acceptUnverified: false,
+    const denied = await macros.importPortablePlugins([conflict], [{
+      ownerId: conflict.source.ownerId, pluginId: conflict.source.pluginId, revision: conflict.revision, action: 'keep-both', acceptUnverified: false,
     }]);
     expect(denied.skipped[0]?.reason).toMatch(/not confirmed/i);
 
-    const accepted = await macros.importPortablePlugins([incoming], [{
-      ownerId: incoming.source.ownerId,
-      pluginId: incoming.source.pluginId,
-      revision: incoming.revision,
-      action: 'keep-both',
-      acceptUnverified: true,
+    const accepted = await macros.importPortablePlugins([conflict], [{
+      ownerId: conflict.source.ownerId, pluginId: conflict.source.pluginId, revision: conflict.revision, action: 'keep-both', acceptUnverified: true,
     }]);
     expect(accepted.installed[0]).toMatchObject({ outcome: 'duplicated' });
     expect(accepted.installed[0]?.installedPluginId).not.toBe(created.pluginId);
-  });
-
-  test('skips unreadable plugins with warning during backup', () => {
-    const info = macros.defaultPluginInfo({
-      pluginId: 'missingcode',
-      name: 'Missing code',
-      language: 'js',
-      scriptType: 'script',
-    });
-    fs.writeFileSync(
-      path.join(directory, '_missingcode.json'),
-      JSON.stringify(info),
-    );
-
-    const warnSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    const backup = macros.toJSON();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Missing code'));
-    expect(backup).not.toContain('missingcode');
-    warnSpy.mockRestore();
   });
 });

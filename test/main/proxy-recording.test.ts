@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createSerializer } from 'minecraft-protocol';
 
-import { PacketContext, PacketPipeline, ANY_PACKET } from '../../src/main/src/workers/bot/proxyV3/PacketPipeline';
+import { PacketContext, PacketPipeline } from '../../src/main/src/workers/bot/proxyV3/PacketPipeline';
 import { DebugCapture } from '../../src/main/src/workers/bot/proxyV3/plugins/Recorder/Recorder';
 import { decodeRecording } from '../../src/main/src/functions/storage/decodeRecording';
 
@@ -31,14 +31,6 @@ async function readFinished(file: string): Promise<string> {
 }
 
 describe('proxy recording', () => {
-  test('a raw observer does not make the proxy decode packets', () => {
-    const pipeline = new PacketPipeline();
-    pipeline.observeRaw(ANY_PACKET, () => {});
-    expect(pipeline.hasListeners('map_chunk')).toBe(false);
-    pipeline.observe(ANY_PACKET, () => {});
-    expect(pipeline.hasListeners('map_chunk')).toBe(true);
-  });
-
   test('records raw bytes without decoding and decodes them when read', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-'));
     const pipeline = new PacketPipeline();

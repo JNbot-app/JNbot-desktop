@@ -13,7 +13,7 @@ jest.mock('../mcLauncher/MicrosoftLoginModal', () => ({
     open ? <div>{userCode}</div> : null,
 }));
 
-test('closes only when the prompted account is connected, and removes the event listener', () => {
+test('closes only when the prompted account is connected, and removes the event listener', async () => {
   let onCode: (payload: unknown) => void = () => {};
   const remove = jest.fn();
   Object.defineProperty(window, 'ipcRenderer', {
@@ -33,7 +33,7 @@ test('closes only when the prompted account is connected, and removes the event 
       verificationUri: 'https://www.microsoft.com/link',
     }),
   );
-  expect(screen.getByText('ABC123')).toBeInTheDocument();
+  expect(await screen.findByText('ABC123')).toBeInTheDocument();
   mockBots = [
     { username: 'Alpha', status: 'queued' },
     { username: 'Beta', status: 'connected' },

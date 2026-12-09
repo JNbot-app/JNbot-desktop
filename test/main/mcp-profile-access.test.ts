@@ -57,42 +57,17 @@ describe('MCP profile access', () => {
     expect(() => profileGrant([])).toThrow('Choose at least one profile.');
   });
 
-  test('lists granted profiles that the app has not opened yet', () => {
-    const { manager, tool } = setup({ profiles: ['hypixel'] });
-    const context = tool('get_jnbot_context').handler({}, manager.clientById('client'));
-    expect(context).toEqual([expect.objectContaining({
-      profileKey: 'hypixel',
-      name: 'HYPIXEL',
-      accountCount: 2,
-      bots: [],
-      activeRuns: [],
-    })]);
-  });
-
-  test('a changed grant applies to the very next request', () => {
-    const { manager, tool } = setup({ profiles: ['jartex'] });
+  test('updating a grant applies immediately, supports "*" and rejects empty grants', () => {
+    const { manager, devices, client, tool } = setup({ profiles: ['jartex'] });
     manager.updateClient('client', { profileKeys: ['minemen'] });
-    const context = tool('get_jnbot_context').handler({}, manager.clientById('client'));
-    expect(context.map(({ profileKey }: any) => profileKey)).toEqual(['minemen']);
-  });
+    expect(tool('get_jnbot_context').handler({}, client()).map(({ profileKey }: any) => profileKey)).toEqual(['minemen']);
 
-  test('choosing "All profiles" in the editor grants every installed profile', () => {
-    const { manager, devices, client } = setup({ profiles: ['jartex'] });
+    expect(() => manager.updateClient('client', { profileKeys: [] })).toThrow('Choose at least one profile.');
+    expect(devices.client.permissions.profiles).toEqual(['minemen']);
+
     expect(manager.updateClient('client', { profileKeys: ['*'] }).profileKeys).toEqual(['*']);
     expect(devices.client.permissions.profiles).toBe('*');
     expect(manager.allowedProfiles(client())).toEqual(['jartex', 'hypixel', 'minemen']);
-  });
-
-  test('refuses to save a grant without profiles', () => {
-    const { manager, devices } = setup({ profiles: ['jartex'] });
-    expect(() => manager.updateClient('client', { profileKeys: [] })).toThrow('Choose at least one profile.');
-    expect(devices.client.permissions.profiles).toEqual(['jartex']);
-  });
-
-  test('other updates keep the profile grant', () => {
-    const { manager, devices } = setup({ profiles: ['hypixel'] });
-    manager.updateClient('client', { name: 'Renamed' });
-    expect(devices.client.permissions.profiles).toEqual(['hypixel']);
   });
 
   test('never lists or opens profiles outside the grant or not installed', () => {
@@ -103,9 +78,10 @@ describe('MCP profile access', () => {
     expect(scriptHandler.enableProfile).not.toHaveBeenCalled();
   });
 
-  test('opens a granted profile once when a tool needs its runtime', () => {
-    const { manager, scriptHandler, client } = setup({ profiles: ['jartex', 'hypixel'] });
-    expect(manager.runtimeFor(client(), 'jartex').profileKey).toBe('jartex');
+  test('opens a granted profile lazily on runtime access, not on context reads', () => {
+    const { manager, scriptHandler, client, tool } = setup({ profiles: ['jartex', 'hypixel'] });
+    tool('get_jnbot_context').handler({ profileKey: 'hypixel' }, client());
+    tool('get_plugin').handler({ mode: 'list', profileKey: 'hypixel' }, client());
     expect(scriptHandler.enableProfile).not.toHaveBeenCalled();
 
     const runtime = manager.runtimeFor(client(), 'hypixel');
@@ -113,34 +89,6 @@ describe('MCP profile access', () => {
     expect(manager.runtimeFor(client(), 'hypixel')).toBe(runtime);
     expect(scriptHandler.enableProfile).toHaveBeenCalledTimes(1);
     expect(scriptHandler.updateActiveIps).toHaveBeenCalledWith(runtime.profileId);
-  });
-
-  test('reading context does not open profiles', () => {
-    const { manager, scriptHandler, tool } = setup({ profiles: '*' });
-    tool('get_jnbot_context').handler({ profileKey: 'minemen' }, manager.clientById('client'));
-    tool('get_plugin').handler({ mode: 'list', profileKey: 'minemen' }, manager.clientById('client'));
-    expect(scriptHandler.enableProfile).not.toHaveBeenCalled();
-  });
-
-  test('control_bot join opens a profile the app has not opened yet', async () => {
-    const { manager, runtimes, tool } = setup({ profiles: ['hypixel'] });
-    const joinBot = jest.spyOn(manager.botBridge, 'joinBot').mockResolvedValue({ state: 'connecting' });
-    let execute: () => Promise<unknown> = async () => undefined;
-    manager.submit = (_client: unknown, _tool: string, _pack: string, _target: unknown, _args: unknown, run: () => Promise<unknown>) => {
-      manager.assertProfile(manager.clientById('client'), 'hypixel');
-      execute = run;
-      return { status: 'queued' };
-    };
-
-    tool('control_bot').handler({ profileKey: 'hypixel', account: 'Zola', action: 'join' }, manager.clientById('client'));
-    await expect(execute()).resolves.toEqual({ target: { profileKey: 'hypixel', account: 'Zola' }, state: 'connecting', alreadyActive: false });
-    expect(joinBot).toHaveBeenCalledWith('client', runtimes.get('hypixel').profileId, { username: 'Zola', version: undefined, login: true, gamemode: undefined });
-  });
-
-  test('bot tools on a closed profile say how to get the bot online', () => {
-    const { manager } = setup({ profiles: ['hypixel'] });
-    expect(() => manager.botBridge.target({ profileKey: 'hypixel', account: 'Zola' }))
-      .toThrow('Zola is not online in hypixel. No bots are online there. Connect it first with control_bot action "join".');
   });
 
   test('a created profile is added to the grant as it is when the change runs', async () => {

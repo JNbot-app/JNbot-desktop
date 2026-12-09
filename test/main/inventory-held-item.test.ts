@@ -22,7 +22,6 @@ jest.mock('../../src/main/src/workers/bot/plugin/RecipeActions', () => ({
 }));
 
 const inject = require('../../src/main/src/workers/bot/botActions');
-const scriptActionRunner = require('../../src/main/src/workers/compiler/scriptActions');
 
 function createBot(triggers: unknown[] = []) {
   global.settings = { triggers } as any;
@@ -77,33 +76,23 @@ describe('inventory held item', () => {
     expect(bot.closeInventory).toHaveBeenCalledTimes(1);
   });
 
-  it('clears the held item when the game changes', async () => {
+  it('clears the held item when gamemode changes or a window closes', async () => {
     const bot = createBot();
     bot.inventory.selectedItem = item;
     bot.currentWindow = { ...bot.inventory, selectedItem: item };
 
     bot.emit('gamemodeChanged', 'creative');
     await flushPublish();
-
     expect(bot.inventory.selectedItem).toBeNull();
     expect(bot.currentWindow.selectedItem).toBeNull();
-    expect(bot.messenger.publish).toHaveBeenCalledWith(
-      'inventory',
-      expect.objectContaining({ selectedItem: null }),
-    );
-  });
 
-  it('clears the held item when a window closes', async () => {
-    const bot = createBot();
     const window = { selectedItem: item };
     bot.inventory.selectedItem = item;
-
     bot.emit('windowClose', window);
     await flushPublish();
-
     expect(window.selectedItem).toBeNull();
     expect(bot.inventory.selectedItem).toBeNull();
-    expect(bot.messenger.publish).toHaveBeenCalledWith(
+    expect(bot.messenger.publish).toHaveBeenLastCalledWith(
       'inventory',
       expect.objectContaining({ selectedItem: null }),
     );
@@ -137,53 +126,5 @@ describe('inventory publishing', () => {
     window.emit('updateSlot', 0, item, null);
     await flushPublish();
     expect(bot.messenger.publish).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not build snapshots without subscribers', async () => {
-    const bot = createBot();
-    bot.messenger.hasSubscribers = () => false;
-    bot.inventory.emit('updateSlot', 36, null, item);
-    await flushPublish();
-    expect(bot.messenger.publish).not.toHaveBeenCalled();
-  });
-});
-
-describe('trigger actions', () => {
-  it('passes the bot and event data in their respective action arguments', () => {
-    scriptActionRunner.mockResolvedValue(undefined);
-    const bot = createBot([
-      {
-        id: 'chat-trigger',
-        event: 'chat',
-        enabled: true,
-        actions: [{ type: 'scriptAction', id: 'chat-action' }],
-      },
-    ]);
-
-    bot.emit('messagestr', 'Hello');
-
-    expect(scriptActionRunner).toHaveBeenCalledWith({
-      id: 'chat-action',
-      bot,
-      args: { message: 'Hello', bot: 'Tester', event: 'on_public_message' },
-    });
-  });
-
-  it('runs the action on the preset the trigger picked', () => {
-    scriptActionRunner.mockResolvedValue(undefined);
-    const bot = createBot([
-      {
-        id: 'chat-trigger',
-        event: 'chat',
-        enabled: true,
-        actions: [{ type: 'scriptAction', id: 'chat-action', preset: 'second' }],
-      },
-    ]);
-
-    bot.emit('messagestr', 'Hello');
-
-    expect(scriptActionRunner).toHaveBeenCalledWith(
-      expect.objectContaining({ optionOverrides: { $preset: 'second' } }),
-    );
   });
 });

@@ -16,131 +16,94 @@ describe('InstanceTransferService', () => {
   const origin2: Address = { type: 'client', clientId: 'client-2' } as any;
 
   beforeEach(() => {
-    mockPlatform = {
-      confirmPrompt: jest.fn(),
-    };
+    mockPlatform = { confirmPrompt: jest.fn() };
     (getPlatform as jest.Mock).mockReturnValue(mockPlatform);
-
-    mockSettings = {
-      shared: {
-        devices: [
-          { id: 'device-1', name: 'My Android' },
-        ],
-      },
-    };
-
+    mockSettings = { shared: { devices: [{ id: 'device-1', name: 'My Android' }] } };
     mockStorage = {
-      createDirectTransferArchive: jest.fn(async () => Buffer.from('archive content payload for backup', 'utf8')),
+      createDirectTransferArchive: jest.fn(async () =>
+        Buffer.from('archive content payload for backup', 'utf8'),
+      ),
     };
-
     service = new InstanceTransferService(mockSettings);
   });
 
-  describe('request', () => {
-    it('rejects invalid request IDs', async () => {
-      await expect(service.request(mockStorage, origin1, 'device-1', '')).rejects.toThrow(
+  it('validates request IDs and respects prompt denial', async () => {
+    for (const badId of ['', 'a'.repeat(129), 123 as any]) {
+      await expect(service.request(mockStorage, origin1, 'device-1', badId)).rejects.toThrow(
         'A valid transfer request ID is required.',
       );
-      await expect(service.request(mockStorage, origin1, 'device-1', 'a'.repeat(129))).rejects.toThrow(
-        'A valid transfer request ID is required.',
-      );
-      await expect(service.request(mockStorage, origin1, 'device-1', 123 as any)).rejects.toThrow(
-        'A valid transfer request ID is required.',
-      );
+    }
+
+    mockPlatform.confirmPrompt.mockResolvedValue(false);
+    expect(await service.request(mockStorage, origin1, 'device-1', 'req-1')).toEqual({
+      status: 'denied',
     });
-
-    it('returns status: denied if user denies confirm prompt', async () => {
-      mockPlatform.confirmPrompt.mockResolvedValue(false);
-
-      const result = await service.request(mockStorage, origin1, 'device-1', 'req-1');
-      expect(result).toEqual({ status: 'denied' });
-      expect(mockStorage.createDirectTransferArchive).not.toHaveBeenCalled();
-    });
-
-    it('creates transfer manifest and returns status: approved when user confirms', async () => {
-      mockPlatform.confirmPrompt.mockResolvedValue(true);
-
-      const result = await service.request(mockStorage, origin1, 'device-1', 'req-1');
-      expect(result.status).toBe('approved');
-      if (result.status === 'approved') {
-        expect(result.manifest.formatVersion).toBe(1);
-        expect(result.manifest.byteCount).toBe(Buffer.from('archive content payload for backup').length);
-        expect(result.manifest.chunkCount).toBe(1);
-        expect(result.manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
-      }
-    });
-
-    it('rebinds origin when same device and requestId reconnects', async () => {
-      mockPlatform.confirmPrompt.mockResolvedValue(true);
-
-      const first = await service.request(mockStorage, origin1, 'device-1', 'req-rebind');
-      expect(first.status).toBe('approved');
-
-      // WebRTC renegotiation with new origin
-      const second = await service.request(mockStorage, origin2, 'device-1', 'req-rebind');
-      expect(second.status).toBe('approved');
-      if (first.status === 'approved' && second.status === 'approved') {
-        expect(second.manifest.transferId).toBe(first.manifest.transferId);
-      }
-    });
-
-    it('rejects concurrent transfer for the same device with different requestId', async () => {
-      mockPlatform.confirmPrompt.mockResolvedValue(true);
-
-      await service.request(mockStorage, origin1, 'device-1', 'req-first');
-      await expect(service.request(mockStorage, origin1, 'device-1', 'req-second')).rejects.toThrow(
-        'An instance transfer is already pending for this device.',
-      );
-    });
+    expect(mockStorage.createDirectTransferArchive).not.toHaveBeenCalled();
   });
 
-  describe('read, complete, and cancel', () => {
-    let transferId: string;
+  it('creates manifest, serves verified chunks, and cleans up on complete', async () => {
+    mockPlatform.confirmPrompt.mockResolvedValue(true);
+    const res = await service.request(mockStorage, origin1, 'device-1', 'req-1');
+    expect(res.status).toBe('approved');
+    if (res.status !== 'approved') return;
 
-    beforeEach(async () => {
-      mockPlatform.confirmPrompt.mockResolvedValue(true);
-      const res = await service.request(mockStorage, origin1, 'device-1', 'req-read');
-      if (res.status === 'approved') {
-        transferId = res.manifest.transferId;
-      }
+    expect(res.manifest).toMatchObject({
+      formatVersion: 1,
+      byteCount: Buffer.from('archive content payload for backup').length,
+      chunkCount: 1,
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
 
-    it('reads chunks by index verifying base64 data and sha256', () => {
-      const chunk = service.read(origin1, transferId, 0);
-      expect(chunk.transferId).toBe(transferId);
-      expect(chunk.index).toBe(0);
-      expect(Buffer.from(chunk.data, 'base64').toString('utf8')).toBe(
-        'archive content payload for backup',
-      );
-      expect(chunk.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const chunk = service.read(origin1, res.manifest.transferId, 0);
+    expect(chunk).toMatchObject({
+      transferId: res.manifest.transferId,
+      index: 0,
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
+    expect(Buffer.from(chunk.data, 'base64').toString('utf8')).toBe(
+      'archive content payload for backup',
+    );
 
-    it('throws when reading with invalid index', () => {
-      expect(() => service.read(origin1, transferId, -1)).toThrow('Invalid transfer chunk index.');
-      expect(() => service.read(origin1, transferId, 1)).toThrow('Invalid transfer chunk index.');
-      expect(() => service.read(origin1, transferId, '0' as any)).toThrow(
+    expect(service.complete(origin1, res.manifest.transferId)).toEqual({ success: true });
+    expect(() => service.read(origin1, res.manifest.transferId, 0)).toThrow(
+      'Transfer is unavailable.',
+    );
+  });
+
+  it('rebinds origin on reconnect for same requestId', async () => {
+    mockPlatform.confirmPrompt.mockResolvedValue(true);
+    const first = await service.request(mockStorage, origin1, 'device-1', 'req-rebind');
+    const second = await service.request(mockStorage, origin2, 'device-1', 'req-rebind');
+    expect(first.status).toBe('approved');
+    expect(second.status).toBe('approved');
+    if (first.status === 'approved' && second.status === 'approved') {
+      expect(second.manifest.transferId).toBe(first.manifest.transferId);
+    }
+  });
+
+  it('rejects concurrent transfer for the same device with a different requestId', async () => {
+    mockPlatform.confirmPrompt.mockResolvedValue(true);
+    await service.request(mockStorage, origin1, 'device-1', 'req-first');
+    await expect(service.request(mockStorage, origin1, 'device-1', 'req-second')).rejects.toThrow(
+      'An instance transfer is already pending for this device.',
+    );
+  });
+
+  it('enforces chunk index bounds, origin isolation, and cancel/cancelOrigin', async () => {
+    mockPlatform.confirmPrompt.mockResolvedValue(true);
+    const res = await service.request(mockStorage, origin1, 'device-1', 'req-read');
+    if (res.status !== 'approved') throw new Error('expected approved');
+    const { transferId } = res.manifest;
+
+    for (const badIndex of [-1, 1, '0' as any]) {
+      expect(() => service.read(origin1, transferId, badIndex)).toThrow(
         'Invalid transfer chunk index.',
       );
-    });
+    }
+    expect(() => service.read(origin2, transferId, 0)).toThrow('Transfer is unavailable.');
+    expect(() => service.read(origin1, 'invalid-id', 0)).toThrow('Transfer is unavailable.');
 
-    it('throws when reading with mismatched origin or nonexistent transferId', () => {
-      expect(() => service.read(origin2, transferId, 0)).toThrow('Transfer is unavailable.');
-      expect(() => service.read(origin1, 'invalid-id', 0)).toThrow('Transfer is unavailable.');
-    });
-
-    it('complete removes transfer cleanly', () => {
-      expect(service.complete(origin1, transferId)).toEqual({ success: true });
-      expect(() => service.read(origin1, transferId, 0)).toThrow('Transfer is unavailable.');
-    });
-
-    it('cancel removes transfer cleanly', () => {
-      expect(service.cancel(origin1, transferId)).toEqual({ success: true });
-      expect(() => service.read(origin1, transferId, 0)).toThrow('Transfer is unavailable.');
-    });
-
-    it('cancelOrigin clears all transfers for that address', () => {
-      service.cancelOrigin(origin1);
-      expect(() => service.read(origin1, transferId, 0)).toThrow('Transfer is unavailable.');
-    });
+    service.cancelOrigin(origin1);
+    expect(() => service.read(origin1, transferId, 0)).toThrow('Transfer is unavailable.');
   });
 });

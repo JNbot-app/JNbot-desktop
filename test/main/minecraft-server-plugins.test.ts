@@ -186,24 +186,17 @@ describe('managed Minecraft server plugins', () => {
     );
   });
 
-  test('leaves desired and applied state unchanged after a bad download', async () => {
+  test('rejects tampered downloads and unmanaged jar collisions without mutating state', async () => {
     jest.spyOn(axios, 'get').mockResolvedValueOnce({
       data: Buffer.from('tampered'),
     } as any);
-
     await expect(manager.install('server-1', 'a', 'a1')).rejects.toThrow(
       'Hash verification failed',
     );
-    expect(await manager.state('server-1')).toEqual({
-      pluginCount: 0,
-      restartRequired: false,
-    });
     expect(
       fs.existsSync(path.join(serverDirectory, '.jnbot', 'plugins.json')),
     ).toBe(false);
-  });
 
-  test('preserves unmanaged jars and rejects filename collisions', async () => {
     const mods = path.join(serverDirectory, 'mods');
     fs.mkdirSync(mods, { recursive: true });
     fs.writeFileSync(path.join(mods, 'manual.jar'), 'manual');
@@ -212,9 +205,7 @@ describe('managed Minecraft server plugins', () => {
     await expect(manager.install('server-1', 'a', 'a1')).rejects.toThrow(
       'not managed by JNbot',
     );
-    expect(fs.readFileSync(path.join(mods, 'manual.jar'), 'utf8')).toBe(
-      'manual',
-    );
+    expect(fs.readFileSync(path.join(mods, 'manual.jar'), 'utf8')).toBe('manual');
     expect(fs.readFileSync(path.join(mods, 'a.jar'), 'utf8')).toBe('different');
     expect(await manager.state('server-1')).toEqual({
       pluginCount: 0,

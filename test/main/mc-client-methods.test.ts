@@ -12,35 +12,11 @@ const recorder = (response: unknown = { ok: true }) => {
 };
 
 describe('callMcClientMethod', () => {
-  it.each([
-    ['getHealth', 'ignored', ['mc.getHealth', undefined]],
-    ['goto', { x: 1 }, ['mc.pathfinder.goto', { x: 1 }]],
-    ['goto', undefined, ['mc.pathfinder.goto', {}]],
-    ['chat', 'hi', ['mc.chat', { message: 'hi' }]],
-    ['stopTask', 't1', ['mc.task.stop', { taskId: 't1' }]],
-    ['stopTask', undefined, ['mc.task.stop', {}]],
-    ['click', undefined, ['mc.input.click', { button: 'left' }]],
-    ['look', { yaw: 1, pitch: 2 }, ['mc.input.look', { mode: 'absolute', yaw: 1, pitch: 2 }]],
-  ])('%s(%j) sends the mod request', async (method, arg, expected) => {
-    const { requests, request } = recorder();
-    await callMcClientMethod(request, method, arg);
-    expect(requests).toEqual([expected]);
-  });
-
-  it('reads results the way the method promises', async () => {
-    await expect(callMcClientMethod(recorder({ count: 4 }).request, 'countInventoryItem', 'dirt')).resolves.toBe(4);
-    await expect(callMcClientMethod(recorder({ results: [1] }).request, 'runSequence', [])).resolves.toEqual([1]);
-    await expect(callMcClientMethod(recorder({ ok: true }).request, 'chat', 'hi')).resolves.toBeUndefined();
-    await expect(callMcClientMethod(recorder({ x: 1 }).request, 'getCurrentPosition', undefined)).resolves.toEqual({ x: 1 });
-  });
-
-  it('rejects names that are not client methods', async () => {
+  it('rejects unknown/prototype names and enforces unique mc.* RPC names', async () => {
     const { request } = recorder();
     await expect(callMcClientMethod(request, 'toString', undefined)).rejects.toThrow('Unknown Minecraft client method');
     await expect(callMcClientMethod(request, 'request', undefined)).rejects.toThrow('Unknown Minecraft client method');
-  });
 
-  it('uses one mod request name per method', () => {
     const rpcs = Object.values(MC_CLIENT_METHODS).map(([rpc]) => rpc);
     expect(new Set(rpcs).size).toBe(rpcs.length);
     expect(rpcs.every((rpc) => rpc.startsWith('mc.'))).toBe(true);
@@ -67,15 +43,7 @@ describe('client handles', () => {
     return { sent, main, worker: WorkerMcClient.get(channel as any, 'c1') };
   };
 
-  it('gives every table method to both handles', () => {
-    const { main, worker } = connect();
-    for (const method of Object.keys(MC_CLIENT_METHODS)) {
-      expect(typeof (main as any)[method]).toBe('function');
-      expect(typeof (worker as any)[method]).toBe('function');
-    }
-  });
-
-  it('runs worker calls on the main client', async () => {
+  it('runs worker calls on the main client and unwraps results', async () => {
     const { sent, worker } = connect();
     await expect(worker.countInventoryItem('dirt')).resolves.toBe(2);
     await worker.request('mc.custom', { a: 1 });

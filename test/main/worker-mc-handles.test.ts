@@ -31,72 +31,58 @@ class FakeChannel implements WorkerChannel {
 }
 
 describe('WorkerMcClient', () => {
-  it('shares one handle per client and listens on the channel once', () => {
+  it('shares one handle per client/channel, refcounts subscriptions, and routes by client id', async () => {
     const channel = new FakeChannel();
-    const a = WorkerMcClient.get(channel, 'client-a');
-    expect(WorkerMcClient.get(channel, 'client-a')).toBe(a);
-    expect(WorkerMcClient.get(channel, 'client-b')).not.toBe(a);
+    const otherChannel = new FakeChannel();
+    const a = WorkerMcClient.get(channel, 'a');
+    expect(WorkerMcClient.get(channel, 'a')).toBe(a);
+    expect(WorkerMcClient.get(otherChannel, 'a')).not.toBe(a);
     expect(channel.listenerCount('MC_CLIENT_EVENT')).toBe(1);
-  });
 
-  it('keeps handles of different channels apart', () => {
-    const first = new FakeChannel();
-    const second = new FakeChannel();
-    expect(WorkerMcClient.get(first, 'c')).not.toBe(WorkerMcClient.get(second, 'c'));
-  });
-
-  it('subscribes on the first handler and unsubscribes after the last', async () => {
-    const channel = new FakeChannel();
-    const client = WorkerMcClient.get(channel, 'c');
-    const offA = await client.on('chat', jest.fn());
-    const offB = await WorkerMcClient.get(channel, 'c').on('chat', jest.fn());
-
-    expect(channel.sent).toEqual([['SUBSCRIBE_MC_EVENT', { clientId: 'c', event: 'mc.chat' }]]);
-    await offA();
-    expect(channel.sent).toHaveLength(1);
-    await offB();
-    expect(channel.sent[1]).toEqual(['UNSUBSCRIBE_MC_EVENT', { clientId: 'c', event: 'mc.chat' }]);
-  });
-
-  it('routes events to the matching client only', async () => {
-    const channel = new FakeChannel();
     const onA = jest.fn();
     const onB = jest.fn();
-    await WorkerMcClient.get(channel, 'a').on('chat', onA);
+    const offA1 = await a.on('chat', onA);
+    const offA2 = await a.on('chat', jest.fn());
     await WorkerMcClient.get(channel, 'b').on('chat', onB);
+    expect(channel.sent).toEqual([
+      ['SUBSCRIBE_MC_EVENT', { clientId: 'a', event: 'mc.chat' }],
+      ['SUBSCRIBE_MC_EVENT', { clientId: 'b', event: 'mc.chat' }],
+    ]);
 
     channel.emit('MC_CLIENT_EVENT', { clientId: 'a', name: 'mc.chat', data: { text: 'hi' } });
     expect(onA).toHaveBeenCalledWith({ text: 'hi' });
     expect(onB).not.toHaveBeenCalled();
+
+    await offA1();
+    expect(channel.sent).toHaveLength(2);
+    await offA2();
+    expect(channel.sent[2]).toEqual(['UNSUBSCRIBE_MC_EVENT', { clientId: 'a', event: 'mc.chat' }]);
   });
 
-  it('ignores malformed and unknown events, and survives throwing handlers', async () => {
+  it('rejects unknown event names, ignores malformed payloads, and isolates throwing handlers', async () => {
     const channel = new FakeChannel();
-    const handler = jest.fn(() => {
-      throw new Error('boom');
-    });
-    const other = jest.fn();
     const client = WorkerMcClient.get(channel, 'a');
-    await client.on('chat', handler);
+    await expect(client.on('nope' as any, jest.fn())).rejects.toThrow('Unknown event name');
+    expect(isMcClientEventName('mc.chat')).toBe(true);
+    expect(isMcClientEventName('mc.nope')).toBe(false);
+
+    const throwing = jest.fn(() => { throw new Error('boom'); });
+    const other = jest.fn();
+    await client.on('chat', throwing);
     await client.on('chat', other);
 
     channel.emit('MC_CLIENT_EVENT', null);
     channel.emit('MC_CLIENT_EVENT', { clientId: 1, name: 'mc.chat' });
     channel.emit('MC_CLIENT_EVENT', { clientId: 'a', name: 'mc.unknown' });
-    expect(handler).not.toHaveBeenCalled();
+    expect(throwing).not.toHaveBeenCalled();
 
     channel.emit('MC_CLIENT_EVENT', { clientId: 'a', name: 'mc.chat', data: 1 });
     expect(other).toHaveBeenCalledWith(1);
   });
-
-  it('rejects unknown event names', async () => {
-    const client = WorkerMcClient.get(new FakeChannel(), 'a');
-    await expect(client.on('nope' as any, jest.fn())).rejects.toThrow('Unknown event name');
-  });
 });
 
-describe('WorkerMcServer', () => {
-  it('shares one handle per server and forwards method calls', async () => {
+describe('WorkerMcServer & McServer', () => {
+  it('forwards typed requests on worker and main handles', async () => {
     const channel = new FakeChannel();
     const server = WorkerMcServer.get(channel, 'srv');
     expect(WorkerMcServer.get(channel, 'srv')).toBe(server);
@@ -107,9 +93,7 @@ describe('WorkerMcServer', () => {
       ['MC_SERVER_REQUEST', { serverId: 'srv', method: 'server.api.capabilities', params: undefined }],
       ['MC_SERVER_REQUEST', { serverId: 'srv', method: 'server.players.kick', params: { player: 'Steve', reason: 'afk' } }],
     ]);
-  });
 
-  it('main handle sends typed methods as bridge requests', async () => {
     const bridge = { request: jest.fn(async () => 'ok') };
     await expect(new McServer(bridge as any, 'srv').getPlayer('Steve')).resolves.toBe('ok');
     expect(bridge.request).toHaveBeenCalledWith('srv', 'server.players.get', { player: 'Steve' });
@@ -131,13 +115,5 @@ describe('WorkerMcServer', () => {
 
     await off();
     expect(channel.sent).toHaveLength(1);
-  });
-});
-
-describe('isMcClientEventName', () => {
-  it('accepts only known event names', () => {
-    expect(isMcClientEventName('mc.chat')).toBe(true);
-    expect(isMcClientEventName('mc.nope')).toBe(false);
-    expect(isMcClientEventName(42)).toBe(false);
   });
 });

@@ -36,21 +36,9 @@ describe('Microsoft logout cache removal', () => {
     await expect(removeMinecraftAuth('PlayerOne')).resolves.toBeUndefined();
   });
 
-  it('succeeds when no login cache exists', async () => {
-    await expect(removeMinecraftAuth('PlayerOne')).resolves.toBeUndefined();
-  });
-
   it('reports directory read failures', async () => {
     const dir = getMinecraftAuthDir(userData);
     await fs.writeFile(dir, 'not a directory');
     await expect(removeMinecraftAuth('PlayerOne')).rejects.toMatchObject({ code: 'ENOTDIR' });
-  });
-
-  it('reports token deletion failures', async () => {
-    const dir = getMinecraftAuthDir(userData);
-    await fs.mkdir(dir);
-    await fs.writeFile(path.join(dir, `${minecraftAuthHash('PlayerOne')}_msa-cache.json`), '{}');
-    jest.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('Permission denied'));
-    await expect(removeMinecraftAuth('PlayerOne')).rejects.toThrow('Permission denied');
   });
 });

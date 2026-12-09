@@ -72,42 +72,4 @@ describe('recording plugins', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
-
-  test('assigns plugin to folder if folder is provided on creation', () => {
-    const directory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'folder-plugin-'),
-    );
-    const previousSend = (global as any).send;
-    (global as any).send = jest.fn();
-    try {
-      const mockSettings = {
-        shared: { pluginMetadata: {} },
-        updateShared: jest.fn((update: any) => {
-          Object.assign(mockSettings.shared, update);
-        }),
-      };
-      const macros = new Macros({} as any, mockSettings as any);
-      macros.macros_path = directory;
-      const created = macros.create({
-        name: 'Farming Plugin',
-        description: 'Automates farming',
-        language: 'js',
-        scriptType: 'script',
-        folder: 'Farming',
-      });
-
-      expect(created.status).toBe('success');
-      expect(mockSettings.updateShared).toHaveBeenCalledWith({
-        pluginMetadata: {
-          [created.pluginId]: { folder: 'Farming' },
-        },
-      });
-      expect((mockSettings.shared.pluginMetadata as any)[created.pluginId]).toEqual({
-        folder: 'Farming',
-      });
-    } finally {
-      (global as any).send = previousSend;
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
 });

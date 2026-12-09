@@ -1,5 +1,4 @@
 import { EventEmitter } from 'events';
-import BotMachine from '../../src/main/src/workers/bot/statemachines/BotMachine';
 import joinGamemode from '../../src/main/src/workers/bot/statemachines/joinGamemode/joinGamemodeBehaviourV3';
 import { installGamemodeApi } from '../../src/main/src/workers/bot/gamemode';
 
@@ -82,34 +81,6 @@ describe('joining a gamemode', () => {
     expect(bot.listenerCount('error')).toBe(0);
   });
 
-  test('the outer BotMachine guard stops after the confirmed join', async () => {
-    const bot = createBot();
-    bot.join = jest.fn((gamemode: string) => joinGamemode(bot, gamemode));
-    let runs = 0;
-    const machine = new BotMachine(
-      [
-        {
-          name: 'Joining gamemode',
-          when: ({ bot: activeBot }) =>
-            !String(activeBot.getGamemode() ?? '')
-              .toLowerCase()
-              .includes('prison'),
-          run: async ({ bot: activeBot }) => {
-            runs++;
-            await activeBot.join('prison');
-          },
-        },
-      ],
-      { bot, delay: 0, stopWhenIdle: true },
-    );
-
-    await new Promise<void>((resolve) => machine.onFinish(() => resolve()).start());
-
-    expect(runs).toBe(1);
-    expect(bot.join).toHaveBeenCalledTimes(1);
-    expect(bot.getGamemode()).toBe('prison');
-  });
-
   test('a real detector overrides fallback state and can confirm a new target', async () => {
     let detected: string | null = null;
     const bot = createBot(
@@ -149,31 +120,16 @@ describe('joining a gamemode', () => {
     expect(bot.listenerCount('error')).toBe(0);
   });
 
-  test('direct join explicitly confirms the requested gamemode', async () => {
-    mockJoinBehaviour = { kind: 'direct' };
-    const bot = createBot();
+  test('a join handler replaces built-in flow and fails when returning false or detector disagrees', async () => {
+    let detected: string | null = null;
+    const bot = createBot(() => detected);
 
-    await joinGamemode(bot, 'prison');
-
-    expect(bot.chat).not.toHaveBeenCalledWith('/server prison');
-    expect(bot.getGamemode()).toBe('prison');
-  });
-
-  test('a join handler replaces the built-in flow and confirms the gamemode', async () => {
-    const bot = createBot();
     const handler = jest.fn(async () => {});
     bot.setJoinHandler(handler);
-
     await joinGamemode(bot, 'prison');
-
     expect(handler).toHaveBeenCalledWith('prison', bot);
     expect(bot.chat).not.toHaveBeenCalled();
     expect(bot.getGamemode()).toBe('prison');
-  });
-
-  test('a join handler fails when it returns false or the detector disagrees', async () => {
-    let detected: string | null = null;
-    const bot = createBot(() => detected);
 
     bot.setJoinHandler(() => false);
     await expect(joinGamemode(bot, 'prison')).rejects.toThrow('could not reach prison');

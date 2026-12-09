@@ -1,19 +1,24 @@
 import { parseLlmJson, runLlmAgent, type LlmRequest } from '../../src/common/llm';
 
 describe('LLM helpers', () => {
-  test('runs tools until the model answers and keeps the conversation', async () => {
+  test('runs tools until the model answers, emits progress and keeps the conversation', async () => {
     const replies = [
       { text: '', toolCalls: [{ id: 't1', name: 'health', input: {} }] },
       { text: 'You have 20 health.', toolCalls: [] },
     ];
     const request: LlmRequest = { messages: [{ role: 'user', content: 'How am I?' }] };
     const runTool = jest.fn(async () => ({ health: 20 }));
+    const events: unknown[] = [];
 
-    const answer = await runLlmAgent(async () => replies.shift()!, request, runTool);
+    const answer = await runLlmAgent(async () => replies.shift()!, request, runTool, {
+      onEvent: (event) => events.push(event),
+      describeTool: () => 'Checking health',
+    });
 
     expect(answer).toBe('You have 20 health.');
     expect(runTool).toHaveBeenCalledWith({ id: 't1', name: 'health', input: {} });
     expect(request.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
+    expect(events).toEqual([{ type: 'status', text: 'Checking health' }, { type: 'turn' }]);
   });
 
   test('reports a failing tool to the model instead of throwing', async () => {
@@ -43,43 +48,32 @@ describe('grounding AI option values', () => {
     { id: 'speed', label: 'Speed', type: 'slider', min: 1, max: 10, step: 1 },
     { id: 'token', label: 'API token', type: 'input', inputType: 'password' },
     { id: 'enabled', label: 'Enabled', type: 'switch' },
+    { id: 'items', label: 'Items', type: 'multiSelect', options: ['Diamond', 'Iron ingot'], freeSolo: true },
   ];
-  const choices = (option: { type: string }) => (option.type === 'gamemodeSelect' ? gamemodes : undefined);
+  const choices = (option: any) =>
+    option.type === 'gamemodeSelect'
+      ? gamemodes
+      : option.type === 'multiSelect'
+        ? option.options.map((value: string) => ({ label: value, value }))
+        : undefined;
 
-  test('matches a loose name to the only fitting choice', () => {
-    expect(matchChoice('factions', gamemodes)).toEqual(gamemodes[0]);
+  test('matches loose names, clamps values, keeps free-form items and skips secrets', () => {
     expect(matchChoice('Sky Block', gamemodes)).toEqual(gamemodes[1]);
     expect(matchChoice('bedwars', gamemodes)).toBe('not one of the choices');
-  });
 
-  test('keeps valid changes and reports the rest', () => {
     const result = groundOptionValues(
       options,
-      { gamemode: 'factions', speed: 14.4, token: 'abc', enabled: true, unknown: 1 },
+      { gamemode: 'factions', speed: 14.4, token: 'abc', enabled: true, items: ['iron ingot', 'Emerald'], unknown: 1 },
       { enabled: true },
       choices,
     );
-    expect(result.values).toEqual({ gamemode: 'factionsImmortal', speed: 10 });
-    expect(result.changes.map(({ id }: { id: string }) => id)).toEqual(['gamemode', 'speed']);
+    expect(result.values).toEqual({ gamemode: 'factionsImmortal', speed: 10, items: ['Iron ingot', 'Emerald'] });
+    expect(result.changes.map(({ id }: { id: string }) => id)).toEqual(['gamemode', 'speed', 'items']);
     expect(result.skipped).toEqual([{ label: 'API token', value: 'abc', reason: 'set this one yourself' }]);
   });
 });
 
-test('runLlmAgent reports tool steps as progress', async () => {
-  const replies = [
-    { text: '', toolCalls: [{ id: 't1', name: 'look', input: {} }] },
-    { text: 'Done', toolCalls: [] },
-  ];
-  const events: unknown[] = [];
-  await runLlmAgent(async () => replies.shift()!, { messages: [] }, async () => null, {
-    onEvent: (event) => events.push(event),
-    describeTool: () => 'Looking around',
-  });
-  expect(events).toEqual([{ type: 'status', text: 'Looking around' }, { type: 'turn' }]);
-});
-
 describe('OpenAI-compatible streaming', () => {
-  const http = require('node:http');
   const { completeOpenAi } = require('../../src/main/src/functions/llm/providers');
 
   test('streams text and reasoning and joins split tool calls', async () => {
@@ -90,20 +84,25 @@ describe('OpenAI-compatible streaming', () => {
       { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'look', arguments: '{"a"' } }] } }] },
       { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':1}' } }] } }] },
     ];
-    const server = http.createServer((_req: any, res: any) => {
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      // Split mid-line to check buffering.
-      const body = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n';
-      res.write(body.slice(0, 30));
-      setTimeout(() => res.end(body.slice(30)), 10);
+    const body = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n';
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        // Split mid-line to check SSE buffering.
+        controller.enqueue(encoder.encode(body.slice(0, 30)));
+        controller.enqueue(encoder.encode(body.slice(30)));
+        controller.close();
+      },
     });
-    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    );
     const events: unknown[] = [];
     try {
       const response = await completeOpenAi(
         { messages: [{ role: 'user', content: 'hi' }] },
         'model',
-        `http://127.0.0.1:${server.address().port}`,
+        'http://127.0.0.1:1',
         undefined,
         { onEvent: (event: unknown) => events.push(event) },
       );
@@ -115,34 +114,18 @@ describe('OpenAI-compatible streaming', () => {
         { type: 'text', delta: 'lo' },
       ]);
     } finally {
-      server.close();
+      fetchSpy.mockRestore();
     }
   });
-});
-
-test('free-form options keep values that are not in their list', () => {
-  const { groundOptionValues } = require('../../src/main/src/functions/llm/groundOptions');
-  const options = [
-    { id: 'items', label: 'Items', type: 'multiSelect', options: ['Diamond', 'Iron ingot'], freeSolo: true },
-    { id: 'mode', label: 'Mode', type: 'select', options: [{ label: 'Safe', value: 'safe' }] },
-  ];
-  const choices = (option: any) =>
-    option.type === 'multiSelect' ? option.options.map((value: string) => ({ label: value, value })) : option.options;
-  const result = groundOptionValues(options, { items: ['iron ingot', 'Emerald'], mode: 'fast' }, {}, choices);
-  expect(result.values).toEqual({ items: ['Iron ingot', 'Emerald'] });
-  expect(result.skipped).toEqual([{ label: 'Mode', value: 'fast', reason: 'not one of the choices' }]);
 });
 
 describe('reading the editor AI reply', () => {
   const { parsePluginDraft, llmAnswerText } = require('../../src/common/llm');
   const plugin = "const { script } = require('jnbot');\nmain();";
 
-  test('a plugin needs its code; details alone ask again', () => {
+  test('distinguishes plugin drafts, incomplete metadata and plain answers', () => {
     expect(parsePluginDraft(`Done.\n\`\`\`js\n${plugin}\n\`\`\`\n\`\`\`json\n{"name":"A"}\n\`\`\``)).toEqual({ name: 'A', source: plugin });
     expect(parsePluginDraft('Fixed it.\n```json\n{"name":"A","optionSchema":[]}\n```')).toBe('missing');
-  });
-
-  test('a question gets an answer, snippets included', () => {
     const answer = 'It chats.\n```js\nbot.chat("hi")\n```';
     expect(parsePluginDraft(answer)).toEqual({ answer });
     expect(llmAnswerText(answer)).toBe(answer);

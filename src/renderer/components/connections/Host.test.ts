@@ -1,7 +1,7 @@
 import { buildAccessUrl, buildMobileAccessUrl } from './Host';
 
-describe('buildAccessUrl', () => {
-  test('creates a complete remote-browser URL', () => {
+describe('Host access URLs', () => {
+  test('builds a complete remote-browser URL and returns empty when incomplete', () => {
     const result = buildAccessUrl(
       { url: 'https://jnbot-app.netlify.app/', room: 'room id' },
       { id: 'phone/id', token: 'secret token', name: 'My phone' },
@@ -13,9 +13,7 @@ describe('buildAccessUrl', () => {
     expect(url.searchParams.get('token')).toBe('secret token');
     expect(url.searchParams.get('id')).toBe('phone/id');
     expect(url.searchParams.get('p2p')).toBe('true');
-  });
 
-  test('does not expose an incomplete link', () => {
     expect(
       buildAccessUrl(
         { url: 'https://jnbot-app.netlify.app/' },
@@ -23,16 +21,16 @@ describe('buildAccessUrl', () => {
       ),
     ).toBe('');
   });
-});
 
-test('creates a JNbot Mobile deep link', () => {
-  const result = buildMobileAccessUrl(
-    { room: 'room id' },
-    { id: 'phone/id', token: 'secret token', name: 'My phone' },
-  );
-  const url = new URL(result);
-  expect(url.protocol).toBe('jnbot:');
-  expect(url.hostname).toBe('connect');
-  expect(url.searchParams.get('room')).toBe('room id');
-  expect(url.searchParams.get('id')).toBe('phone/id');
+  test('creates a JNbot Mobile deep link', () => {
+    const result = buildMobileAccessUrl(
+      { room: 'room id' },
+      { id: 'phone/id', token: 'secret token', name: 'My phone' },
+    );
+    const url = new URL(result);
+    expect(url.protocol).toBe('jnbot:');
+    expect(url.hostname).toBe('connect');
+    expect(url.searchParams.get('room')).toBe('room id');
+    expect(url.searchParams.get('id')).toBe('phone/id');
+  });
 });

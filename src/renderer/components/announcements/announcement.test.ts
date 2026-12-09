@@ -15,23 +15,13 @@ const validDocument = {
 };
 
 describe('parseAnnouncementDocument', () => {
-  it('accepts an explicitly empty document', () => {
+  it('parses valid documents including minimal body-only and empty payloads', () => {
     expect(parseAnnouncementDocument({ current: null })).toBeNull();
-  });
-
-  it('accepts a body-only announcement', () => {
     expect(
       parseAnnouncementDocument({
         current: { id: 'body-only', body: 'A short message.' },
       }),
-    ).toEqual({
-      id: 'body-only',
-      body: 'A short message.',
-      actions: [],
-    });
-  });
-
-  it('accepts formatting, two actions, and an active date window', () => {
+    ).toEqual({ id: 'body-only', body: 'A short message.', actions: [] });
     expect(
       parseAnnouncementDocument(
         validDocument,
@@ -40,13 +30,13 @@ describe('parseAnnouncementDocument', () => {
     ).toEqual(validDocument.current);
   });
 
-  it.each([
-    [{ current: { body: 'Missing id' } }],
-    [{ current: { id: 'missing-body' } }],
-    [{ current: { id: '', body: 'Empty id' } }],
-    [{ current: { id: 'empty-body', body: '  ' } }],
-    [{ current: { id: 'bad-actions', body: 'Message', actions: {} } }],
-    [
+  it('rejects malformed documents, invalid dates, and too many actions', () => {
+    const invalidDocs = [
+      { current: { body: 'Missing id' } },
+      { current: { id: 'missing-body' } },
+      { current: { id: '', body: 'Empty id' } },
+      { current: { id: 'empty-body', body: '  ' } },
+      { current: { id: 'bad-actions', body: 'Message', actions: {} } },
       {
         current: {
           id: 'too-many-actions',
@@ -58,26 +48,7 @@ describe('parseAnnouncementDocument', () => {
           ],
         },
       },
-    ],
-    [
-      {
-        current: {
-          id: 'unsafe-url',
-          body: 'Message',
-          actions: [{ label: 'Run', url: 'javascript:alert(1)' }],
-        },
-      },
-    ],
-    [
-      {
-        current: {
-          id: 'bad-date',
-          body: 'Message',
-          startsAt: 'tomorrow',
-        },
-      },
-    ],
-    [
+      { current: { id: 'bad-date', body: 'Message', startsAt: 'tomorrow' } },
       {
         current: {
           id: 'backwards-window',
@@ -86,9 +57,11 @@ describe('parseAnnouncementDocument', () => {
           expiresAt: '2026-09-15T00:00:00Z',
         },
       },
-    ],
-  ])('rejects an invalid document', (document) => {
-    expect(parseAnnouncementDocument(document)).toBeNull();
+    ];
+
+    for (const doc of invalidDocs) {
+      expect(parseAnnouncementDocument(doc)).toBeNull();
+    }
   });
 
   it('rejects oversized fields', () => {
@@ -118,7 +91,7 @@ describe('parseAnnouncementDocument', () => {
     ).toBeNull();
   });
 
-  it('accepts only absolute HTTP and HTTPS URLs', () => {
+  it('accepts only absolute HTTP and HTTPS action URLs', () => {
     const withUrl = (url: string) => ({
       current: {
         id: `url-${url}`,
@@ -134,6 +107,7 @@ describe('parseAnnouncementDocument', () => {
       parseAnnouncementDocument(withUrl('https://example.com')),
     ).not.toBeNull();
     expect(parseAnnouncementDocument(withUrl('/relative'))).toBeNull();
+    expect(parseAnnouncementDocument(withUrl('javascript:alert(1)'))).toBeNull();
     expect(
       parseAnnouncementDocument(withUrl('mailto:test@example.com')),
     ).toBeNull();

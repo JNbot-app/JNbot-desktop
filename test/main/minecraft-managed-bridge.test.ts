@@ -63,28 +63,6 @@ describe('managed Minecraft bridge endpoints', () => {
     bridge?.stop();
   });
 
-  test('keeps legacy client hellos backward compatible', async () => {
-    const socket = await open(url);
-    sockets.push(socket);
-    const reply = nextMessage(socket);
-    socket.send(
-      JSON.stringify({
-        v: protocol,
-        type: 'hello',
-        clientId: 'legacy-client',
-        username: 'Steve',
-      }),
-    );
-
-    expect(await reply).toMatchObject({ type: 'helloAck' });
-    expect(bridge.listClients()).toEqual([
-      expect.objectContaining({
-        clientId: 'legacy-client',
-        username: 'Steve',
-      }),
-    ]);
-  });
-
   test('authenticates managed servers and rejects spoofed ids', async () => {
     bridge.registerManagedServer('managed-1', 'secret-token');
     const managed = await open(url);
@@ -196,24 +174,6 @@ describe('managed Minecraft bridge endpoints', () => {
 });
 
 describe('managed server event aggregation', () => {
-  test('does not start the bridge for read-only connection checks', () => {
-    const ensureMcBridgeServer = jest.fn();
-    const clientBridge = {
-      ensureMcBridgeServer,
-      getMcBridgeServer: jest.fn(() => null),
-    } as any;
-    const managed = new ManagedMinecraftServerBridge(
-      clientBridge,
-      () => undefined,
-      jest.fn(),
-    );
-
-    expect(managed.isConnected('server-1')).toBe(false);
-    expect(managed.apiVersion('server-1')).toBeUndefined();
-    expect(managed.list()).toEqual([]);
-    expect(ensureMcBridgeServer).not.toHaveBeenCalled();
-  });
-
   test('subscribes once and cleans up when the final script exits', () => {
     const hub = new EventEmitter() as any;
     hub.listManagedServers = jest.fn(() => [

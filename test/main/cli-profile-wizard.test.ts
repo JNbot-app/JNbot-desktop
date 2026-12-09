@@ -3,7 +3,6 @@ import {
   installMarketplaceProfile,
   importCloudData,
   getProfileScriptItems,
-  getInitialProfileScriptItems,
   resolvePlugin,
   runPlugin,
   actions,
@@ -24,7 +23,6 @@ describe('CLI Profile Wizard, Marketplace, and Profile Scripts', () => {
     importSharedCalledWith = null;
     runByPluginIdCalledWith = null;
 
-    // Profile shares on the marketplace; installing one adds the server it describes.
     const shareServers: Record<string, string> = { AAAAAAAAAA: 'pikanetwork', BBBBBBBBBB: 'localhost' };
     const marketEntry = (id: string, title: string, official: boolean) => ({
       id,
@@ -117,99 +115,51 @@ describe('CLI Profile Wizard, Marketplace, and Profile Scripts', () => {
     };
   });
 
-  it('lists marketplace profiles, official first, with installation status', async () => {
+  it('lists marketplace profiles official-first, installs via CLI, and rejects unknown IDs', async () => {
     const res = await listMarketplaceProfiles(mockRuntime);
     expect(res.ok).toBe(true);
     expect(res.data.map((row: any) => row.id)).toEqual(['AAAAAAAAAA', 'BBBBBBBBBB']);
     expect(res.data[0]).toMatchObject({ name: 'PikaNetwork', official: true, summary: 'bedwars', installed: false });
+
+    const bad = await installMarketplaceProfile(mockRuntime, 'ZZZZZZZZZZ');
+    expect(bad).toMatchObject({ ok: false, code: 2 });
+
+    let result: any = null;
+    const program = createProgram({
+      runtime: mockRuntime,
+      onResult: (r) => { result = r; },
+      onOutput: () => undefined,
+    });
+    program.exitOverride();
+    await program.parseAsync(['node', 'jnbot', 'profile', 'install', 'BBBBBBBBBB']);
+    expect(result?.ok).toBe(true);
+    expect(currentProfileKey).toBe('localhost');
+    expect(installedServers).toContain('localhost');
   });
 
-  it('installs and activates a marketplace profile', async () => {
-    const installRes = await installMarketplaceProfile(mockRuntime, 'AAAAAAAAAA');
-    expect(installRes.ok).toBe(true);
-    expect(installRes.data).toEqual({ id: 'pikanetwork', name: 'PikaNetwork' });
-    expect(currentProfileKey).toBe('pikanetwork');
-    expect(installedServers).toContain('pikanetwork');
-  });
+  it('validates and imports cloud data', async () => {
+    const empty = await importCloudData(mockRuntime, '', '');
+    expect(empty.ok).toBe(false);
+    expect(empty.error).toContain('required');
 
-  it('fails to install an unknown marketplace profile', async () => {
-    const installRes = await installMarketplaceProfile(mockRuntime, 'ZZZZZZZZZZ');
-    expect(installRes.ok).toBe(false);
-    expect(installRes.code).toBe(2);
-  });
-
-  it('validates required fields for cloud import', async () => {
-    const resEmpty = await importCloudData(mockRuntime, '', '');
-    expect(resEmpty.ok).toBe(false);
-    expect(resEmpty.error).toContain('required');
-  });
-
-  it('imports cloud data and reconciles active profile', async () => {
     const res = await importCloudData(mockRuntime, 'user_123', 'share_abc');
     expect(res.ok).toBe(true);
     expect(importSharedCalledWith).toEqual({ userId: 'user_123', shareKey: 'share_abc' });
     expect(currentProfileKey).toBe('jartexnetwork');
   });
 
-  it('returns initial and resolved profile scripts for active profile', async () => {
-    const initial = getInitialProfileScriptItems(mockRuntime);
-    expect(initial).toHaveLength(1);
-    expect(initial[0].id).toBe('jartex_auto_sell');
+  it('resolves, lists, and runs profile scripts and library plugins', async () => {
+    const items = await getProfileScriptItems(mockRuntime);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: 'jartex_auto_sell', name: 'Jartex Auto Sell', type: 'script' });
 
-    const resolved = await getProfileScriptItems(mockRuntime);
-    expect(resolved).toHaveLength(1);
-    expect(resolved[0]).toEqual({
-      id: 'jartex_auto_sell',
-      name: 'Jartex Auto Sell',
-      type: 'script',
-      detail: 'Profile script',
-      author: undefined,
-      config: undefined,
-    });
-  });
+    expect((await resolvePlugin(mockRuntime, 'jartex_auto_sell')).data.name).toBe('Jartex Auto Sell');
+    expect((await runPlugin(mockRuntime, 'jartex_auto_sell')).ok).toBe(true);
+    expect(runByPluginIdCalledWith).toEqual({ profileId: 1, pluginId: 'jartex_auto_sell' });
 
-  it('resolves and runs profile scripts by pluginId', async () => {
-    const resolved = await resolvePlugin(mockRuntime, 'jartex_auto_sell');
-    expect(resolved.ok).toBe(true);
-    expect(resolved.data.name).toBe('Jartex Auto Sell');
-
-    const runRes = await runPlugin(mockRuntime, 'jartex_auto_sell');
-    expect(runRes.ok).toBe(true);
-    expect(runByPluginIdCalledWith).toEqual({
-      profileId: 1,
-      pluginId: 'jartex_auto_sell',
-    });
-  });
-
-  it('includes profile scripts in script.list and library plugins in plugin.list actions', async () => {
     const scriptsRes = await actions.scripts.execute(mockRuntime);
-    expect(scriptsRes.ok).toBe(true);
-    const profileScript = scriptsRes.data.find((s: any) => s.id === 'jartex_auto_sell');
-    expect(profileScript).toBeTruthy();
-    expect(profileScript.name).toBe('Jartex Auto Sell');
-
+    expect(scriptsRes.data.some((s: any) => s.id === 'jartex_auto_sell')).toBe(true);
     const pluginsRes = await actions.plugins.execute(mockRuntime);
-    expect(pluginsRes.ok).toBe(true);
-    const hasMacroPlugin = pluginsRes.data.some((p: any) => p.id === 'custom_macro');
-    expect(hasMacroPlugin).toBe(true);
-  });
-
-  it('supports profile marketplace and install in Commander program', async () => {
-    let result: any = null;
-    let outputText = '';
-    const program = createProgram({
-      runtime: mockRuntime,
-      onResult: (r) => { result = r; },
-      onOutput: (t) => { outputText += t; },
-    });
-    program.exitOverride();
-
-    await program.parseAsync(['node', 'jnbot', 'profile', 'marketplace']);
-    expect(result?.ok).toBe(true);
-    expect(Array.isArray(result?.data)).toBe(true);
-
-    await program.parseAsync(['node', 'jnbot', 'profile', 'install', 'BBBBBBBBBB']);
-    expect(result?.ok).toBe(true);
-    expect(currentProfileKey).toBe('localhost');
+    expect(pluginsRes.data.some((p: any) => p.id === 'custom_macro')).toBe(true);
   });
 });

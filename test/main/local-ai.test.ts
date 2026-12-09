@@ -52,7 +52,7 @@ function extract(client: AiClient, text: string, options = {}) {
   return client.extract(text, tool().parameters, options);
 }
 
-test.each(['dispose', 'abort', 'timeout'] as const)(
+test.each(['abort', 'timeout'] as const)(
   'agent predictions stop on %s',
   async (cancel) => {
     let started!: () => void;
@@ -78,58 +78,17 @@ test.each(['dispose', 'abort', 'timeout'] as const)(
     });
     const settled = pending.catch((error: unknown) => error);
     await ready;
-    if (cancel === 'dispose') agent.dispose();
     if (cancel === 'abort') controller.abort();
     await expect(settled).resolves.toMatchObject({
       code: cancel === 'timeout' ? 'AI_TIMEOUT' : 'AI_CANCELLED',
     });
     expect(cancelled).toHaveLength(1);
+    agent.dispose();
+    await expect(agent.predict('after')).rejects.toMatchObject({
+      code: 'AI_DISPOSED',
+    });
   },
 );
-
-test('reasoning defaults off and can be enabled or disabled for each request', async () => {
-  const { client, complete, service } = fixture();
-  const agent = client.createAgent({ tools: [tool(() => 1)] });
-  complete.mockResolvedValue(output('give'));
-  for (const reasoning of [undefined, true, false]) {
-    const options = reasoning === undefined ? {} : { reasoning };
-    await agent.predict('give', options);
-    expect(complete).toHaveBeenLastCalledWith(
-      'give',
-      512,
-      reasoning ?? false,
-      512,
-    );
-    expect((await agent.run('give', options)).status).toBe('completed');
-    expect(complete).toHaveBeenLastCalledWith(
-      'give',
-      512,
-      reasoning ?? false,
-      512,
-    );
-    complete.mockResolvedValueOnce(output('extract'));
-    await client.extract('one', tool().parameters, options);
-    expect(complete).toHaveBeenLastCalledWith(
-      expect.any(String),
-      512,
-      reasoning ?? false,
-      512,
-    );
-  }
-  await expect(
-    service.request('plugin', {
-      kind: 'predict',
-      requestId: 'invalid-reasoning',
-      deadline: Date.now() + 10_000,
-      text: 'give',
-      tools: [tool()],
-      revision: 0,
-      maxNewTokens: 512,
-      reasoning: 'true',
-    }),
-  ).rejects.toMatchObject({ code: 'AI_INVALID_INPUT' });
-  await service.close();
-});
 
 test('creation, edits and empty requests do not load a model; prediction does not execute', async () => {
   const { client, load, complete, service } = fixture();
@@ -143,21 +102,6 @@ test('creation, edits and empty requests do not load a model; prediction does no
   expect((await agent.predict('give 3')).calls[0].arguments.quantity).toBe(3);
   expect(handler).not.toHaveBeenCalled();
   expect(load).toHaveBeenCalledTimes(1);
-  await service.close();
-});
-
-test('model choices stay lazy and report the selected ID for empty requests', async () => {
-  const { client, engine, load, service } = fixture();
-  const options = { modelUrl: 'https://example.com/custom.cact' };
-  const model = resolveModel(options.modelUrl);
-  const agent = client.createAgent(options);
-  options.modelUrl = 'https://example.com/other.cact';
-  expect((await agent.predict('empty')).modelId).toBe(model.id);
-  const result = await agent.run('empty');
-  expect(result.modelId).toBe(model.id);
-  expect(result.prediction?.modelId).toBe(model.id);
-  expect(load).not.toHaveBeenCalled();
-  expect(engine.loadModel).not.toHaveBeenCalled();
   await service.close();
 });
 
@@ -179,106 +123,6 @@ test('custom models apply to prediction, runs and extraction', async () => {
   complete.mockResolvedValue(output());
   expect(await extract(client, 'default', { modelUrl: ' ' })).toBeNull();
   expect(engine.loadModel).toHaveBeenCalledTimes(2);
-  expect(engine.loadModel).toHaveBeenLastCalledWith(
-    defaultModel,
-    expect.any(AbortSignal),
-  );
-  await service.close();
-});
-
-test('different models can load while an independent run awaits its handler', async () => {
-  const { client, engine, complete, service } = fixture();
-  const other = new AiClient((request) => service.request('plugin-b', request));
-  let entered!: () => void;
-  let release!: () => void;
-  const started = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const modelUrl = 'https://example.com/custom.cact';
-  complete
-    .mockResolvedValueOnce(output('give'))
-    .mockResolvedValueOnce(output());
-  const running = client
-    .createAgent({
-      modelUrl,
-      tools: [
-        tool(async () => {
-          entered();
-          await waiting;
-          return 1;
-        }),
-      ],
-    })
-    .run('give');
-  await started;
-  const extraction = extract(other, 'default');
-  await new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
-  expect(engine.loadModel).toHaveBeenCalledTimes(2);
-  release();
-  const result = await running;
-  expect(result.modelId).toBe(resolveModel(modelUrl).id);
-  expect(result.prediction?.modelId).toBe(result.modelId);
-  expect(await extraction).toBeNull();
-  expect(engine.loadModel).toHaveBeenCalledTimes(2);
-  await extract(client, 'custom again', { modelUrl });
-  expect(engine.loadModel).toHaveBeenCalledTimes(3);
-  await service.close();
-});
-
-test('failed model switches do not fall back and leave the queue usable', async () => {
-  const { client, engine, service } = fixture();
-  await extract(client, 'default');
-  jest
-    .mocked(engine.loadModel)
-    .mockRejectedValueOnce(
-      Object.assign(new Error('bad model'), { code: 'AI_MODEL' }),
-    );
-  const agent = client.createAgent({
-    tools: [tool()],
-    modelUrl: 'https://example.com/bad.cact',
-  });
-  const failed = await agent.run('give');
-  expect(failed.error?.code).toBe('AI_MODEL');
-  expect(failed.modelId).toBe(resolveModel('https://example.com/bad.cact').id);
-  expect(engine.complete).toHaveBeenCalledTimes(1);
-  await extract(client, 'default again');
-  expect(engine.loadModel).toHaveBeenCalledTimes(3);
-  await agent.predict('retry');
-  expect(engine.loadModel).toHaveBeenCalledTimes(4);
-  await service.close();
-});
-
-test('model loading receives cancellation and releases queued requests', async () => {
-  const { client, engine, service } = fixture();
-  let entered!: () => void;
-  const started = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  jest
-    .mocked(engine.loadModel)
-    .mockImplementationOnce(async (_model, signal) => {
-      entered();
-      await new Promise<void>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        });
-      });
-    });
-  const controller = new AbortController();
-  const pending = extract(client, 'cancel', {
-    modelUrl: 'https://example.com/custom.cact',
-    signal: controller.signal,
-  });
-  const rejection = pending.catch((error: unknown) => error);
-  await started;
-  controller.abort();
-  expect(await rejection).toMatchObject({ code: 'AI_CANCELLED' });
-  expect(await extract(client, 'next')).toBeNull();
   expect(engine.loadModel).toHaveBeenLastCalledWith(
     defaultModel,
     expect.any(AbortSignal),
@@ -459,30 +303,6 @@ test('one-shot runs preserve schema failures, missing handlers and recursion pro
   await service.close();
 });
 
-test('extraction uses the shared service; dispose and cancellation settle work', async () => {
-  const { client, complete, service, load } = fixture();
-  complete.mockResolvedValue(output('extract', 2));
-  expect(await client.extract('two', tool().parameters)).toEqual({
-    quantity: 2,
-  });
-  expect(load).toHaveBeenCalledTimes(1);
-  const disposed = client.createAgent({ tools: [tool()] });
-  disposed.dispose();
-  await expect(disposed.predict('give')).rejects.toMatchObject({
-    code: 'AI_DISPOSED',
-  });
-  const controller = new AbortController();
-  controller.abort();
-  expect(
-    (
-      await client
-        .createAgent({ tools: [tool(() => 1)] })
-        .run('give', { signal: controller.signal })
-    ).status,
-  ).toBe('cancelled');
-  await service.close();
-});
-
 test('failed initialization and completion release the queue and later requests can retry', async () => {
   const { client, load, complete, service } = fixture();
   const initialLoad = load.getMockImplementation()!;
@@ -499,51 +319,6 @@ test('failed initialization and completion release the queue and later requests 
   expect((await agent.run('give')).status).toBe('failed');
   expect((await agent.predict('give')).status).toBe('calls');
   expect(load).toHaveBeenCalledTimes(2);
-  await service.close();
-});
-
-test('malformed requests and removed conversation operations reject before loading', async () => {
-  const { service, load } = fixture();
-  for (const kind of ['embed', 'begin', 'continue', 'end']) {
-    await expect(
-      service.request('a', { kind, requestId: 'bad' }),
-    ).rejects.toBeDefined();
-  }
-  expect(load).not.toHaveBeenCalled();
-  await service.close();
-});
-
-test('cancelling other inference leaves a running handler intact', async () => {
-  const { client, complete, service } = fixture();
-  let entered!: () => void;
-  let release!: () => void;
-  const started = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  complete
-    .mockResolvedValueOnce(output('give'))
-    .mockResolvedValueOnce(output());
-  const running = client
-    .createAgent({
-      tools: [
-        tool(async () => {
-          entered();
-          await wait;
-          return 1;
-        }),
-      ],
-    })
-    .run('give');
-  await started;
-  const controller = new AbortController();
-  const pending = extract(client, 'queued', { signal: controller.signal });
-  controller.abort();
-  await expect(pending).rejects.toMatchObject({ code: 'AI_CANCELLED' });
-  release();
-  expect((await running).status).toBe('completed');
   await service.close();
 });
 

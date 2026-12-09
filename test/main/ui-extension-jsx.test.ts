@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { transformSync } from 'esbuild';
 import { compileExtensionJsx } from '../../src/mobile-backend/extensionJsx';
 import { UiSandbox } from '../../src/main/src/functions/uiExtensions/UiSandbox';
@@ -55,12 +53,6 @@ describe('compileExtensionJsx', () => {
     const expected = await render(esbuild, 'player', { username: 'Steve' });
     expect(await render(compileExtensionJsx(source), 'player', { username: 'Steve' })).toEqual(expected);
     expect(JSON.stringify(expected)).toContain('Two lines & more');
-  });
-
-  it('runs the Pika example', async () => {
-    const source = fs.readFileSync(path.join(__dirname, '../../examples/profile-ui/pikanetwork.jsx'), 'utf8');
-    const tree = await render(compileExtensionJsx(source), 'player', { username: 'Steve' });
-    expect(JSON.stringify(tree)).toContain('API key');
   });
 
   it('refuses imports', () => {

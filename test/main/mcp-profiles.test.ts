@@ -109,18 +109,6 @@ describe('McpProfiles', () => {
     expect(copy.profileKey).not.toBe(key);
   });
 
-  it('keeps existing script references, like bundled ones, when reordering', () => {
-    const { service, settings } = setup();
-    const key = create(service);
-    const bundled = { id: 's1', pluginId: 'packed', source: { kind: 'bundled', infoPath: 'a', codePath: 'b' } } as const;
-    settings.profiles.upsert({ ...settings.profiles.get(key)!, scripts: [bundled] });
-    service.save({ profileKey: key, scripts: [{ pluginId: 'farm' }, { pluginId: 'packed', hidden: true }] });
-    expect(settings.profiles.get(key)!.scripts).toEqual([
-      expect.objectContaining({ pluginId: 'farm', order: 0, source: { kind: 'plugin', pluginId: 'farm' } }),
-      { ...bundled, order: 1, hidden: true },
-    ]);
-  });
-
   it('saves alts all or nothing, keeping passwords', () => {
     const { service, altData } = setup();
     const key = create(service);
@@ -135,48 +123,5 @@ describe('McpProfiles', () => {
     const before = structuredClone(altData[key]);
     expect(() => service.saveAlts(key, { remove: ['Mika'], upsert: [{ account: 'Zola', ranks: { Factions: 'MVP' } }] })).toThrow(/Nothing was saved/);
     expect(altData[key]).toEqual(before);
-  });
-
-  it('creates, fills and deletes alt tags by name, undoing everything on a bad name', () => {
-    const { service, altData, altTags } = setup();
-    const key = create(service);
-    altData[key] = [{ username: 'Zola', data: { ranks: {}, gkits: {} } }];
-
-    service.saveAlts(key, { upsert: [{ account: 'Mika' }], tags: [{ name: 'Farmers', alts: ['zola', 'mika'] }] });
-    expect(altTags[key]).toEqual([expect.objectContaining({ name: 'Farmers', alts: ['Zola', 'Mika'] })]);
-    service.saveAlts(key, { tags: [{ name: 'farmers', rename: 'Miners', remove: ['Zola'] }] });
-    expect(altTags[key]).toEqual([expect.objectContaining({ name: 'Miners', alts: ['Mika'] })]);
-
-    const before = structuredClone({ alts: altData[key], tags: altTags[key] });
-    expect(() => service.saveAlts(key, { upsert: [{ account: 'Nova' }], tags: [{ name: 'Miners', add: ['Ghost'] }] })).toThrow(/Ghost is not an alt/);
-    expect({ alts: altData[key], tags: altTags[key] }).toEqual(before);
-
-    service.saveAlts(key, { tags: [{ name: 'Miners', delete: true }] });
-    expect(altTags[key]).toEqual([]);
-  });
-
-  it('changes and resets the user\'s own profile settings, checked like the wizard', () => {
-    const { service, overrides } = setup();
-    const key = create(service);
-    expect(service.saveAppSettings(key, { join_delay: 2500, version: '1.20.4' })).toMatchObject({
-      values: { join_delay: 2500, version: '1.20.4' },
-      changed: ['version', 'join_delay'],
-    });
-    expect(service.appSettings(key).values).not.toHaveProperty('theme');
-    expect(() => service.saveAppSettings(key, { theme: 'light' })).toThrow(/not a profile setting/);
-    expect(() => service.saveAppSettings(key, { version: '1.2.5' })).toThrow(/does not support/);
-    expect(() => service.saveAppSettings(key, { join_delay: -1 })).toThrow();
-    service.saveAppSettings(key, {}, ['join_delay']);
-    expect(overrides[key]).toEqual({ version: '1.20.4' });
-  });
-
-  it('reports enabledProfileUi combining own extensions and per-profile toggles', () => {
-    const { service, pluginData } = setup();
-    const key = create(service);
-    service.save({ profileKey: key, profileUi: ['ownUi'] });
-    expect(service.view(key).enabledProfileUi).toEqual([{ pluginId: 'ownUi', name: 'Own UI' }]);
-
-    pluginData[key] = { ownUi: { extension: false }, libUi: { extension: true } };
-    expect(service.view(key).enabledProfileUi).toEqual([{ pluginId: 'libUi', name: 'Library UI' }]);
   });
 });

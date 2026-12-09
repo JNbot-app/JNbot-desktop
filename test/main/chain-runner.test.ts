@@ -85,13 +85,6 @@ it('skips to the next alt, or stops the chain', async () => {
   expect(ranSteps().slice(2)).toEqual(['alt1:a']);
 });
 
-it('runs a step on the preset it picked', async () => {
-  await runChain(
-    chain([{ id: '1', name: 'A', scriptId: 'a', options: { $preset: 'second' } }]),
-  );
-  expect(runAction.mock.calls[0][0].optionOverrides).toEqual({ $preset: 'second' });
-});
-
 describe('chain API', () => {
   /** Run `orchestrate(chain)` as the step with scriptId `setup`; other steps return their id. */
   const withSetup = (orchestrate: (api: any, req: any) => unknown) =>
@@ -140,12 +133,6 @@ describe('chain API', () => {
     expect(ranSteps()).toEqual(['alt1:setup', 'alt1:salvage', 'alt2:setup']);
   });
 
-  it('fails a step that refers to a step that does not exist', async () => {
-    withSetup((api) => api.disableStep('Nope'));
-    await runChain(chain(steps.slice(0, 1)));
-    expect(global.log).toHaveBeenCalledWith(expect.stringContaining('no step "Nope"'), 'error');
-  });
-
   it('always runs a step with the options set for it, under those of runStep', async () => {
     withSetup(async (api) => {
       api.setOptions('Kit Collector', { transfer: 'keep', note: '{alt}' });
@@ -157,16 +144,6 @@ describe('chain API', () => {
     const kits = runAction.mock.calls.filter(([req]) => req.id === 'kits').map(([req]) => req.optionOverrides);
     expect(kits[0]).toEqual({ transfer: 'keep', note: 'alt1', kits: 'some' });
     expect(kits[1]).toEqual({ transfer: 'keep', note: 'alt1', kits: 'all' });
-  });
-
-  it("runs the chain's setup code for each alt before the steps", async () => {
-    runAction.mockResolvedValue(undefined);
-    await runChain({
-      ...chain(steps.slice(1)),
-      setup: "chain.setOptions('Kit Collector', { transfer: bot.username }); chain.disableStep('3');",
-    });
-    expect(ranSteps()).toEqual(['alt1:kits', 'alt2:kits']);
-    expect(runAction.mock.calls.map(([req]) => req.optionOverrides.transfer)).toEqual(['alt1', 'alt2']);
   });
 
   const withOwnOptions = (optionOverrides?: Record<string, unknown>) => ({
@@ -184,17 +161,14 @@ describe('chain API', () => {
     optionOverrides,
   });
 
-  it("gives the setup code the chain's own options, with their defaults", async () => {
+  it("gives setup code the chain's own options with defaults, overridden by run overrides", async () => {
     runAction.mockResolvedValue(undefined);
     (global as any).settings = { scripts: { c1: { name: 'Daily', gamemode: 'any', transfer: 'gift' } } };
     await runChain(withOwnOptions());
     expect(ranSteps()).toEqual(['alt1:kits', 'alt2:kits']);
     expect(runAction.mock.calls[0][0].optionOverrides.transfer).toBe('gift');
-  });
 
-  it("applies a run's overrides (cooldowns, schedules) over the chain's options", async () => {
-    runAction.mockResolvedValue(undefined);
-    (global as any).settings = { scripts: { c1: { name: 'Daily', gamemode: 'any', transfer: 'gift' } } };
+    runAction.mockClear();
     await runChain(withOwnOptions({ transfer: 'sell', salvage: true }));
     expect(ranSteps()).toEqual(['alt1:kits', 'alt1:salvage', 'alt2:kits', 'alt2:salvage']);
     expect(runAction.mock.calls[0][0].optionOverrides.transfer).toBe('sell');

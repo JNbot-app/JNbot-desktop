@@ -43,18 +43,16 @@ describe('AutomationPlayer v2', () => {
     jest.advanceTimersByTime(1); await flush(); expect(adapter.executed).toEqual(['one']);
   });
 
-  test('records a failed action and continues instead of pausing', async () => {
+  test('records a failed action and continues, while keeping preparation failures terminal', async () => {
     const adapter = new Adapter(); adapter.failures = 1;
     const player = new AutomationPlayer(document([step('missing', 0), step('later', 0)]), adapter, { spatialMode: 'relative' });
     await flush();
     await expect(player.done).resolves.toMatchObject({ state: 'completed', currentStep: 2, issues: [expect.objectContaining({ stepId: 'missing', reason: 'Action was unavailable' })] });
     expect(adapter.executed).toEqual(['later']);
-  });
 
-  test('keeps preparation failures terminal', async () => {
-    const adapter = new Adapter(); adapter.prepareError = new Error('Wrong starting position');
-    const player = new AutomationPlayer(document([step('one', 0)]), adapter, { spatialMode: 'absolute' });
+    const failing = new Adapter(); failing.prepareError = new Error('Wrong starting position');
+    const failedPlayer = new AutomationPlayer(document([step('one', 0)]), failing, { spatialMode: 'absolute' });
     await flush();
-    await expect(player.done).resolves.toMatchObject({ state: 'failed', error: 'Wrong starting position' });
+    await expect(failedPlayer.done).resolves.toMatchObject({ state: 'failed', error: 'Wrong starting position' });
   });
 });

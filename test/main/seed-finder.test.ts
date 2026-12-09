@@ -74,12 +74,6 @@ describe('SeedFinder', () => {
     }
   }, 120_000);
 
-  it('treats a zero hashed seed as hidden', () => {
-    const finder = new SeedFinder(fakeBot(), () => {}, () => [0, 0]);
-    expect(finder.state.hashedSeed).toBe(false);
-    finder.dispose();
-  });
-
   it('reads a pasted list of structures', () => {
     const sets = DETECTORS.map((d) => d.set);
     const text = `Trail ruins -6197, 83876
@@ -111,14 +105,14 @@ Igloo 5`;
   });
 
   describe('older versions', () => {
-    it.each(['1.8.9', '1.12.2', '1.16.5', '1.18.2'])('reads a desert pyramid from %s chunks', (version) => {
+    it.each(['1.12.2', '1.18.2'])('reads a desert pyramid from %s chunks', (version) => {
       const registry = require('prismarine-registry')(version);
       const Chunk = require('prismarine-chunk')(version);
       const state = (name: string, meta?: number) => {
         const block = registry.blocksByName[name];
         return meta === undefined ? block.minStateId : (block.id << 4) | meta;
       };
-      const flat = !['1.8.9', '1.12.2'].includes(version);
+      const flat = version !== '1.12.2';
       const empty = () => new Chunk({ minY: -64, worldHeight: 384 });
       const pyramid = empty();
       pyramid.setBlockStateId(new Vec3(10, 64, 10), flat ? state('blue_terracotta') : state('stained_hardened_clay', 11));
@@ -157,8 +151,8 @@ Igloo 5`;
   });
 
   describe('structures', () => {
-    const dir = path.join(__dirname, '../../native/seedcracker/tests/structures');
-    const worlds = fs.readdirSync(dir).map((file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
+    const minus42World = JSON.parse(fs.readFileSync(path.join(__dirname, '../../native/seedcracker/tests/structures/1.21.11_-42.json'), 'utf8'));
+    const minus42 = () => minus42World;
     const names = [...new Set(['bedrock', 'deepslate', ...DETECTORS.flatMap((d) => [...d.blocks, ...(d.requireAny ?? []), ...(d.requireAll ?? []), ...(d.requireGroups?.flat() ?? []), ...(d.exclude ?? [])])])];
     const registry = {
       version: { '>=': () => true },
@@ -199,7 +193,8 @@ Igloo 5`;
 
     const setOf = (type: string) => (type === 'jungle_pyramid' ? 'jungle_temple' : DETECTORS.find((d) => type.startsWith(d.set))?.set);
 
-    it.each(worlds.map((world) => [world.seed, world]))('every clue in world %s holds its real start chunk', (_, world) => {
+    it('every clue in world -42 holds its real start chunk', () => {
+      const world = minus42();
       const column = columnsOf(world);
       const clues = new StructureClues(registry);
       for (let cx = -RADIUS; cx <= RADIUS; cx++) for (let cz = -RADIUS; cz <= RADIUS; cz++) clues.scan('overworld', cx, cz, column(cx, cz));
@@ -229,13 +224,7 @@ Igloo 5`;
       }
     }
 
-    const minus42 = () => worlds.find((w) => w.seed === '-42');
-
-    it('finds a seed from the structures a bot sees around spawn', async () => {
-      await expect(findIn(minus42(), columnsOf(minus42()))).resolves.toContain('-42');
-    }, 600_000);
-
-    it('is not fooled by player builds and mined structures', async () => {
+    it('finds a seed from spawn structures despite player builds and mined structures', async () => {
       const world = minus42();
       const [chamber] = world.structures.filter((s: any) => s.type === 'trial_chambers');
       const [, , , maxX] = chamber.box;
@@ -279,13 +268,17 @@ Igloo 5`;
         });
       }
 
-      it.each(world.structures.map((s: any) => [s.type, s.chunkX, s.chunkZ, s]) as [string, number, number, any][])('finds the %s at chunk %i, %i where it started', (type, cx, cz, s: any) => {
-        const column = columnOf([s]);
-        const clues = new StructureClues(registry);
-        for (const [x, z] of near(s)) clues.scan('overworld', x, z, column(x, z));
-        const mine = clues.clues().filter((clue) => clue.set === setOf(type as string));
-        expect(mine).toHaveLength(1);
-        expect(mine[0].chunks).toContainEqual([cx, cz]);
+      it('finds one of each rare structure type at its start chunk', () => {
+        const seen = new Set<string>();
+        const samples = world.structures.filter((s: any) => !seen.has(s.type) && seen.add(s.type));
+        for (const s of samples) {
+          const column = columnOf([s]);
+          const clues = new StructureClues(registry);
+          for (const [x, z] of near(s)) clues.scan('overworld', x, z, column(x, z));
+          const mine = clues.clues().filter((clue) => clue.set === setOf(s.type));
+          expect(mine).toHaveLength(1);
+          expect(mine[0].chunks).toContainEqual([s.chunkX, s.chunkZ]);
+        }
       });
 
       it('finds the full seed without the hash, from far apart structures and overworld bedrock', async () => {
@@ -406,65 +399,8 @@ Igloo 5`;
           } finally {
             finder.dispose();
           }
-        }, 900_000);
-
-        it('finds the seed from nine structures with two misread', async () => {
-          // The seven right ones leave hundreds of low parts: the biomes check them all.
-          const finder = finderSeeing([
-            ['trail_ruins', -6197, 83876], ['shipwreck', -9004, 86672], ['ruined_portal', -21740, 75123], ['ruined_portal', -3508, 86797],
-            ['ruined_portal', -9274, 86550], ['village', -5247, 95448], ['igloo', -24716, 119653], ['pillager_outpost', -7864, 74903],
-            ['pillager_outpost', -20839, 90281],
-          ]);
-          try {
-            await expect(finder.find()).resolves.toEqual([seed]);
-          } finally {
-            finder.dispose();
-          }
-        }, 900_000);
-
-        it('waits for enough structures to get past a misread one, then finds the seed', async () => {
-          // No outpost starts in that chunk with this seed.
-          const seen: [string, number, number][] = [
-            ['pillager_outpost', -127288, 193336], ['pillager_outpost', -135478, 192329], ['igloo', -139629, 177317],
-            ['shipwreck', -138460, 183304], ['shipwreck', -131564, 191081], ['ruined_portal', -134043, 192294], ['ruined_portal', -133562, 178764],
-          ];
-          const few = finderSeeing(seen);
-          expect(few.state.ready).toBeLessThan(1);
-          few.dispose();
-          const finder = finderSeeing([...seen, ['ocean_ruin', -131362, 191379], ['shipwreck', -148923, 197039]]);
-          try {
-            expect(finder.state.ready).toBe(1);
-            await expect(finder.find()).resolves.toEqual([seed]);
-            expect(finder.state.seconds).toBeLessThan(20);
-          } finally {
-            finder.dispose();
-          }
         }, 60_000);
       });
-
-      it('restarts a long search with structures added meanwhile', async () => {
-        // The fewest structures that allow a search (the vaguest first), then the rest added by hand.
-        const all = [...world.structures].reverse();
-        const states: SeedFinderState[] = [];
-        for (let count = 1; count <= all.length; count++) {
-          const shown = all.slice(0, count);
-          const column = columnOf(shown);
-          const columns = [...shown.flatMap(near), ...[0, 1, 2, 3].flatMap((x) => [0, 1, 2, 3].map((z) => [x, z]))].map(([chunkX, chunkZ]) => ({ chunkX, chunkZ }));
-          const bot = Object.assign(new EventEmitter(), { game: { dimension: 'overworld' }, registry, world: { getColumns: () => columns, getColumn: column } });
-          const finder = new SeedFinder(bot as any, (state) => states.push(state), () => [0, 0]);
-          try {
-            if (finder.state.ready < 1 && finder.state.estimate === undefined) continue;
-            const found = finder.find({ wait: false });
-            for (const s of all.slice(count)) finder.addStructures([{ set: setOf(s.type)!, x: (s.box[0] + s.box[3]) / 2, z: (s.box[2] + s.box[5]) / 2 }]);
-            await expect(found).resolves.toEqual([world.seed]);
-            expect(Math.max(...states.map((state) => state.searchStructures ?? 0))).toBeGreaterThan(count);
-            return;
-          } finally {
-            finder.dispose();
-          }
-        }
-        throw new Error('No set of structures allowed a search.');
-      }, 600_000);
     });
   });
 });

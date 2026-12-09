@@ -117,6 +117,21 @@ test('script cooldown API cannot see, reset, overwrite, or remove user schedules
   ).toBe(true);
   expect(f.settings.reminders[0]).toEqual({ ...schedule, reminderId: 'same' });
   expect(f.events.COOLDOWN_GET('miner')).toHaveLength(1);
+
+  // User schedules also do not count toward the script cooldown cap.
+  const full = fixture(
+    Array.from({ length: 10 }, (_, index) => ({
+      ...schedule,
+      id: `schedule-${index}`,
+    })),
+  );
+  expect(
+    full.events.COOLDOWN_ADD({
+      pluginId: 'miner',
+      reminder: { name: 'Mining cooldown', cooldown: 60_000 },
+    }).ok,
+  ).toBe(true);
+  expect(full.settings.reminders).toHaveLength(11);
 });
 
 test('a plugin re-adding its cooldown keeps options the user edited', () => {
@@ -152,20 +167,4 @@ test('a plugin re-adding its cooldown keeps options the user edited', () => {
   expect(untouched.settings.reminders[0].options).toEqual({
     gamemode: 'prison',
   });
-});
-
-test('user schedules do not count toward the script cooldown cap', () => {
-  const f = fixture(
-    Array.from({ length: 10 }, (_, index) => ({
-      ...schedule,
-      id: `schedule-${index}`,
-    })),
-  );
-  expect(
-    f.events.COOLDOWN_ADD({
-      pluginId: 'miner',
-      reminder: { name: 'Mining cooldown', cooldown: 60_000 },
-    }).ok,
-  ).toBe(true);
-  expect(f.settings.reminders).toHaveLength(11);
 });

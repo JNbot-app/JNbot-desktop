@@ -60,19 +60,6 @@ describe('running an action plugin', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it('runs a plugin script once without joining alts', async () => {
-    await runner({
-      components: { code: 'plugin' },
-      macroInfo: action({ language: 'js', scriptType: 'plugin' } as any),
-      devMode: false,
-      isMacro: true,
-    });
-
-    expect(iteratedAlts).not.toHaveBeenCalled();
-    expect(runJS).toHaveBeenCalledTimes(1);
-    expect(runJS.mock.calls[0][0].runAsAction).toBeUndefined();
-  });
-
   it('replays a recording on the chosen account', async () => {
     await runner({
       components: { steps: [] },

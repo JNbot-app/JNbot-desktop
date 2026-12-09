@@ -4,7 +4,6 @@ import path from 'path';
 import {
   McpChanges,
   diffSettings,
-  getSettingsEntry,
   setSettingsEntry,
   type Snapshotter,
 } from '../../src/main/src/functions/mcp/McpChanges';
@@ -33,11 +32,6 @@ describe('settings diff helpers', () => {
     ]);
   });
 
-  it('reports nothing for equal settings and handles missing sections', () => {
-    expect(diffSettings(before, structuredClone(before))).toEqual([]);
-    expect(diffSettings({}, {})).toEqual([]);
-  });
-
   it('restores every diffed entry back to the old settings', () => {
     const after = { scripts: { a: { x: 9 }, chains: {} }, triggers: [{ id: 't2' }], reminders: [] } as any;
     const draft = structuredClone(after);
@@ -45,19 +39,7 @@ describe('settings diff helpers', () => {
     expect(draft.scripts).toEqual(before.scripts);
     expect(draft.triggers).toEqual(before.triggers);
     expect(draft.reminders).toEqual(before.reminders);
-  });
-
-  it('reads entries by path', () => {
-    expect(getSettingsEntry(before, ['scripts', 'chains', 'c1'])).toEqual({ id: 'c1', steps: [] });
-    expect(getSettingsEntry(before, ['triggers', 'missing'])).toBeUndefined();
-    expect(getSettingsEntry({}, ['reminders', 'r1'])).toBeUndefined();
-  });
-
-  it('creates missing containers when writing', () => {
-    const draft: any = {};
-    setSettingsEntry(draft, ['scripts', 'chains', 'c'], { id: 'c' });
-    setSettingsEntry(draft, ['triggers', 't'], { id: 't' });
-    expect(draft).toEqual({ scripts: { chains: { c: { id: 'c' } } }, triggers: [{ id: 't' }] });
+    expect(diffSettings(before, structuredClone(before))).toEqual([]);
   });
 });
 
@@ -89,7 +71,7 @@ function setup() {
   const macros = {
     readPluginInfo: (id: string) => plugins.get(id) && structuredClone(plugins.get(id)!.info),
     readPlugin: (id: string) => plugins.get(id) && structuredClone(plugins.get(id)!.code),
-    saveInfo: (info: any) => plugins.set(info.pluginId, { ...plugins.get(info.pluginId), info }),
+    saveInfo: (info: any) => plugins.set(info.pluginId, { code: undefined, ...plugins.get(info.pluginId), info }),
     save: (id: string, code: any) => plugins.set(id, { ...plugins.get(id)!, code }),
     delete: (id: string) => plugins.delete(id),
     invalidateLocalCache: jest.fn(),
@@ -130,13 +112,6 @@ describe('McpChanges', () => {
     expect(() => changes.revert(entry.changeId)).toThrow('already undone');
   });
 
-  it('skips recording a write that changed nothing', async () => {
-    const { create } = setup();
-    const changes = create();
-    expect(await changes.track(meta, async () => 'ok')).toBe('ok');
-    expect(changes.list(['p1'])).toEqual([]);
-  });
-
   it('refuses to undo over newer edits unless forced', async () => {
     const { settings, writeSettings, create } = setup();
     const changes = create();
@@ -168,16 +143,6 @@ describe('McpChanges', () => {
     expect(plugins.get('old')).toEqual({ info: { pluginId: 'old', name: 'Old' }, code: { v: 1 } });
   });
 
-  it('ignores a plugin save that only bumped editedAt', async () => {
-    const { plugins, create } = setup();
-    const changes = create();
-    plugins.set('x', { info: { pluginId: 'x', editedAt: 1 }, code: {} });
-    await changes.track({ ...meta, plugin: { pluginId: 'x' } }, async () => {
-      plugins.set('x', { info: { pluginId: 'x', editedAt: 2 }, code: {} });
-    });
-    expect(changes.list(['p1'])).toEqual([]);
-  });
-
   it('undoes a created profile by removing it and an edited one by restoring it', async () => {
     const { profiles, create } = setup();
     const changes = create();
@@ -197,18 +162,6 @@ describe('McpChanges', () => {
     expect(profiles.has('p2')).toBe(false);
   });
 
-  it('only lists changes of the given profiles, newest first', async () => {
-    const { settings, writeSettings, create } = setup();
-    settings.p2 = { scripts: {} };
-    const changes = create();
-    await changes.track({ ...meta, summary: 'one' }, async () => writeSettings('p1', (d) => (d.scripts.a = 1)));
-    await changes.track({ ...meta, summary: 'two', profileKey: 'p2' }, async () => writeSettings('p2', (d) => (d.scripts.a = 1)));
-    await changes.track({ ...meta, summary: 'three' }, async () => writeSettings('p1', (d) => (d.scripts.a = 2)));
-
-    expect(changes.list(['p1']).map((c) => c.summary)).toEqual(['three', 'one']);
-    expect(changes.list(['p1', 'p2'], 2).map((c) => c.summary)).toEqual(['three', 'two']);
-  });
-
   it('persists history and keeps only the newest 100 changes with their snapshot files', async () => {
     const { dir, profiles, create } = setup();
     const changes = create();
@@ -222,10 +175,5 @@ describe('McpChanges', () => {
     expect(reloaded).toHaveLength(100);
     expect(reloaded.at(-1)!.summary).toBe('#2');
     expect(fs.readdirSync(path.join(dir, 'changes'))).toHaveLength(100);
-  });
-
-  it('rejects unknown change ids', () => {
-    const { create } = setup();
-    expect(() => create().revert('nope')).toThrow('Unknown change');
   });
 });

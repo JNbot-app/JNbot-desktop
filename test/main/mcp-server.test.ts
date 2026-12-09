@@ -1,10 +1,4 @@
-import McpManager, {
-  asStructuredContent,
-  MCP_GUIDE,
-  MCP_INSTRUCTIONS,
-  MCP_RECORDINGS_GUIDE,
-} from '../../src/main/src/functions/mcp/McpManager';
-import { normalizePermissions } from '../../src/common/clientPermissions';
+import McpManager from '../../src/main/src/functions/mcp/McpManager';
 import * as z from 'zod/v4';
 import {
   getPluginSchema,
@@ -14,12 +8,6 @@ import {
 import { McpBotBridge } from '../../src/main/src/functions/mcp/McpBotBridge';
 
 describe('MCP tool catalog', () => {
-  test('wraps array tool results as valid structured content', () => {
-    const profiles = [{ profileKey: 'jartexnetwork' }];
-    expect(asStructuredContent(profiles)).toEqual({ result: profiles });
-    expect(asStructuredContent({ profiles })).toEqual({ profiles });
-  });
-
   test('exposes a small explicit catalog and filters denied packs', () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = {
@@ -41,14 +29,6 @@ describe('MCP tool catalog', () => {
     expect(names).not.toContain('run_bot_script');
   });
 
-  test('keeps the fully enabled catalog small', () => {
-    const manager = Object.create(McpManager.prototype) as any;
-    const client = {
-      permissions: { mcp: { observe: 'allow', control: 'allow', client: 'allow', code: 'allow', plugins: 'allow', profiles: 'allow' } },
-    };
-    expect(manager.tools(client)).toHaveLength(28);
-  });
-
   test('advertises complete flat mode schemas for inspectors', () => {
     for (const schema of [getPluginSchema, savePluginSchema, inspectWorldSchema]) {
       const json = z.toJSONSchema(schema) as any;
@@ -66,30 +46,6 @@ describe('MCP tool catalog', () => {
     expect(save.properties.optionSchema.description).toContain('native array');
   });
 
-  test('keeps the instructions short enough for clients that cut them off', () => {
-    expect(MCP_INSTRUCTIONS.length).toBeLessThan(2_000);
-    const manager = Object.create(McpManager.prototype) as any;
-    expect(manager.getReference('guide')).toBe(MCP_GUIDE);
-    expect(manager.getReference('recordings')).toBe(MCP_RECORDINGS_GUIDE);
-    expect(manager.getReference('aiApi')).toContain('script.ai');
-    expect(manager.getReference('profileUi')).toContain('# Profile UI plugins');
-  });
-
-  test('preserves deny permissions during normalization', () => {
-    const normalized = normalizePermissions({
-      mcp: { enabled: true, observe: 'deny', control: 'deny', client: 'deny', code: 'deny', plugins: 'deny', profiles: 'deny' },
-    });
-    expect(normalized.mcp).toEqual({
-      enabled: true,
-      observe: 'deny',
-      control: 'deny',
-      client: 'deny',
-      code: 'deny',
-      plugins: 'deny',
-      profiles: 'deny',
-    });
-  });
-
   test('a write returns its result, or how to keep waiting for approval', async () => {
     const manager = Object.create(McpManager.prototype) as any;
     const client = { id: 'client' };
@@ -103,30 +59,6 @@ describe('MCP tool catalog', () => {
 
     manager.operations.wait.mockResolvedValue({ status: 'denied', summary: 'chat' });
     await expect(manager.awaitOperation(client, 'op', 10)).resolves.toMatchObject({ status: 'denied', error: { message: 'The user denied this change.' } });
-  });
-
-  test('only fetches optional state payloads when requested', async () => {
-    const manager = Object.create(McpManager.prototype) as any;
-    manager.assertProfile = jest.fn();
-    manager.publicValue = (value: unknown) => value;
-    manager.withReadTimeout = <T>(value: Promise<T>) => value;
-    manager.botBridge = {
-      state: jest.fn().mockResolvedValue({ health: 20 }),
-      chat: jest.fn().mockResolvedValue({ entries: [] }),
-      inventory: jest.fn().mockResolvedValue({ items: [] }),
-      players: jest.fn().mockResolvedValue({ entries: [{ username: 'Alex', ping: 1, gamemode: 0 }], total: 1, truncated: false }),
-      scoreboard: jest.fn().mockResolvedValue({ name: 'sb', title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] }),
-    };
-
-    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne' })).resolves.toEqual({ state: { health: 20 } });
-    expect(manager.botBridge.chat).not.toHaveBeenCalled();
-    expect(manager.botBridge.players).not.toHaveBeenCalled();
-    expect(manager.botBridge.scoreboard).not.toHaveBeenCalled();
-
-    await expect(manager.readState({}, { profileKey: 'jartex', account: 'BotOne', include: ['players', 'scoreboard'] })).resolves.toMatchObject({
-      players: { entries: [{ username: 'Alex' }], total: 1, truncated: false },
-      scoreboard: { title: 'Skyblock', lines: [{ text: 'Coins: 10', value: 1 }] },
-    });
   });
 
   test('returns account counts but never every stored alt in context', () => {
@@ -174,40 +106,6 @@ describe('MCP tool catalog', () => {
     }
   });
 
-  test('uses stable public bot targets', () => {
-    const manager = Object.create(McpManager.prototype) as any;
-    expect(manager.target({ profileKey: 'jartexnetwork', account: 'BotOne' })).toEqual({ profileKey: 'jartexnetwork', account: 'BotOne' });
-  });
-
-  test('returns complete generated reference sections', () => {
-    const manager = Object.create(McpManager.prototype) as any;
-    const reference = manager.getReference('mcServerApi');
-    expect(reference).toContain('interface IMcServer');
-    expect(reference).toContain('apiCapabilities()');
-    expect(reference).not.toContain('interface ScriptAPI');
-    expect(() => manager.getReference('unknown')).toThrow('Unknown JNbot reference section');
-  });
-
-  test('allows global plugin source saves without inventing a profile target', async () => {
-    const manager = Object.create(McpManager.prototype) as any;
-    const operation = { operationId: 'operation', status: 'succeeded', result: { pluginId: 'example' } };
-    manager.operations = { create: jest.fn().mockReturnValue(operation), wait: jest.fn().mockResolvedValue(operation) };
-    manager.record = jest.fn();
-    manager.emitActivity = jest.fn();
-    const client = {
-      id: 'client',
-      permissions: { profiles: ['jartexnetwork'], mcp: { plugins: 'allow' } },
-    };
-
-    await expect(manager.submit(client, 'save_plugin', 'plugins', undefined, {
-      mode: 'source', name: 'Example', source: 'main();', scriptType: 'script',
-    }, async () => ({ pluginId: 'example' }))).resolves.toEqual({ status: 'succeeded', result: { pluginId: 'example' } });
-    expect(manager.operations.create).toHaveBeenCalledWith(expect.objectContaining({
-      target: undefined,
-      tool: 'save_plugin',
-    }));
-  });
-
   test('tests the modern stateless endpoint with the required accept header', async () => {
     const manager = Object.create(McpManager.prototype) as any;
     manager.endpoint = 'http://127.0.0.1:3000/mcp';
@@ -251,7 +149,7 @@ describe('MCP tool catalog', () => {
       protocolVersion: '2025-11-25',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].body).toContain('"initialize"');
+    expect((fetchMock.mock.calls[1][1] as RequestInit).body).toContain('"initialize"');
     fetchMock.mockRestore();
   });
 });

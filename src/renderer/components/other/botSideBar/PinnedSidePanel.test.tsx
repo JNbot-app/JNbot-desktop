@@ -30,28 +30,19 @@ describe('PinnedSidePanel', () => {
     onExited: jest.fn(),
   };
 
-  it('animates only transform/opacity and waits for the exit before unmounting', async () => {
+  it('waits for exit animation, ignores a cancelled close when reopened, and cleans up on unmount', async () => {
     const view = render(<PinnedSidePanel {...props} />);
-    expect(animate).toHaveBeenCalledWith(
-      [
-        { transform: 'translateX(24px)', opacity: 0 },
-        { transform: 'translateX(0)', opacity: 1 },
-      ],
-      expect.objectContaining({ duration: 130 }),
-    );
+    view.rerender(<PinnedSidePanel {...props} active={false} />);
+    const finishCancelled = finish;
+    view.rerender(<PinnedSidePanel {...props} />);
+    await act(async () => finishCancelled());
+    expect(props.onExited).not.toHaveBeenCalled();
+
     view.rerender(<PinnedSidePanel {...props} active={false} />);
     expect(props.onExited).not.toHaveBeenCalled();
     await act(async () => finish());
     expect(props.onExited).toHaveBeenCalledTimes(1);
-  });
 
-  it('ignores a cancelled close when reopened and cleans up on unmount', async () => {
-    const view = render(<PinnedSidePanel {...props} />);
-    view.rerender(<PinnedSidePanel {...props} active={false} />);
-    const finishClose = finish;
-    view.rerender(<PinnedSidePanel {...props} />);
-    await act(async () => finishClose());
-    expect(props.onExited).not.toHaveBeenCalled();
     view.unmount();
     expect(cancel).toHaveBeenCalled();
   });

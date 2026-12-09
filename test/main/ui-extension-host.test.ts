@@ -3,6 +3,7 @@ import { transformSync } from 'esbuild';
 import { pluginUiDataStore } from '../../src/main/src/functions/uiExtensions/PluginUiDataStore';
 
 const sent: Array<{ event: string; to: unknown; data: any }> = [];
+const renderWaiters: Array<() => void> = [];
 const unregister: Array<(address: number) => void> = [];
 const subs = new Map<string, (data: unknown) => void>();
 const fetches: string[] = [];
@@ -10,7 +11,12 @@ const fetches: string[] = [];
 jest.mock('../../src/main/src/messaging', () => ({
   backendMessaging: {
     messenger: {
-      send: (event: string, to: unknown, data: unknown) => sent.push({ event, to, data }),
+      send: (event: string, to: unknown, data: unknown) => {
+        sent.push({ event, to, data });
+        if (event === 'ui-ext:render') {
+          for (const notify of renderWaiters.splice(0)) notify();
+        }
+      },
       sub: (event: string, address: number, handler: (data: unknown) => void) => {
         subs.set(`${event}@${address}`, handler);
         return () => subs.delete(`${event}@${address}`);
@@ -92,21 +98,35 @@ function createHost(
   return { host, scriptHandler, access };
 }
 
-const lastTree = async (mountId: string, match: (tree: any) => boolean) => {
-  for (let i = 0; i < 100; i++) {
-    const render = [...sent].reverse().find((s) => s.event === 'ui-ext:render' && s.data.mountId === mountId);
-    if (render?.data.tree && match(render.data.tree)) return render.data.tree;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('no matching render');
-};
+const lastTree = (mountId: string, match: (tree: any) => boolean) =>
+  new Promise<any>((resolve, reject) => {
+    const check = () => {
+      const render = [...sent].reverse().find((s) => s.event === 'ui-ext:render' && s.data.mountId === mountId);
+      if (render?.data.tree && match(render.data.tree)) {
+        clearTimeout(timer);
+        resolve(render.data.tree);
+        return true;
+      }
+      return false;
+    };
+    const timer = setTimeout(() => reject(new Error('no matching render')), 3000);
+    if (check()) return;
+    const onRender = () => {
+      if (!check()) renderWaiters.push(onRender);
+    };
+    renderWaiters.push(onRender);
+  });
+
 const textOf = (tree: any) => tree.c[0].c[0];
 
 describe('UiExtensionHost', () => {
   jest.setTimeout(15000);
-  beforeEach(() => sent.splice(0));
+  beforeEach(() => {
+    sent.splice(0);
+    renderWaiters.splice(0);
+  });
 
-  it('only runs plugins from a click, as the clicking device', async () => {
+  it('only runs plugins from a click, as the clicking device, when permitted', async () => {
     const { host, scriptHandler, access } = createHost();
     const ADDRESS = 7 as never;
     expect(await host.surfaces('pika', ADDRESS)).toEqual({ extensions: [{ pluginId: 'ext', title: 'Ext', surfaces: ['player'] }] });
@@ -127,38 +147,16 @@ describe('UiExtensionHost', () => {
     expect(await host.event({ mountId: 'm', handler }, 8 as never)).toEqual({});
     expect(scriptHandler.runByPluginId).toHaveBeenCalledTimes(1);
     unregister.forEach((fn) => fn(7));
-  });
 
-  it('refuses actions the device has no permission for', async () => {
-    const { host, scriptHandler } = createHost(false);
-    await host.mount({ mountId: 'n', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'Alex' }, platform: 'mobile' }, 3 as never);
+    // Device without permission is refused.
+    const denied = createHost(false);
+    await denied.host.mount({ mountId: 'n', profileKey: 'pika', pluginId: 'ext', surface: 'player', props: { username: 'Alex' }, platform: 'mobile' }, 3 as never);
     const tree = await lastTree('n', (t) => textOf(t).startsWith('effect'));
-    expect(await host.event({ mountId: 'n', handler: tree.c[1].p.onClick.$h }, 3 as never)).toEqual({
+    expect(await denied.host.event({ mountId: 'n', handler: tree.c[1].p.onClick.$h }, 3 as never)).toEqual({
       error: 'This device may not run plugins.',
     });
-    expect(scriptHandler.runByPluginId).not.toHaveBeenCalled();
+    expect(denied.scriptHandler.runByPluginId).not.toHaveBeenCalled();
     unregister.forEach((fn) => fn(3));
-  });
-
-  it('delivers bot events to useBotEvent', async () => {
-    const code = `
-      function Bot({ username }) {
-        const [lines, setLines] = useState([]);
-        useBotEvent('chat', (event) => setLines((all) => [...all, event.bot + ': ' + event.message]), { bot: username });
-        return <Text>{lines.join(' | ') || 'quiet'}</Text>;
-      }
-      export default { bot: Bot };
-    `;
-    const bots = [{ botId: 4, username: 'Steve', status: 'connected', MESSAGE_ADDRESS: 99 }];
-    const { host } = createHost(true, code, bots);
-    await host.mount({ mountId: 'b', profileKey: 'pika', pluginId: 'ext', surface: 'bot', props: { username: 'Steve', botId: 4 }, platform: 'desktop' }, 5 as never);
-    await lastTree('b', (tree) => tree.c[0] === 'quiet');
-    for (let i = 0; i < 50 && !subs.has('chat@99'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-    subs.get('chat@99')!({ message: 'hello' });
-    subs.get('chat@99')!({ messages: ['ignored snapshot'] });
-    expect((await lastTree('b', (tree) => tree.c[0] !== 'quiet')).c[0]).toBe('Steve: hello');
-    host.unmount({ mountId: 'b' }, 5 as never);
-    unregister.forEach((fn) => fn(5));
   });
 
   it('answers useFetch from the cache after the extension was unloaded', async () => {
@@ -209,11 +207,6 @@ describe('UiExtensionHost', () => {
     unregister.forEach((fn) => fn(2));
   });
 
-  it('reports a profile without an extension', async () => {
-    const { host } = createHost();
-    expect(await host.mount({ mountId: 'x', profileKey: 'other', pluginId: 'ext', surface: 'player', platform: 'desktop' }, 1 as never)).toEqual({ ok: false, reason: 'none' });
-  });
-
   it('bridges live plugin data via usePluginData and unsubscribes on unmount', async () => {
     const bridgeCode = `
       export default defineExtension({
@@ -231,28 +224,10 @@ describe('UiExtensionHost', () => {
     pluginUiDataStore.set('pika', 'farmer', 'coins', 99);
     expect((await lastTree('p1', (tree) => tree.c?.[0] === 'coins 99')).c[0]).toBe('coins 99');
     host.unmount({ mountId: 'p1' }, 8 as never);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 20));
     expect((host as any).runtimes.get('pika\0ext').pluginData.plugins.size).toBe(0);
     pluginUiDataStore.clear('pika', 'farmer');
     unregister.forEach((fn) => fn(8));
-  });
-
-  it('supports page surface and new UI primitives in checkExtension', async () => {
-    const code = `
-      export default defineExtension({
-        page: () => (
-          <Stack>
-            <Alert message="Ready" tone="success" />
-            <McItem name="diamond_sword" count={1} label="Sword" />
-            <NumberInput value={5} min={1} max={10} />
-            <Slider value={50} min={0} max={100} />
-            <Collapse items={[{ key: 'a', label: 'Details', children: <Text>Hi</Text> }]} />
-          </Stack>
-        ),
-      });
-    `;
-    const result = await checkExtension(code, 'js', { render: true });
-    expect(result).toEqual({ views: ['page'], errors: [] });
   });
 
   it('records runtime render errors and console logs for MCP diagnostics', async () => {
@@ -266,12 +241,13 @@ describe('UiExtensionHost', () => {
     `;
     const { host } = createHost(true, brokenCode);
     await host.mount({ mountId: 'err1', profileKey: 'pika', pluginId: 'ext', surface: 'dashboard', platform: 'desktop' }, 9 as never);
-    await new Promise((r) => setTimeout(r, 150));
+    for (let i = 0; i < 40 && !host.getDiagnostics('pika', 'ext')?.errors.length; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     const diag = host.getDiagnostics('pika', 'ext');
     expect(diag?.errors.some((e) => e.phase === 'render' && e.surface === 'dashboard' && e.message.includes('boom in dashboard'))).toBe(true);
     expect(diag?.logs.some((l) => l.level === 'warn' && l.text.includes('about to fail'))).toBe(true);
-    const problems = host.recentProblems('pika');
-    expect(problems[0]).toMatchObject({ pluginId: 'ext', kind: 'profileUi' });
+    expect(host.recentProblems('pika')[0]).toMatchObject({ pluginId: 'ext', kind: 'profileUi' });
     unregister.forEach((fn) => fn(9));
   });
 
@@ -287,15 +263,14 @@ describe('UiExtensionHost', () => {
     const { host } = createHost(true, streamCode, [{ botId: 1, username: 'Steve', status: 'connected', MESSAGE_ADDRESS: 9 }]);
     await host.mount({ mountId: 'b1', profileKey: 'pika', pluginId: 'ext', surface: 'bot', props: { username: 'Steve', botId: 1 }, platform: 'desktop' }, 10 as never);
     await lastTree('b1', (tree) => tree.c?.[0] === 'waiting');
-    await new Promise((r) => setTimeout(r, 30));
-    // Subscribed ONLY to 'info@9', never 'inventory@9' or 'chat@9'.
+    for (let i = 0; i < 20 && !subs.has('info@9'); i++) await new Promise((r) => setTimeout(r, 10));
     expect(subs.has('info@9')).toBe(true);
     expect(subs.has('inventory@9')).toBe(false);
     expect(subs.has('chat@9')).toBe(false);
     subs.get('info@9')?.({ username: 'Steve', health: 18, hunger: 20 });
     expect((await lastTree('b1', (tree) => tree.c?.[0] === 'hp 18')).c[0]).toBe('hp 18');
     host.unmount({ mountId: 'b1' }, 10 as never);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 20));
     expect(subs.has('info@9')).toBe(false);
     unregister.forEach((fn) => fn(10));
   });

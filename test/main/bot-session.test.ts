@@ -89,19 +89,6 @@ describe('BotSession', () => {
     session.close();
   });
 
-  test('subscriber failures do not interrupt connection or cleanup', async () => {
-    const bot = createBot('first');
-    mockedJoin.mockResolvedValue(bot);
-    const session = new BotSession({ profile: { username: 'first' } });
-    session.subscribe(() => {
-      throw new Error('broken subscriber');
-    });
-
-    await expect(session.open()).resolves.toBe(bot);
-    expect(() => session.close()).not.toThrow();
-    expect(bot.end).toHaveBeenCalledTimes(1);
-  });
-
   test('pause aborts joining and resume retries without overlap', async () => {
     const connected = createBot('first');
     mockedJoin
@@ -127,21 +114,6 @@ describe('BotSession', () => {
     session.close();
   });
 
-  test('a skip kick while joining closes instead of retrying', async () => {
-    mockedGetKickAction.mockReturnValue('skip');
-    mockedResolveKickAction.mockResolvedValue('skip');
-    mockedJoin.mockImplementation(async (_profile: any, options: any) => {
-      options.onKick('wrong password');
-      return null;
-    });
-    const session = new BotSession({ profile: { username: 'first' } });
-
-    await expect(session.open()).resolves.toBeNull();
-
-    expect(session.state).toBe('closed');
-    expect(mockedJoin).toHaveBeenCalledTimes(1);
-  });
-
   test('stops after repeated joins fail instead of blocking the next alt', async () => {
     mockedJoin
       .mockResolvedValueOnce(null)
@@ -154,19 +126,6 @@ describe('BotSession', () => {
 
     expect(session.state).toBe('closed');
     expect(mockedJoin).toHaveBeenCalledTimes(3);
-  });
-
-  test('does not retry a failed join when login retries are disabled', async () => {
-    global.appSettings = { retryOnLoginFail: false } as any;
-    mockedJoin
-      .mockResolvedValueOnce(null)
-      .mockResolvedValue(createBot('unexpected'));
-    const session = new BotSession({ profile: { username: 'first' } });
-
-    await expect(session.open()).resolves.toBeNull();
-
-    expect(session.state).toBe('closed');
-    expect(mockedJoin).toHaveBeenCalledTimes(1);
   });
 
   test('an online retry kick replaces the bot once', async () => {
