@@ -49,7 +49,8 @@ export default class McpMarketplace {
 
   async search(args: MarketSearchArgs) {
     const service = this.shares();
-    const installed = new Set(Object.values(service.state().installed).map((share) => share.id));
+    const { installed: installs, owned } = service.state();
+    const installed = new Set(Object.values(installs).map((share) => share.id));
     const query = words(args.query ?? '');
     const scored = (await service.marketplace())
       .filter((entry) => !args.kind || entry.kind === args.kind)
@@ -74,7 +75,9 @@ export default class McpMarketplace {
         publisher: entry.publisher.name,
         official: entry.publisher.official,
         ...(entry.listing.servers.length ? { forProfiles: entry.listing.servers } : {}),
-        installed: installed.has(entry.id),
+        // The publisher keeps the original, so their own items count as installed.
+        installed: installed.has(entry.id) || !!owned[entry.id],
+        ...(owned[entry.id] ? { yours: true } : {}),
         ...(entry.canInstall ? {} : { needsAppUpdate: true }),
         updatedAt: new Date(entry.updatedAt).toISOString(),
       })),
@@ -87,6 +90,7 @@ export default class McpMarketplace {
     const plugins = pluginId ? preview.plugins.filter((plugin) => plugin.pluginId === pluginId) : preview.plugins;
     if (pluginId && !plugins.length) throw new Error(`This item has no plugin ${pluginId}.`);
     const max = pluginId ? FULL_CODE_CHARS : CODE_PREVIEW_CHARS;
+    const yours = !!this.shares().state().owned[preview.id];
     return {
       id: preview.id,
       kind: SHARE_KIND_LABELS[preview.kind],
@@ -108,7 +112,8 @@ export default class McpMarketplace {
         code: clip(plugin.code, max),
         ...(plugin.code.length > max ? { codeTruncated: 'Call again with this pluginId for the full code.' } : {}),
       })),
-      installed: !!preview.installed,
+      installed: !!preview.installed || yours,
+      ...(yours ? { yours } : {}),
       ...(previewBlocked(preview) ? { cannotInstall: blockedReason(preview) } : {}),
     };
   }

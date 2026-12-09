@@ -40,7 +40,7 @@ function shares(previewValue: Record<string, unknown> = preview()) {
       entry('s2', 'chain', 'Kit claimer', { servers: ['jartex'] }),
       entry('s3', 'trigger', 'Farm alert', { servers: ['hypixel'] }),
     ]),
-    state: () => ({ installed: { s1: { id: 's1' } } }),
+    state: () => ({ installed: { s1: { id: 's1' } }, owned: { s2: { id: 's2' } } }),
     preview: jest.fn().mockResolvedValue(previewValue),
     install: jest.fn().mockResolvedValue({ localRef: 'farm' }),
   };
@@ -53,6 +53,8 @@ describe('MCP marketplace', () => {
     expect(farm.items.map((item) => item.id)).toEqual(['s3', 's1']);
     expect((await market.search({ query: 'auto' })).items[0]).toEqual(expect.objectContaining({ title: 'Auto farm', installed: true, contents: ['Auto farm item'] }));
     expect((await market.search({ profileKey: 'jartex' })).items.map((item) => item.id)).toEqual(['s2', 's1']);
+    // The publisher's own items count as installed.
+    expect((await market.search({ query: 'kit' })).items[0]).toEqual(expect.objectContaining({ installed: true, yours: true }));
     expect((await market.search({ kind: 'trigger' as any })).total).toBe(1);
     expect((await market.search({ query: 'farm nothing' })).total).toBe(0);
   });

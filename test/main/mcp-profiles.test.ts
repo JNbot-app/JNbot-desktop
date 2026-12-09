@@ -57,7 +57,7 @@ const create = (service: McpProfiles) =>
 
 describe('McpProfiles', () => {
   it('creates a profile and edits gamemodes, ranks and join methods', () => {
-    const { service } = setup();
+    const { service, settings } = setup();
     const key = create(service);
     expect(service.view(key)).toMatchObject({ name: 'Test', host: 'play.test.net', port: 25565, gamemodes: ['Hub'], editable: true });
 
@@ -68,14 +68,20 @@ describe('McpProfiles', () => {
       joinBehaviours: { Factions: { kind: 'action', pluginId: 'joiner' } },
       scripts: [{ pluginId: 'farm' }],
     });
-    expect(profile.ranksGkits.factions).toEqual({ ranks: { VIP: { price: 10, color: '#ffaa00' } }, gkits: {} });
-    expect(profile.joinBehaviours.factions).toMatchObject({ kind: 'action', pluginId: 'joiner' });
+    expect(profile.ranksGkits.Factions).toEqual({ ranks: { VIP: { price: 10, color: '#ffaa00' } }, gkits: {} });
+    expect(profile.joinBehaviours.Factions).toMatchObject({ kind: 'action', pluginId: 'joiner' });
     expect(profile.scripts).toEqual([{ pluginId: 'farm', name: 'Farm' }]);
+
+    // Reads use the forms writes accept: hex colors, numeric port, known setting keys.
+    settings.profiles.get(key)!.data.color = 'rgb(174, 76, 230)';
+    settings.profiles.get(key)!.data.appSettingsDefaults = { port: '42365', auto_version: false } as any;
+    expect(service.view(key)).toMatchObject({ color: '#ae4ce6', appSettingsDefaults: { port: 42365 } });
+    expect(service.view(key).appSettingsDefaults).not.toHaveProperty('auto_version');
 
     // Removing a gamemode removes what belongs to it.
     const pruned = service.save({ profileKey: key, gamemodes: ['Hub'] }).profile;
     expect(pruned.ranksGkits).toEqual({});
-    expect(pruned.joinBehaviours.factions).toBeUndefined();
+    expect(pruned.joinBehaviours.Factions).toBeUndefined();
   });
 
   it('rejects invalid input without saving anything', () => {
