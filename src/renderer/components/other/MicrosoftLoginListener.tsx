@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import MicrosoftLoginModal from '../mcLauncher/MicrosoftLoginModal';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useSettingsStore } from '../../redux/settings';
+
+const MicrosoftLoginModal = lazy(() => import('../mcLauncher/MicrosoftLoginModal'));
 
 type MicrosoftDeviceCodePayload = {
   userCode?: string;
@@ -58,14 +59,18 @@ const MicrosoftLoginListener: React.FC = () => {
     return () => remove?.();
   }, []);
 
+  if (!open) return null;
+
   return (
-    <MicrosoftLoginModal
-      open={open}
-      userCode={userCode}
-      verificationUri={verificationUri}
-      expiresAt={expiresAt}
-      onClose={() => setOpen(false)}
-    />
+    <Suspense fallback={null}>
+      <MicrosoftLoginModal
+        open={open}
+        userCode={userCode}
+        verificationUri={verificationUri}
+        expiresAt={expiresAt}
+        onClose={() => setOpen(false)}
+      />
+    </Suspense>
   );
 };
 

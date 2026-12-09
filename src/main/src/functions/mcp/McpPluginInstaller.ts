@@ -1,6 +1,9 @@
 import fs from '../storage/portableFs';
 import path from 'node:path';
-import ts from 'typescript';
+import type ts from 'typescript';
+
+let tsModule: typeof ts | undefined;
+const loadTs = (): typeof ts => (tsModule ??= require('typescript'));
 import type Macros from '../Macros';
 import type { MacroInfo } from '../../types';
 import { toRunnableJs } from '../transpile';
@@ -307,6 +310,7 @@ export class McpPluginInstaller {
     language: 'js' | 'ts',
     scriptType: PluginKind,
   ): string[] {
+    const ts = loadTs();
     const errors: string[] = [];
     const fileName = language === 'ts' ? 'plugin.ts' : 'plugin.js';
     const sourceFile = ts.createSourceFile(
@@ -348,6 +352,7 @@ export class McpPluginInstaller {
   }
 
   private actionContract(sourceFile: ts.SourceFile): string[] {
+    const ts = loadTs();
     const main = sourceFile.statements.find(
       (statement): statement is ts.FunctionDeclaration =>
         ts.isFunctionDeclaration(statement) && statement.name?.text === 'main',
@@ -366,6 +371,7 @@ export class McpPluginInstaller {
     source: string,
     language: 'js' | 'ts',
   ): string[] {
+    const ts = loadTs();
     const declarationFile = 'jnbot.d.ts';
     const options: ts.CompilerOptions = {
       allowJs: language === 'js',
@@ -401,6 +407,7 @@ export class McpPluginInstaller {
   }
 
   private directBotMembers(sourceFile: ts.SourceFile): Set<string> {
+    const ts = loadTs();
     const members = new Set<string>();
     const visit = (node: ts.Node): void => {
       if (
@@ -416,6 +423,7 @@ export class McpPluginInstaller {
   }
 
   private directScriptMembers(sourceFile: ts.SourceFile): Set<string> {
+    const ts = loadTs();
     const members = new Set<string>();
     const visit = (node: ts.Node): void => {
       if (
@@ -431,6 +439,7 @@ export class McpPluginInstaller {
 
   private publicBotMembers(): Set<string> {
     if (this.botMembers) return this.botMembers;
+    const ts = loadTs();
     const names = new Set<string>();
     const source = ts.createSourceFile(
       'jnbot.d.ts',
@@ -467,6 +476,7 @@ export class McpPluginInstaller {
   }
 
   private publicInterfaceMembers(interfaceName: string): Set<string> {
+    const ts = loadTs();
     const names = new Set<string>();
     const source = ts.createSourceFile(
       'jnbot.d.ts', PLUGIN_API_TYPES, ts.ScriptTarget.ES2021, true, ts.ScriptKind.TS,

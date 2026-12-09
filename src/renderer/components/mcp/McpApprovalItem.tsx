@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   Avatar,
   Button,
@@ -6,6 +6,7 @@ import {
   Checkbox,
   Collapse,
   Flex,
+  Skeleton,
   Statistic,
   Tag,
   Typography,
@@ -20,7 +21,9 @@ import {
 import type { McpApprovalRequest } from '../../../common/mcp';
 import ProfileSelector from '../ProfileSelector';
 import { selectActiveServerId, useSettingsStore } from '../../redux/settings';
-import McpCodeViewer from './McpCodeViewer';
+
+// Lazy-loaded so AIControl does not pull Monaco + web workers into startup preload.
+const McpCodeViewer = lazy(() => import('./McpCodeViewer'));
 
 const { Text } = Typography;
 
@@ -137,16 +140,20 @@ const McpApprovalItem: React.FC<McpApprovalItemProps> = ({ approval, onDecide })
         )}
 
         {hasCode && (
-          <McpCodeViewer code={code} language={language} height={220} title="Script to run" />
+          <Suspense fallback={<Skeleton active paragraph={{ rows: 4 }} />}>
+            <McpCodeViewer code={code} language={language} height={220} title="Script to run" />
+          </Suspense>
         )}
 
         {approval.pluginDiff && (
-          <McpCodeViewer
-            diff={approval.pluginDiff}
-            language={language}
-            height={280}
-            title="Plugin changes"
-          />
+          <Suspense fallback={<Skeleton active paragraph={{ rows: 4 }} />}>
+            <McpCodeViewer
+              diff={approval.pluginDiff}
+              language={language}
+              height={280}
+              title="Plugin changes"
+            />
+          </Suspense>
         )}
 
         {Object.keys(params).length > 0 && (

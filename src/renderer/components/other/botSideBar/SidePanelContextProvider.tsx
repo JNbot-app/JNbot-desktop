@@ -23,17 +23,24 @@ export type PageTabs = {
   preview?: PreviewProps;
 };
 
-export type PanelContextType = {
-  panel: PanelState;
+export type PanelActionsType = {
   setPanel: React.Dispatch<React.SetStateAction<PanelState>>;
-  pageTabs: PageTabs | null;
   setPageTabs: (tabs: PageTabs | null) => void;
-  optionErrors: OptionErrorMap;
   setOptionError: (pluginId: string, field: string, message: string) => void;
   clearOptionError: (pluginId: string, field?: string) => void;
 };
 
+export type PanelContextType = PanelActionsType & {
+  panel: PanelState;
+  pageTabs: PageTabs | null;
+  optionErrors: OptionErrorMap;
+};
+
 export const PanelContext = createContext<PanelContextType | undefined>(
+  undefined,
+);
+
+const PanelActionsContext = createContext<PanelActionsType | undefined>(
   undefined,
 );
 
@@ -41,6 +48,15 @@ export const usePanelContext = (): PanelContextType => {
   const context = useContext(PanelContext);
   if (!context) {
     throw new Error('usePanelContext must be used within Sidebar');
+  }
+  return context;
+};
+
+/** Stable side-panel setters that do not re-render callers when the panel changes. */
+export const usePanelActions = (): PanelActionsType => {
+  const context = useContext(PanelActionsContext);
+  if (!context) {
+    throw new Error('usePanelActions must be used within Sidebar');
   }
   return context;
 };
@@ -95,15 +111,22 @@ const SidePanelContextProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [],
   );
 
+  const actions = useMemo(
+    () => ({ setPanel, setPageTabs, setOptionError, clearOptionError }),
+    [setOptionError, clearOptionError],
+  );
+
   const value = useMemo(
-    () => ({ panel, setPanel, pageTabs, setPageTabs, optionErrors, setOptionError, clearOptionError }),
-    [panel, pageTabs, optionErrors, setOptionError, clearOptionError],
+    () => ({ ...actions, panel, pageTabs, optionErrors }),
+    [actions, panel, pageTabs, optionErrors],
   );
 
   return (
-    <PanelContext.Provider value={value}>
-      {children}
-    </PanelContext.Provider>
+    <PanelActionsContext.Provider value={actions}>
+      <PanelContext.Provider value={value}>
+        {children}
+      </PanelContext.Provider>
+    </PanelActionsContext.Provider>
   );
 };
 
@@ -112,7 +135,7 @@ const SidePanelContextProvider: React.FC<{ children: React.ReactNode }> = ({ chi
  * memoized value. On leaving, a panel showing one of these tabs closes.
  */
 export const usePageTabs = (tabs: PageTabs) => {
-  const { setPanel, setPageTabs } = usePanelContext();
+  const { setPanel, setPageTabs } = usePanelActions();
   const keys = useRef<string[]>([]);
   keys.current = [...(tabs.extraTabs ?? []).map((tab) => tab.key), ...(tabs.preview ? ['preview'] : [])];
 

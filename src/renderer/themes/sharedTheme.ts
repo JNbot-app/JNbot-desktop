@@ -10,6 +10,9 @@ const sharedToken: ThemeConfig['token'] = {
   borderRadius: 8,
   borderRadiusSM: 6,
   wireframe: false,
+  motionDurationFast: '0.08s',
+  motionDurationMid: '0.14s',
+  motionDurationSlow: '0.18s',
 }
 
 // Spacing, density and hierarchy defaults shared by every theme; a theme's own component tokens win.

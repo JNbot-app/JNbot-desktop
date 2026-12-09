@@ -408,23 +408,21 @@ class Macros_ {
       fs.mkdirSync(this.macros_path, { recursive: true });
     }
     const files = fs.readdirSync(this.macros_path);
+    const fileSet = new Set(files);
     // An info file `_<id>.json` lists a plugin when a matching code file
     // exists in any supported form (component/legacy `.json`, recording
     // `.recording.json`, or `.js`/`.ts`).
-    let macroInfo = files.filter((f) => {
+    const macroInfo = files.filter((f) => {
       if (!f.startsWith('_') || !f.endsWith('.json')) return false;
-      const id = f.replace('_', '').replace('.json', '');
-      return Macros_.CODE_EXTS.some((ext) => files.includes(id + ext));
+      const id = f.slice(1, -'.json'.length);
+      return Macros_.CODE_EXTS.some((ext) => fileSet.has(id + ext));
     });
-    macroInfo.forEach((file) => {
-      const pluginList = this.readPluginInfo(
-        file.replace('_', '').replace('.json', ''),
-      );
+    for (const file of macroInfo) {
+      const pluginList = this.readPluginInfo(file.slice(1, -'.json'.length));
       if (pluginList) {
-        const security = pluginSecurity().getProvenance(pluginList.pluginId);
-        result.push(security ? { ...pluginList, security } : pluginList);
+        result.push(pluginList);
       }
-    });
+    }
     result.sort(
       (a: MacroInfo, b: MacroInfo) => (a.editedAt || 0) - (b.editedAt || 0),
     );
@@ -486,7 +484,7 @@ class Macros_ {
       if (pluginInfo.scriptType !== 'action') pluginInfo.scriptType = 'action';
     }
     this.writeCode(pluginId, saved, language);
-    if (pluginInfo) this.saveInfo(pluginInfo);
+    this.writeInfo(pluginInfo);
     pluginSecurity().markModified(pluginId, pluginInfo, saved);
     localMacroCache = null;
     this.send();
@@ -553,6 +551,12 @@ class Macros_ {
   saveInfo(pluginInfo: MacroInfo) {
     if (!pluginInfo?.pluginId)
       return console.error('Did not save plugin because invalid!');
+    this.writeInfo(pluginInfo);
+    this.send();
+  }
+
+  /** Writes a plugin's info file without telling the clients. */
+  private writeInfo(pluginInfo: MacroInfo) {
     const info = this.stripRemovedPluginFields(pluginInfo);
     info.editedAt = Date.now();
     fs.writeFileSync(
@@ -618,6 +622,7 @@ class Macros_ {
       console.error(e);
       return { status: 'error', message: 'Failed to create plugin' };
     }
+    this.send();
     return { ...(macroInfo ?? {}), status: 'success' };
   }
 

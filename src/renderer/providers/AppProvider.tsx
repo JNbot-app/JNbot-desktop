@@ -3,7 +3,6 @@ import type { FC, PropsWithChildren } from 'react';
 import {
   createContext,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -41,9 +40,23 @@ const applyTheme = (theme: Themes) => {
   window.localStorage.setItem('theme', theme);
 };
 
+const readStoredTheme = (): Themes => {
+  const stored = window.localStorage.getItem('theme') as Themes;
+  return SUPPORTED_THEMES.includes(stored) ? stored : Themes.GRAPHITE;
+};
+
+const readStoredLanguage = (): Language => {
+  const stored = window.localStorage.getItem('i18n') as Language;
+  return SUPPORTED_LANGUAGES.includes(stored) ? stored : Language.EN;
+};
+
 const AppProvider: FC<PropsWithChildren> = ({ children }) => {
-  const [theme, setThemeState] = useState<Themes>(Themes.GRAPHITE);
-  const [language, setLanguageState] = useState<Language>(Language.EN);
+  const [theme, setThemeState] = useState<Themes>(() => {
+    const initial = readStoredTheme();
+    applyThemeClass(initial);
+    return initial;
+  });
+  const [language, setLanguageState] = useState<Language>(readStoredLanguage);
 
   // Stable setters: consumers (the messager) list them as effect deps, and a
   // new identity per render would re-run their startup work.
@@ -56,15 +69,6 @@ const AppProvider: FC<PropsWithChildren> = ({ children }) => {
     setLanguageState(next);
     window.localStorage.setItem('i18n', next);
   }, []);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem('theme') as Themes;
-    setTheme(SUPPORTED_THEMES.includes(stored) ? stored : Themes.GRAPHITE);
-    const storedLanguage = window.localStorage.getItem('i18n') as Language;
-    setLanguageState(
-      SUPPORTED_LANGUAGES.includes(storedLanguage) ? storedLanguage : Language.EN,
-    );
-  }, [setTheme]);
 
   const value = useMemo(
     () => ({ theme, language, setTheme, setLanguage }),

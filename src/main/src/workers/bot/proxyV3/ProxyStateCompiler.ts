@@ -75,9 +75,10 @@ function restoreSnapshotColumn(
   saved: ProxyStateChunk,
   defaultMinY = 0,
   defaultHeight = 256,
+  templateCache?: Map<string, ChunkColumn>,
 ) {
   if (typeof saved.column === 'string') {
-    return restoreColumn(Chunk, saved.column, defaultMinY, defaultHeight);
+    return restoreColumn(Chunk, saved.column, defaultMinY, defaultHeight, templateCache);
   }
   const column = new Chunk({
     minY: saved.column.minY ?? defaultMinY,
@@ -112,12 +113,17 @@ function restoreColumn(
   saved: string,
   defaultMinY?: number,
   defaultHeight?: number,
+  templateCache?: Map<string, ChunkColumn>,
 ) {
   const column = Chunk.fromJson(saved);
-  const template = new Chunk({
-    minY: column.minY ?? defaultMinY,
-    worldHeight: column.worldHeight ?? defaultHeight,
-  });
+  const minY = column.minY ?? defaultMinY;
+  const worldHeight = column.worldHeight ?? defaultHeight;
+  const cacheKey = `${minY}:${worldHeight}`;
+  let template = templateCache?.get(cacheKey);
+  if (!template) {
+    template = new Chunk({ minY, worldHeight });
+    templateCache?.set(cacheKey, template);
+  }
   // prismarine-chunk's portable JSON omits the palette wire-format flag on
   // biome containers. Use a fresh column for this protocol as the source of
   // truth instead of comparing Minecraft version strings.
@@ -173,12 +179,33 @@ export class ProxyStateCompiler {
   readonly data: ProtocolData;
   readonly version: string;
   readonly registry: any;
+  #Chunk: any;
+  #Item: any;
+  #fieldCache = new Map<string, Set<string>>();
+  #templateCache = new Map<string, ChunkColumn>();
 
   /** A version name or protocol number (a proxy-side client's `version` is the latter). */
   constructor(version: string | number) {
     this.data = minecraftData(version);
     this.version = this.data.version.minecraftVersion!;
     this.registry = RegistryFactory(this.version);
+  }
+
+  #getChunk(): any {
+    return (this.#Chunk ??= ChunkFactory(this.registry));
+  }
+
+  #getItem(): any {
+    return (this.#Item ??= ItemFactory(this.registry));
+  }
+
+  #fields(name: string): Set<string> {
+    let cached = this.#fieldCache.get(name);
+    if (!cached) {
+      cached = packetFields(this.data, name);
+      this.#fieldCache.set(name, cached);
+    }
+    return cached;
   }
 
   #validate(snapshot: ProxyStateSnapshot): asserts snapshot is WorldSnapshot {
@@ -218,10 +245,16 @@ export class ProxyStateCompiler {
     saved: ProxyStateChunk,
     snapshot?: WorldSnapshot,
   ): Generator<CompiledStatePacket> {
-    const Chunk = ChunkFactory(this.registry) as any;
+    const Chunk = this.#getChunk();
     const shape = snapshot?.game?.dimension;
-    const column = restoreSnapshotColumn(Chunk, saved, shape?.minY ?? 0, shape?.height ?? 256);
-    const fields = packetFields(this.data, 'map_chunk');
+    const column = restoreSnapshotColumn(
+      Chunk,
+      saved,
+      shape?.minY ?? 0,
+      shape?.height ?? 256,
+      this.#templateCache,
+    );
+    const fields = this.#fields('map_chunk');
     const light = column.dumpLight?.() ?? {};
     if (fields.has('heightmaps') && saved.heightmaps === undefined)
       throw new Error(`Provider did not export heightmaps for chunk ${saved.x},${saved.z}`);
@@ -247,7 +280,7 @@ export class ProxyStateCompiler {
 
   *#entity(entity: ProxyStateEntity): Generator<CompiledStatePacket> {
     if (!entity || typeof entity.id !== 'number') return;
-    const Item = ItemFactory(this.registry) as any;
+    const Item = this.#getItem();
 
     if (packetExists(this.data, 'spawn_entity')) {
       const typeId =
@@ -256,7 +289,7 @@ export class ProxyStateCompiler {
           : (this.data.entitiesByName?.[entity.name ?? '']?.id ??
             this.data.entitiesByName?.['player']?.id ??
             1);
-      const fields = packetFields(this.data, 'spawn_entity');
+      const fields = this.#fields('spawn_entity');
       yield {
         phase: 'play',
         name: 'spawn_entity',
@@ -401,7 +434,7 @@ export class ProxyStateCompiler {
       const vx = Math.floor((entity.velocity.x ?? 0) * 8000);
       const vy = Math.floor((entity.velocity.y ?? 0) * 8000);
       const vz = Math.floor((entity.velocity.z ?? 0) * 8000);
-      const fields = packetFields(this.data, 'entity_velocity');
+      const fields = this.#fields('entity_velocity');
       yield {
         phase: 'play',
         name: 'entity_velocity',
@@ -420,8 +453,8 @@ export class ProxyStateCompiler {
   }
 
   *#tail(snapshot: WorldSnapshot): Generator<CompiledStatePacket> {
-    const Item = ItemFactory(this.registry) as any;
-    const inventoryFields = packetFields(this.data, 'window_items');
+    const Item = this.#getItem();
+    const inventoryFields = this.#fields('window_items');
     yield {
       phase: 'play',
       name: 'window_items',

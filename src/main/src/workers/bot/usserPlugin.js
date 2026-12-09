@@ -526,18 +526,31 @@ const inject = (bot) => {
   };
   const isVisible = (id) => id !== 0 && !ignoreBlocksIds.has(id);
 
+  const scanDown = (chunk, sections, minY, startY, typeAt) => {
+    for (let y = startY; y >= minY; y--) {
+      if (sections) {
+        const secIdx = (y - minY) >> 4;
+        const sec = sections[secIdx];
+        if (!sec || sec.solidBlockCount === 0) {
+          y = minY + (secIdx << 4);
+          continue;
+        }
+      }
+      const id = typeAt(y);
+      if (isVisible(id)) return [id, y];
+    }
+    return [0, 0];
+  };
+
   bot.dumpChunk = (chunk) => {
     const minY = chunk.minY ?? 0;
     const maxY = minY + (chunk.worldHeight ?? 256) - 1;
+    const sections = Array.isArray(chunk.sections) ? chunk.sections : null;
     const pos = new Vec3(0, 0, 0);
     const typeAt = (y) => chunk.getBlockType(pos.set(pos.x, y, pos.z));
     return packChunk((x, z) => {
       pos.set(x, 0, z);
-      for (let y = maxY; y >= minY; y--) {
-        const id = typeAt(y);
-        if (isVisible(id)) return [id, y];
-      }
-      return [0, 0];
+      return scanDown(chunk, sections, minY, maxY, typeAt);
     });
   };
 
@@ -546,27 +559,27 @@ const inject = (bot) => {
     const minY = chunk.minY ?? 0;
     const maxY = minY + (chunk.worldHeight ?? 256) - 1;
     const startY = Math.max(minY, Math.min(maxY, origin.y));
+    const sections = Array.isArray(chunk.sections) ? chunk.sections : null;
     const pos = new Vec3(0, 0, 0);
     const typeAt = (y) => chunk.getBlockType(pos.set(pos.x, y, pos.z));
     return packChunk((x, z) => {
       pos.set(x, 0, z);
-      let id = typeAt(startY);
-      if (isVisible(id)) {
-        // Inside a solid: climb to the top of it.
-        let y = startY;
-        for (let above = startY + 1; above <= maxY; above++) {
-          const next = typeAt(above);
-          if (!isVisible(next)) break;
-          id = next;
-          y = above;
+      const startSec = sections ? sections[(startY - minY) >> 4] : null;
+      if (!sections || (startSec && startSec.solidBlockCount !== 0)) {
+        let id = typeAt(startY);
+        if (isVisible(id)) {
+          // Inside a solid: climb to the top of it.
+          let y = startY;
+          for (let above = startY + 1; above <= maxY; above++) {
+            const next = typeAt(above);
+            if (!isVisible(next)) break;
+            id = next;
+            y = above;
+          }
+          return [id, y];
         }
-        return [id, y];
       }
-      for (let y = startY; y >= minY; y--) {
-        id = typeAt(y);
-        if (isVisible(id)) return [id, y];
-      }
-      return [0, 0];
+      return scanDown(chunk, sections, minY, startY, typeAt);
     });
   };
 

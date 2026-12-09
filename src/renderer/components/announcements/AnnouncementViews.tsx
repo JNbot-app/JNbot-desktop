@@ -7,11 +7,12 @@ import {
   theme as antTheme,
 } from 'antd';
 import { CloseOutlined, NotificationOutlined } from '@ant-design/icons';
-import React, { type MouseEvent, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
+import React, { lazy, Suspense, type MouseEvent, type ReactNode } from 'react';
 import type { Announcement, AnnouncementAction } from './announcement';
 import { isSafeExternalUrl } from './announcement';
 import { useAnnouncement } from './AnnouncementProvider';
+
+const ReactMarkdown = lazy(() => import('react-markdown'));
 
 function openExternal(event: MouseEvent<HTMLElement>, url: string): void {
   if (window.web) return;
@@ -50,16 +51,18 @@ function MarkdownCode({
 
 function AnnouncementMarkdown({ body }: { body: string }): React.JSX.Element {
   return (
-    <ReactMarkdown
-      className="announcement-markdown"
-      skipHtml
-      allowedElements={['p', 'strong', 'em', 'ul', 'ol', 'li', 'code', 'a']}
-      unwrapDisallowed
-      transformLinkUri={(href) => (isSafeExternalUrl(href) ? href : '')}
-      components={{ a: MarkdownLink, code: MarkdownCode }}
-    >
-      {body}
-    </ReactMarkdown>
+    <Suspense fallback={<Typography.Paragraph className="announcement-markdown">{body}</Typography.Paragraph>}>
+      <ReactMarkdown
+        className="announcement-markdown"
+        skipHtml
+        allowedElements={['p', 'strong', 'em', 'ul', 'ol', 'li', 'code', 'a']}
+        unwrapDisallowed
+        transformLinkUri={(href) => (isSafeExternalUrl(href) ? href : '')}
+        components={{ a: MarkdownLink, code: MarkdownCode }}
+      >
+        {body}
+      </ReactMarkdown>
+    </Suspense>
   );
 }
 

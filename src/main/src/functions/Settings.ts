@@ -1021,15 +1021,16 @@ function openServerStorage(
 }
 
 function serverBeforeSave(settings: SettingsObj): SettingsObj {
-  const next = clone(settings);
-  next.version ??= SETTINGS_VERSION;
-  const altData: { [u: string]: ServerAltInfo } = next.altData ?? {};
-  for (const username of Object.keys(altData)) {
-    const info = altData[username];
-    altData[username] = encodeAltDataPassword(info);
+  const srcAltData = settings.altData ?? {};
+  const altData: { [u: string]: ServerAltInfo } = {};
+  for (const username of Object.keys(srcAltData)) {
+    altData[username] = encodeAltDataPassword(srcAltData[username]);
   }
-  next.altData = altData;
-  return next;
+  return {
+    ...settings,
+    version: settings.version ?? SETTINGS_VERSION,
+    altData,
+  };
 }
 
 function writeServerFile(serverId: string, settings: SettingsObj) {
@@ -1115,11 +1116,12 @@ function stripProfileOverrides(settings: StoredAppSettings): AppSettings {
 function sharedBeforeSave(__shared: SharedSettings): SharedSettings {
   // Strip per-server slots that may have leaked in (defensive — pre-split
   // shared.json sometimes carried them; we never want to write them out).
-  const shared = clone(__shared);
-  delete shared.launcherOptions;
-  shared.devices = (shared.devices ?? []).map(stripLegacyDevice);
-  shared.version = SHARED_VERSION;
-  return shared;
+  const { launcherOptions: _omit, ...rest } = __shared;
+  return {
+    ...rest,
+    devices: (__shared.devices ?? []).map(stripLegacyDevice),
+    version: SHARED_VERSION,
+  };
 }
 
 function sharedAfterRead(shared: SharedSettings): SharedSettings {

@@ -21,7 +21,6 @@ import {
 import type { ActiveBotsType } from 'main/src/types';
 import {
   useSettingsStore,
-  selectActiveBots,
   selectSelectedBot,
 } from 'renderer/redux/settings';
 import type { PanelData as PluginPanelData } from '../../macros/PluginInfoTab';
@@ -214,7 +213,7 @@ const SidePanel: FC<{
   docked?: boolean;
 }> = ({ activeTab, onClose, onTabChange, docked }) => {
   const selectedBot = useSettingsStore(selectSelectedBot);
-  const activeBots = useSettingsStore(selectActiveBots);
+  const activeBotCount = useSettingsStore((state) => state.activeBots.length);
   const { panel, pageTabs } = usePanelContext();
   const extraTabs = pageTabs?.extraTabs ?? NO_TABS;
   const preview = pageTabs?.preview;
@@ -250,7 +249,7 @@ const SidePanel: FC<{
 
     list.push(
       { key: 'logs', label: 'Logs' },
-      { key: 'activeBots', label: tabLabel('Active bots', activeBots.length) },
+      { key: 'activeBots', label: tabLabel('Active bots', activeBotCount) },
     );
 
     if (selectedBot) {
@@ -266,7 +265,7 @@ const SidePanel: FC<{
     activeTab,
     panel.data,
     preview,
-    activeBots.length,
+    activeBotCount,
     selectedBot,
   ]);
 

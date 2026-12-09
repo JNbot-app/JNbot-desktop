@@ -167,7 +167,7 @@ export class PacketContext<T = any> {
   checkpoint(): { data: T; raw: Buffer; modified: boolean } {
     return {
       data: clonePacketValue(this.#data),
-      raw: Buffer.from(this.#raw),
+      raw: this.#raw,
       modified: this.#modified,
     };
   }
@@ -211,7 +211,7 @@ export class PacketContext<T = any> {
       state: this.state,
       direction: this.direction,
       data: clonePacketValue(this.#data),
-      buffer: Buffer.from(this.buffer),
+      buffer: this.#buffer,
       unparsed: this.unparsed,
       sessionId: this.sessionId,
       sourceParticipantId: this.sourceParticipantId,
@@ -219,7 +219,8 @@ export class PacketContext<T = any> {
       sequence: this.sequence,
       origin: this.origin,
     });
-    if (!this.#raw.equals(this.buffer)) copy.replaceRaw(this.#raw);
+    if (this.#raw !== this.#buffer && !this.#raw.equals(this.#buffer))
+      copy.replaceRaw(this.#raw);
     if (this.#modified) copy.markModified();
     if (this.#dropped) copy.drop();
     for (const injected of this.#injected) {
@@ -392,7 +393,7 @@ export function writeContext(
       output.push(
         injected.kind === 'parsed'
           ? target.serializer.createPacketBuffer({ name: injected.name, params: injected.data })
-          : Buffer.from(injected.raw),
+          : injected.raw,
       );
     }
   } catch (error) {

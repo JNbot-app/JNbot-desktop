@@ -4,10 +4,9 @@ import type {
   RTCPeerConnection as nodeJSRTCPeerConnection,
   RTCDataChannel as nodeJSRTCDataChannel,
 } from 'werift';
-import {
-  RTCPeerConnection,
-  RTCIceCandidate as WeriftRTCIceCandidate,
-} from 'werift';
+
+let weriftMod: typeof import('werift') | undefined;
+const loadWerift = (): typeof import('werift') => (weriftMod ??= require('werift'));
 import WebRTC_base from './WebRTC_base';
 import type { Device } from '../main/src/types';
 import packageJSON from '../../release/app/package.json';
@@ -231,6 +230,7 @@ class WebRTC_nodejs extends WebRTC_base {
   ): Promise<void> {
     if (!init.candidate) return;
     try {
+      const { RTCIceCandidate: WeriftRTCIceCandidate } = loadWerift();
       await session.pc.addIceCandidate(
         new WeriftRTCIceCandidate({
           candidate: init.candidate,
@@ -251,6 +251,7 @@ class WebRTC_nodejs extends WebRTC_base {
   // ── Per-peer session lifecycle ─────────────────────────────────────────────
 
   private createSession(peerId: string, device: Device): PeerSession {
+    const { RTCPeerConnection } = loadWerift();
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
 
     const session: PeerSession = {

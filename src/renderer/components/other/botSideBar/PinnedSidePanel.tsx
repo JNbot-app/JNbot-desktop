@@ -34,7 +34,7 @@ export default function PinnedSidePanel({
       { transform: 'translateX(0)', opacity: 1 },
     ];
     const animation = node.animate(active ? frames : frames.slice().reverse(), {
-      duration: 200,
+      duration: active ? 130 : 100,
       easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
       fill: 'both',
     });

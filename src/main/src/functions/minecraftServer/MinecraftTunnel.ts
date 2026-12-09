@@ -2,11 +2,13 @@ import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import io, { type Socket as SignalSocket } from 'socket.io-client';
-import {
+import type {
   RTCPeerConnection,
-  RTCIceCandidate,
-  type RTCDataChannel,
+  RTCDataChannel,
 } from 'werift';
+
+let weriftMod: typeof import('werift') | undefined;
+const loadWerift = (): typeof import('werift') => (weriftMod ??= require('werift'));
 import WebRTC_base from '../../../../common/WebRTC_base';
 import { turnServers } from '../../../../common/buildSecrets';
 import { ClientType, ServerEvents } from '../../../../common/SocketEvents';
@@ -39,12 +41,14 @@ const messageOf = (error: unknown) =>
 
 type Candidate = RTCIceCandidateInit | null;
 
-const toCandidate = (candidate: RTCIceCandidateInit) =>
-  new RTCIceCandidate({
+const toCandidate = (candidate: RTCIceCandidateInit) => {
+  const { RTCIceCandidate } = loadWerift();
+  return new RTCIceCandidate({
     candidate: candidate.candidate,
     sdpMid: candidate.sdpMid ?? undefined,
     sdpMLineIndex: candidate.sdpMLineIndex ?? undefined,
   });
+};
 
 const makeSignalSocket = (token: string, type: number) =>
   io(WebRTC_base.SIGNAL_SERVER, {
@@ -304,7 +308,8 @@ export class MinecraftTunnelHost extends EventEmitter {
 
   private createPeer(peerId: string): HostPeer {
     this.dropPeer(peerId);
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const { RTCPeerConnection: WeriftPeerConnection } = loadWerift();
+    const pc = new WeriftPeerConnection({ iceServers: ICE_SERVERS });
     const channel = pc.createDataChannel('minecraft-tunnel', { ordered: true });
     const timeout = setTimeout(() => this.dropPeer(peerId), CONNECT_TIMEOUT_MS);
     timeout.unref();
@@ -434,7 +439,8 @@ export class MinecraftTunnelClient extends EventEmitter {
   private async connect(): Promise<RTCDataChannel> {
     const signal = makeSignalSocket(crypto.randomBytes(24).toString('base64url'), MC_CLIENT);
     this.signal = signal;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const { RTCPeerConnection: WeriftPeerConnection } = loadWerift();
+    const pc = new WeriftPeerConnection({ iceServers: ICE_SERVERS });
     this.pc = pc;
     let remoteDescriptionSet = false;
     const pending: RTCIceCandidateInit[] = [];

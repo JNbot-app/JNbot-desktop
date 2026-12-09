@@ -468,6 +468,30 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
   // macOS traffic lights sit at x 18 and are ~54px wide.
   const headerPaddingLeft = isMac ? 88 : marginSM;
 
+  const menuThemeConfig = useMemo(
+    () => ({
+      components: {
+        Menu: {
+          itemBg: 'transparent',
+          subMenuItemBg: 'transparent',
+          darkItemBg: 'transparent',
+          darkSubMenuItemBg: 'transparent',
+          itemHoverBg: colorFillQuaternary,
+          darkItemHoverBg: colorFillQuaternary,
+          itemActiveBg: colorFillTertiary,
+          itemSelectedBg: colorFillTertiary,
+          itemSelectedColor: colorText,
+          darkItemSelectedBg: colorFillTertiary,
+          darkItemSelectedColor: colorText,
+          itemHeight: 36,
+          itemMarginBlock: 2,
+          activeBarBorderWidth: 0,
+        },
+      },
+    }),
+    [colorFillQuaternary, colorFillTertiary, colorText],
+  );
+
   // The outer frame is a soft tint of the layout colour; the page sits on a calmer inset surface.
   const frameBackground = `linear-gradient(${colorFillQuaternary}, ${colorFillQuaternary}), ${colorBgLayout}`;
 
@@ -608,28 +632,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
               />
             </div>
 
-            <ConfigProvider
-              theme={{
-                components: {
-                  Menu: {
-                    itemBg: 'transparent',
-                    subMenuItemBg: 'transparent',
-                    darkItemBg: 'transparent',
-                    darkSubMenuItemBg: 'transparent',
-                    itemHoverBg: colorFillQuaternary,
-                    darkItemHoverBg: colorFillQuaternary,
-                    itemActiveBg: colorFillTertiary,
-                    itemSelectedBg: colorFillTertiary,
-                    itemSelectedColor: colorText,
-                    darkItemSelectedBg: colorFillTertiary,
-                    darkItemSelectedColor: colorText,
-                    itemHeight: 36,
-                    itemMarginBlock: 2,
-                    activeBarBorderWidth: 0,
-                  },
-                },
-              }}
-            >
+            <ConfigProvider theme={menuThemeConfig}>
               <Menu
                 theme={menuTheme}
                 mode="inline"

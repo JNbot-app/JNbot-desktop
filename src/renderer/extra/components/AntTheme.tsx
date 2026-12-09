@@ -66,6 +66,9 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
   }, [reduceMotion, selectedTheme])
 
   useEffect(() => applyThemeClass(shown), [shown])
+  useEffect(() => {
+    document.body.classList.toggle('reduce-motion', reduceMotion)
+  }, [reduceMotion])
 
 
   return (

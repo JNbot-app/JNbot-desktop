@@ -37,7 +37,7 @@ describe('PinnedSidePanel', () => {
         { transform: 'translateX(24px)', opacity: 0 },
         { transform: 'translateX(0)', opacity: 1 },
       ],
-      expect.objectContaining({ duration: 200 }),
+      expect.objectContaining({ duration: 130 }),
     );
     view.rerender(<PinnedSidePanel {...props} active={false} />);
     expect(props.onExited).not.toHaveBeenCalled();

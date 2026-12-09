@@ -23,6 +23,7 @@ import type { ProxyInfo as SharedProxyInfo } from '../../common/types/proxyApi';
 import type { NotificationButton } from '../../common/mobileClientContract';
 import { STATIC_JNDATA } from '../../common/jndata';
 import { defaultLauncherSettings, type LauncherSettings } from '../../common/launcher';
+import { getSelectedProfileKey } from './profileSelection';
 
 // Store State Types
 export interface NotificationType {
@@ -156,9 +157,14 @@ const loadPersistedPluginsUi = (): SettingsState['pluginsUi'] => {
   }
 };
 
+const loadInitialProfileKey = (): string | null =>
+  typeof window !== 'undefined' && (!window.web || window.localBackend)
+    ? getSelectedProfileKey()
+    : null;
+
 const initialState: SettingsState = {
   selectedProfileId: null,
-  selectedProfileKey: null,
+  selectedProfileKey: loadInitialProfileKey(),
   settings: initialSettings,
   alts: [],
   sharedAlts: [],

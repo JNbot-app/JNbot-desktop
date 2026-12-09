@@ -49,7 +49,7 @@ const Chat: React.FC<ChatProps> = ({ selectedBot, small }) => {
         }
         setRerender((r) => r + 1);
       },
-      { throttle: 5 },
+      { throttle: 33 },
     );
     botActionHandler('chatPacket');
     return () => unsub();

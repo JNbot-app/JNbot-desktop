@@ -1,7 +1,7 @@
 import { McAnsiText } from './Mc';
 import ItemIcon from './ItemIcon';
 import type { FC } from 'react';
-import { Fragment } from 'react';
+import { Fragment, memo } from 'react';
 import { Tooltip, Typography } from 'antd';
 import type { WindowItem } from './Inventory';
 import botEvents from '../../../../../utils/botEvents';
@@ -16,6 +16,27 @@ type ItemSlotProps = {
   onUse?: () => void;
 };
 
+const TOOLTIP_CLASS_NAMES = { root: 'item-tooltip tooltip-mc-text' };
+const TOOLTIP_STYLES = {
+  container: {
+    background: 'transparent',
+    padding: 0,
+    border: 0,
+    pointerEvents: 'none' as const,
+    width: 'max-content',
+  },
+  root: { maxWidth: '800px', fontSize: '1em' },
+};
+const TOOLTIP_ALIGN = { offset: [10, -25] };
+const COUNT_TEXT_STYLE: React.CSSProperties = {
+  fontSize: '1.2em',
+  fontWeight: '800',
+  position: 'absolute',
+  transform: 'translate(15px, 20px)',
+  color: 'black',
+  zIndex: 97,
+};
+
 const ItemSlot: FC<ItemSlotProps> = ({
   index,
   slot,
@@ -24,7 +45,6 @@ const ItemSlot: FC<ItemSlotProps> = ({
   botId,
   onUse,
 }) => {
-
   const handleLeftClick = (e: React.MouseEvent) => {
     if (e.shiftKey) {
       botEvents.action(botId, 'inventoryClick', {
@@ -52,46 +72,38 @@ const ItemSlot: FC<ItemSlotProps> = ({
 
   const handleMouseEnter = () => onHoverSlot?.(index);
   const handleMouseLeave = () => onHoverSlot?.(null);
-  return (
-    <Tooltip
-    
-      classNames={{ root: 'item-tooltip tooltip-mc-text' }}
-      styles={{
-        container: {
-          background: 'transparent',
-          padding: 0,
-          border: 0,
-          pointerEvents: 'none',
-          width: 'max-content',
-        },
 
-        root: { maxWidth: '800px', fontSize: '1em' },
-      }}
-      mouseEnterDelay={0}
-      mouseLeaveDelay={0}
-      arrow={false}
-      placement="rightTop"
-      align={{
-        offset: [10, -25],
-      }}
-      title={
-        slot ? (
-          <div style={{ pointerEvents: 'none' }}>
-            <McAnsiText
-              text={slot?.display?.name || slot?.displayName}
-              fontSize={16}
-            />
-            <br />
+  const renderTooltip = slot
+    ? () => (
+        <div style={{ pointerEvents: 'none' }}>
+          <McAnsiText
+            text={slot.display?.name || slot.displayName}
+            fontSize={16}
+          />
+          <br />
 
-            {(slot?.display.lore.split('\n') ?? []).map((info, i) => (
+          {(slot.display?.lore ? slot.display.lore.split('\n') : []).map(
+            (info, i) => (
               <Fragment key={i}>
                 <McAnsiText text={info} fontSize={16} />
                 <br />
               </Fragment>
-            ))}
-          </div>
-        ) : null
-      }
+            ),
+          )}
+        </div>
+      )
+    : null;
+
+  return (
+    <Tooltip
+      classNames={TOOLTIP_CLASS_NAMES}
+      styles={TOOLTIP_STYLES}
+      mouseEnterDelay={0}
+      mouseLeaveDelay={0}
+      arrow={false}
+      placement="rightTop"
+      align={TOOLTIP_ALIGN}
+      title={renderTooltip}
     >
       <div>
         <div
@@ -102,17 +114,7 @@ const ItemSlot: FC<ItemSlotProps> = ({
           onMouseLeave={handleMouseLeave}
         >
           <ItemIcon name={slot?.name} size={45} alt={slot?.displayName} />
-          <Typography.Text
-            className="unselectable"
-            style={{
-              fontSize: '1.2em',
-              fontWeight: '800',
-              position: 'absolute',
-              transform: 'translate(15px, 20px)',
-              color: 'black',
-              zIndex: '97',
-            }}
-          >
+          <Typography.Text className="unselectable" style={COUNT_TEXT_STYLE}>
             {slot?.count > 1 ? slot.count : ''}
           </Typography.Text>
         </div>
@@ -121,4 +123,4 @@ const ItemSlot: FC<ItemSlotProps> = ({
   );
 };
 
-export default ItemSlot;
+export default memo(ItemSlot);

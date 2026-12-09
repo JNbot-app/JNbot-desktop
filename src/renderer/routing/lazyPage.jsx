@@ -24,11 +24,13 @@ export default function lazyPage(factory, { preload = true } = {}) {
 const idle = (cb) =>
   window.requestIdleCallback ? window.requestIdleCallback(cb) : setTimeout(cb, 50);
 
-// Loads page chunks one at a time while the app is idle, so it doesn't compete with startup work.
+// Loads page chunks one at a time while the app is idle, after a short quiet
+// window so initial Dashboard hydration and IPC traffic aren't competing with
+// background chunk downloads and parsing.
 export function preloadPages() {
   const next = () => {
     const load = preloaders.shift();
     if (load) idle(() => load().catch(() => {}).finally(next));
   };
-  next();
+  setTimeout(next, 1500);
 }

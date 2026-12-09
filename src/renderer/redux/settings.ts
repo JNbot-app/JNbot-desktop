@@ -246,6 +246,8 @@ export const setStats = (payload: Stats) =>
     }
   });
 
+const MAX_NOTIFICATIONS = 150;
+
 export const addNotification = (
   payload: Omit<import('./store').NotificationType, 'timestamp'>,
 ) =>
@@ -256,6 +258,9 @@ export const addNotification = (
       ...payload,
       timestamp: Date.now(),
     });
+    if (state.notifications.notifications.length > MAX_NOTIFICATIONS) {
+      state.notifications.notifications.length = MAX_NOTIFICATIONS;
+    }
   });
 
 export const readNotification = () =>

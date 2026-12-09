@@ -140,39 +140,6 @@ function SocketHandler(): null {
   );
 
   useEffect(() => {
-    if (!selectedProfileKey) return;
-    let current = true;
-    void window.messenger
-      .watchProfile(selectedProfileKey, (publication) => {
-        if (current) applyProfilePublication(publication);
-      })
-      .then((snapshot) => {
-        if (current) applyProfileSnapshot(snapshot);
-      })
-      .catch((error) => {
-        if (!current) return;
-        console.error('Failed to watch profile', error);
-        clearSelectedProfileKey();
-        set((state) => {
-          if (state.selectedProfileKey !== selectedProfileKey) return;
-          state.selectedProfileKey = null;
-          state.selectedProfileId = null;
-          state.ready = true;
-          state.activeScripts = {};
-          state.activeBots = [];
-          state.activeScriptActions = {};
-          state.selectedBot = null;
-        });
-        message.error(
-          `Could not open ${selectedProfileKey}. Choose another profile.`,
-        );
-      });
-    return () => {
-      current = false;
-    };
-  }, [selectedProfileKey, message]);
-
-  useEffect(() => {
     const removeListeners: Array<() => void> = [];
 
     const remoteBootstrap = (event: Event) => {
@@ -623,6 +590,42 @@ function SocketHandler(): null {
       removeListeners.forEach((removeListener) => removeListener());
     };
   }, [message, setLanguage, setTheme, snackbar]);
+
+  // Runs after the LOADED effect so initial details are queued ahead of
+  // watchProfile on the IPC pipe, collapsing the 2-hop startup waterfall into
+  // a single parallel round-trip on mount.
+  useEffect(() => {
+    if (!selectedProfileKey) return;
+    let current = true;
+    void window.messenger
+      .watchProfile(selectedProfileKey, (publication) => {
+        if (current) applyProfilePublication(publication);
+      })
+      .then((snapshot) => {
+        if (current) applyProfileSnapshot(snapshot);
+      })
+      .catch((error) => {
+        if (!current) return;
+        console.error('Failed to watch profile', error);
+        clearSelectedProfileKey();
+        set((state) => {
+          if (state.selectedProfileKey !== selectedProfileKey) return;
+          state.selectedProfileKey = null;
+          state.selectedProfileId = null;
+          state.ready = true;
+          state.activeScripts = {};
+          state.activeBots = [];
+          state.activeScriptActions = {};
+          state.selectedBot = null;
+        });
+        message.error(
+          `Could not open ${selectedProfileKey}. Choose another profile.`,
+        );
+      });
+    return () => {
+      current = false;
+    };
+  }, [selectedProfileKey, message]);
 
   return null;
 }

@@ -396,7 +396,6 @@ export class McpPluginService {
     const info = this.plugin(pluginId);
     const validated = validatePluginOptionSchema(schema);
     this.scriptHandler.macros.saveInfo({ ...info, config: validated });
-    this.scriptHandler.macros.invalidateLocalCache();
     return validated;
   }
 
