@@ -1,27 +1,24 @@
-const esbuild = require('esbuild');
 const progress = require('esbuild-plugin-progress');
 
-const fs = require('fs');
-const path = require('path');
 const copyEsbuildWasm = require('./copyEsbuildWasm');
 const copyWasmParser = require('./copyWasmParser');
 const copyNeedle = require('./copyNeedle');
 const buildSecrets = require('./buildSecrets');
-const { splitMainChunks, buildMainChunks } = require('./mainChunks');
+const {
+  OUT_DIR,
+  createMainContexts,
+  buildMainChunks,
+  copyWorkerData,
+} = require('./mainChunks');
 
 async function build() {
-  let initialBuild = true;
-  const ctx = await esbuild.context({
-    entryPoints: [
-      './src/main/main.ts',
-      './src/main/preload.ts',
-      './src/main/src/workers/main.worker.js',
-    ],
+  const define = { 'process.env.NODE_ENV': '"development"', ...buildSecrets };
+  const contexts = await createMainContexts({
+    mainEntries: ['./src/main/main.ts', './src/main/preload.ts'],
     bundle: true,
     platform: 'node',
     minify: false,
     keepNames: true, // If false we get an error in discord.js
-    outdir: './release/app/dist/main', // Specify output directory
     // esbuild-wasm (TS plugin transpilation, see functions/transpile.ts) stays
     // external so it's never inlined into main.js. The packaged app doesn't ship
     // the root node_modules, so the two files transpile.ts needs are copied into
@@ -40,47 +37,21 @@ async function build() {
       '.json': 'json',
       '.gz': 'file',
     },
-    define: {
-      'process.env.NODE_ENV': '"development"',
-      ...buildSecrets,
-    },
-    plugins: [
-      progress(),
-      splitMainChunks,
-      {
-        name: 'initial-build-ready',
-        setup(build) {
-          build.onEnd((result) => {
-            if (!initialBuild) return;
-            initialBuild = false;
-            if (result.errors.length) process.exit(1);
-
-            copyEsbuildWasm();
-            copyWasmParser();
-            copyNeedle(path.join(__dirname, '../release/app/dist/main'));
-            fs.cpSync(
-              path.join(
-                __dirname,
-                '../node_modules/minecraft-data/minecraft-data/data',
-              ),
-              path.join(
-                __dirname,
-                '../release/app/dist/main/src/workers/data',
-              ),
-              { recursive: true },
-            );
-            console.info('Main process ready');
-          });
-        },
-      },
-    ],
+    define,
+    plugins: [progress()],
   });
 
-  await buildMainChunks({
-    minify: false,
-    define: { 'process.env.NODE_ENV': '"development"', ...buildSecrets },
-  });
-  await ctx.watch();
+  await Promise.all([
+    ...contexts.map((ctx) => ctx.rebuild()),
+    buildMainChunks({ minify: false, define }),
+  ]);
+  copyEsbuildWasm();
+  copyWasmParser();
+  copyNeedle(OUT_DIR);
+  copyWorkerData();
+  console.info('Main process ready');
+
+  await Promise.all(contexts.map((ctx) => ctx.watch()));
 }
 
 build().catch(() => process.exit(1));

@@ -2804,6 +2804,11 @@ interface ScriptAPI {
     SKIP: number;
     PREVIOUS: number;
   };
+  /**
+   * Report an invalid option value: JNbot opens the settings with `field` (the
+   * option id) marked with `message` (max 200 chars). Use it instead of throwing
+   * while parsing options, then stop the plugin (or return `false` in an action).
+   */
   optionError(
     options: { field: string; message: string },
     scriptInfo?: any,
