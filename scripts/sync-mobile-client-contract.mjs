@@ -18,6 +18,7 @@ const files = [
   'cooldowns.ts',
   'llm.ts',
   'mcp.ts',
+  'mcText.ts',
   'mobileClientContract.ts',
   'pluginPresets.ts',
   'pluginSignatures.ts',

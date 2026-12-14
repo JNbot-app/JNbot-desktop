@@ -176,6 +176,7 @@ Cloud AI (`script.llm`, check `await script.llm.isAvailable()` first) and local 
 - Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). Inside a `forEachBot` loop you can still hand the yielded bot to `new BotMachine(tasks, { bot })`.
 - Use `bot.findBlockGroups({ matching })` to find targets in the world (trees, ore veins, fields: blocks that touch), `await bot.goto(target)` to walk and `await bot.mine(block)` to break a block with the best tool and pick up the drops. They resolve to `false` instead of throwing, so a task can try the next target.
 - Use `await bot.openWindow(command)` rather than sending a command then waiting for a window event.
+- Servers on 1.21.6+ may draw menus as dialogs (often styled by a resource pack) instead of containers. An open dialog is also `bot.currentWindow`, with one paper item per clickable part named after the text on it, so `bot.openWindow`, `bot.items(name).click()` and `bot.getWindowTitle()` work for both. For dialog-only code use `await bot.openDialog(command)`, `bot.dialog.elements` and `await bot.dialog.click(label)`.
 - Use `bot.items(name)` before relying on slot numbers and `await bot.transfer(mode, target, { items, exclude, keys })` (or `bot.items(query).transfer(mode, target)`) to trade, gift, store or trash items.
 - Import JNbot helpers from `require('jnbot')`. Only these sandbox modules can be required: `axios`, `events`, selected Prismarine modules, `vec3`, and `assert`. AI-authored plugins cannot request account passwords, and without network permission they cannot use `axios`, `script.sendDiscordMessage`, `script.llm` or custom AI models.
 - [IMPORTANT] Use `BotMachine` for the entire bot task. Avoid creating long functions. Split the task up into smaller steps. This will allow the bot to recover from errors like if some action failed or the bot gets suddenly kicked to hub, BotMachine allows you to deal with these scenarios much easier. For the `when` condition, try to find when the bot should perform the action. For example, if the bot doesn\'t have a window opened -> do window action. Or if specific window must be opened, we can check it using bot.getWindowTitle(). Avoid doing stuff like state.step = "step1" and then checking for state.step === "step1" in the next task.
@@ -664,6 +665,50 @@ interface Window {
   firstEmptyHotbarSlot(): number | null;
   firstEmptyContainerSlot(): number | null;
   firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;
+  /** Set when this window stands in for a server dialog (see `bot.dialog`). */
+  dialog?: Dialog;
+}
+
+/** Clickable part of a server dialog: a button, or clickable text such as a menu tile. */
+interface DialogElement {
+  /** Text drawn on it, without resource pack characters; its hover text when it has none */
+  label: string;
+  /** Hover text or tooltip lines */
+  lore: string[];
+  /** Slot of the dialog's window (`bot.currentWindow`) */
+  slot: number;
+  /** Index of the dialog button; missing for clickable text */
+  button?: number;
+}
+
+/**
+ * Server dialog (Minecraft 1.21.6+), such as a menu drawn with a resource pack. While one is
+ * open it is also `bot.currentWindow`: each element is a paper item named after its label, so
+ * `bot.items('Keys').click()` and other container code work on it.
+ */
+interface Dialog {
+  title: string;
+  /** Plain body text */
+  body: string;
+  elements: DialogElement[];
+  inputs: { key: string; type: string; label: string }[];
+  /** Whether this is still the open dialog */
+  readonly open: boolean;
+  /** Element by label (case-insensitive substring), regex (label or lore), predicate or slot. */
+  find(query: string | RegExp | number | ((element: DialogElement) => boolean)): DialogElement | undefined;
+  /**
+   * Clicks an element and waits for the server's answer (at most `timeout` ms, default 3000).
+   * Resolves with the dialog open afterwards, or null once it closed. `values` fill its inputs.
+   *
+   * @example
+   *   const next = await bot.dialog?.click('Keys');
+   */
+  click(
+    query: string | RegExp | number | DialogElement | ((element: DialogElement) => boolean),
+    options?: { values?: Record<string, string | number | boolean>; timeout?: number },
+  ): Promise<Dialog | null>;
+  /** Closes it like Escape does, when the server allows that. */
+  close(): void;
 }
 
 interface RecipeItem {
@@ -797,6 +842,8 @@ interface BotEvents {
   dismount: [vehicle: Entity];
   windowOpen: [window: Window];
   windowClose: [window: Window];
+  dialogOpen: [dialog: Dialog];
+  dialogClose: [];
   sleep: [];
   wake: [];
   experience: [];
@@ -1055,6 +1102,8 @@ interface MineflayerBot {
   quickBarSlot: number;
   inventory: Window;
   currentWindow: Window | null;
+  /** The open server dialog, or null. */
+  dialog: Dialog | null;
   targetDigBlock: Block | null;
   isSleeping: boolean;
   scoreboards: Record<string, ScoreBoard>;

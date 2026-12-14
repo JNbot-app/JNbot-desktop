@@ -41,9 +41,11 @@ const RUNTIME_MARKER = '.jnbot-installed';
 /**
  * One connection pool for every game download. Without it xmcl gives each file
  * its own pool, so a fresh install opens thousands of connections at once and
- * many of them time out or stall.
+ * many of them time out or stall. Created on first use so loading this module
+ * stays side-effect free (the mobile backend stubs @xmcl out).
  */
-const downloads = { dispatcher: getDefaultAgent() };
+let downloadOptions: { dispatcher: ReturnType<typeof getDefaultAgent> } | undefined;
+const downloads = () => (downloadOptions ??= { dispatcher: getDefaultAgent() });
 
 export interface JavaRuntime {
   javaPath: string;
@@ -74,10 +76,10 @@ class MinecraftInstaller {
     taskRunner?: TaskRunner,
   ): Promise<ResolvedVersion> {
     if (taskRunner) {
-      const task = installDependenciesTask(version, { ...downloads, prevalidSizeOnly: true });
+      const task = installDependenciesTask(version, { ...downloads(), prevalidSizeOnly: true });
       return await taskRunner.run(task, 'MC_INSTALL_PROGRESS');
     }
-    return await installDependencies(version, { ...downloads, prevalidSizeOnly: true });
+    return await installDependencies(version, { ...downloads(), prevalidSizeOnly: true });
   }
 
   static async installLabyModVersion(
@@ -94,7 +96,7 @@ class MinecraftInstaller {
       );
     }
 
-    const versionId = await installLaby4Mod(data, tag.tag, minecraftRoot, downloads);
+    const versionId = await installLaby4Mod(data, tag.tag, minecraftRoot, downloads());
     const parsedVersion = await Version.parse(minecraftRoot, versionId);
     await this.runInstallDependencies(parsedVersion, taskRunner);
     return versionId;
@@ -210,7 +212,7 @@ class MinecraftInstaller {
         version: data.version,
       },
       minecraftRoot,
-      { ...downloads, side: 'client' },
+      { ...downloads(), side: 'client' },
     );
     const parsedVersion = await Version.parse(minecraftRoot, versionId);
     await this.runInstallDependencies(parsedVersion, taskRunner);
@@ -383,7 +385,7 @@ class MinecraftInstaller {
     const destination = path.join(dir, component);
 
     for (let attempt = 1; ; attempt++) {
-      const task = installJavaRuntimeTask({ ...downloads, destination, manifest });
+      const task = installJavaRuntimeTask({ ...downloads(), destination, manifest });
       try {
         if (taskRunner) await taskRunner.run(task, 'MC_INSTALL_PROGRESS');
         else await task.startAndWait();

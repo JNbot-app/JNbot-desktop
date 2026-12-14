@@ -193,6 +193,8 @@ export const BOT_ACTIONS = [
   'closeWindow',
   'updateSign',
   'dialogAction',
+  'promptClick',
+  'promptTextures',
   'closePrompt',
   'renameItem',
   'setHotbar',

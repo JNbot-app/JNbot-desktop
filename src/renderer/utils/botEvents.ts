@@ -55,7 +55,7 @@ class BotEventsClient {
     botId: number,
     action: T,
     ...data: BotActionArgs[T]
-  ): Promise<BotActionReturns[T]> {
+  ): Promise<Awaited<BotActionReturns[T]>> {
     const bot = useSettingsStore
       .getState()
       .activeBots.find((activeBot) => activeBot.botId === botId);
@@ -66,7 +66,7 @@ class BotEventsClient {
       'BOT_ACTION',
       bot.MESSAGE_ADDRESS as any,
       { action, data },
-    ) as Promise<BotActionReturns[T]>;
+    ) as Promise<Awaited<BotActionReturns[T]>>;
   }
 }
 

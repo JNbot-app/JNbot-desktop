@@ -3,6 +3,9 @@
 const { Vec3 } = require('vec3');
 const nbt = require('prismarine-nbt');
 const { toChatLine } = require('./extensions/chatParts');
+const { toRuns } = require('./textRuns');
+const { createPackFonts } = require('./resourcePackFonts');
+const { attachDialogApi } = require('./dialogApi');
 const { mapToPng, MAP_SIZE } = require('./mapImage');
 const { prompt: askUser } = require('../compiler/scriptApi');
 
@@ -12,6 +15,9 @@ const MAP_PUBLISH_MS = 250;
 const CAPTCHA_WINDOW_MS = 60_000;
 // Wait for the map to finish drawing before showing it
 const CAPTCHA_SETTLE_MS = 1000;
+// Vanilla's default widths of dialog body text and buttons
+const BODY_WIDTH = 200;
+const BUTTON_WIDTH = 150;
 // Vanilla closes the sign editor beyond the block interaction range (4.5) + 4
 const SIGN_EDIT_RANGE = 8.5;
 const EYE_HEIGHT = 1.62;
@@ -60,16 +66,18 @@ function toNbt(value) {
 
 function attachScreenPrompts(bot, publish) {
   let prompt = null; // { kind: 'sign' | 'book' | 'dialog', ... }
-  let dialog = null; // Server-side half of an open dialog: actions, inputs, after_action
+  let dialog = null; // Server-side half of an open dialog: actions, text clicks, inputs, after_action
+  const packFonts = createPackFonts(bot);
   let signPlaced = false; // The open sign editor edits a real sign block, not a temporary one
   const dialogRegistry = []; // Synced `minecraft:dialog` registry, index = network id
   const maps = new Map(); // map id -> { colors, version }
   let mapImage = { id: null, version: -1, uri: null };
   let mapTimer = null;
   let ChatMessage;
+  const loadChat = () => (ChatMessage ??= require('prismarine-chat')(bot.registry));
 
   function toMessage(component) {
-    ChatMessage ??= require('prismarine-chat')(bot.registry);
+    loadChat();
     if (Array.isArray(component))
       return new ChatMessage({ text: '', extra: component });
     return new ChatMessage(component ?? '');
@@ -82,7 +90,10 @@ function attachScreenPrompts(bot, publish) {
 
   function setPrompt(next) {
     prompt = next;
-    if (next?.kind !== 'dialog') dialog = null;
+    if (next?.kind !== 'dialog') {
+      dialog = null;
+      dialogApi.update(null);
+    }
     publish();
   }
 
@@ -254,31 +265,43 @@ function attachScreenPrompts(bot, publish) {
       type === 'notice' || type === 'confirmation' ? null : d.exit_action;
     if (exit) buttons.push(exit);
     const inputs = list(d.inputs).map(normalizeInput).filter(Boolean);
+    const clicks = [];
+    const runOptions = {
+      ChatMessage: loadChat(),
+      language: bot.registry.language,
+      onClick: (event) => clicks.push(event) - 1,
+    };
+    const runs = (component) => toRuns(component ?? '', runOptions);
 
     dialog = {
       actions: buttons.map((button) => button.action),
+      clicks,
       escape: exit?.action,
       inputs: Object.fromEntries(
         list(d.inputs).map((input) => [input.key, input]),
       ),
       afterAction: d.after_action ?? 'close',
     };
-    prompt = {
+    const text = (component, width) => ({
+      text: chatLine(component),
+      runs: runs(component),
+      width: width ?? BODY_WIDTH,
+    });
+    const opened = {
       kind: 'dialog',
       title: ansi(d.title),
-      body: list(d.body).map((body) =>
-        stripNs(body.type) === 'item'
-          ? {
-              item: {
-                name: stripNs(body.item?.id),
-                count: body.item?.count ?? 1,
-              },
-              text: body.description
-                ? chatLine(body.description.contents ?? body.description)
-                : undefined,
-            }
-          : { text: chatLine(body.contents) },
-      ),
+      titleRuns: runs(d.title),
+      body: list(d.body).map((body) => {
+        if (stripNs(body.type) !== 'item') return text(body.contents, body.width);
+        const description = body.description?.contents ?? body.description;
+        return {
+          item: {
+            name: stripNs(body.item?.id),
+            count: body.item?.count ?? 1,
+          },
+          ...(description != null && text(description, body.description?.width)),
+        };
+      }),
       inputs,
       buttons: buttons.map((button) => {
         const actionType = stripNs(button.action?.type);
@@ -286,6 +309,8 @@ function attachScreenPrompts(bot, publish) {
           button.action?.url ?? button.action?.value ?? button.action?.command;
         return {
           label: ansi(button.label),
+          runs: runs(button.label),
+          width: button.width ?? BUTTON_WIDTH,
           tooltip: button.tooltip ? ansi(button.tooltip) : undefined,
           ...(CLIENT_ACTIONS.has(actionType) &&
             value != null && {
@@ -297,7 +322,40 @@ function attachScreenPrompts(bot, publish) {
         type === 'confirmation' ? 2 : type === 'notice' ? 1 : d.columns ?? 2,
       canEscape: !isFalse(d.can_close_with_escape),
     };
-    publish();
+    setPrompt(opened);
+    loadGlyphs(opened);
+  }
+
+  /**
+   * Resource pack glyphs arrive after the dialog opens (the pack may still be downloading).
+   * Plugins get the dialog once they are known: its parts are named by the text laid out on them.
+   */
+  async function loadGlyphs(opened) {
+    const all = [
+      opened.titleRuns,
+      ...opened.body.map((body) => body.runs ?? []),
+      ...opened.buttons.map((button) => button.runs),
+    ].flat();
+    let glyphs = null;
+    try {
+      glyphs = await packFonts.glyphs(all);
+    } catch (err) {
+      global.log?.(`Could not load resource pack fonts: ${err.message}`, 'warning');
+    }
+    if (prompt !== opened) return;
+    if (glyphs) setPrompt({ ...opened, glyphs });
+    dialogApi.update(prompt);
+  }
+
+  /** Click event in dialog text that the worker handles (custom actions, nested dialogs). */
+  function promptClick(index) {
+    const event = prompt?.kind === 'dialog' ? dialog.clicks[index] : null;
+    if (!event) return;
+    if (event.action === 'show_dialog') return openDialog(resolveDialog(event.dialog));
+    bot._client.write('custom_click_action', {
+      id: event.id,
+      nbt: event.payload == null ? undefined : toNbt(event.payload),
+    });
   }
 
   function onShowDialog({ dialog: holder }) {
@@ -481,7 +539,10 @@ function attachScreenPrompts(bot, publish) {
   };
   for (const [packet, listener] of Object.entries(listeners))
     bot._client.on(packet, listener);
-  bot.on('windowOpen', clear);
+  const dialogApi = attachDialogApi(bot, { dialogAction, promptClick, closePrompt });
+  // A container replaces the open screen; the window of a dialog is that dialog
+  const onWindowOpen = (window) => !window.dialog && clear();
+  bot.on('windowOpen', onWindowOpen);
   bot.on('respawn', clear);
   bot.on('physicsTickEnd', checkSign);
   bot.on('spawn', onSpawn);
@@ -490,7 +551,8 @@ function attachScreenPrompts(bot, publish) {
   function dispose() {
     for (const [packet, listener] of Object.entries(listeners))
       bot._client.removeListener(packet, listener);
-    bot.removeListener('windowOpen', clear);
+    bot.removeListener('windowOpen', onWindowOpen);
+    dialogApi.dispose();
     bot.removeListener('respawn', clear);
     bot.removeListener('physicsTickEnd', checkSign);
     bot.removeListener('spawn', onSpawn);
@@ -505,6 +567,8 @@ function attachScreenPrompts(bot, publish) {
     getMap,
     updateSign,
     dialogAction,
+    promptClick,
+    promptTextures: packFonts.textures,
     closePrompt,
     dispose,
   };

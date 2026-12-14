@@ -72,7 +72,10 @@ const wasmFreeMobilePlugin = {
     }));
     // The seed finder searches with WASM threads; phones cannot run it.
     build.onLoad({ filter: /src\/main\/src\/workers\/bot\/seedFinder\/cracker\.ts$/ }, () => ({
-      contents: `export const crack = () => { throw new Error('The seed finder is not available on mobile.'); };`,
+      contents: `const unavailable = () => { throw new Error('The seed finder is not available on mobile.'); };
+export const crack = unavailable;
+export const finish = unavailable;
+export const canFinish = () => false;`,
       loader: 'ts',
     }));
   },

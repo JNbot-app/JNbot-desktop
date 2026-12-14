@@ -1,0 +1,108 @@
+diff --git a/node_modules/prismarine-nbt/mutf8.js b/node_modules/prismarine-nbt/mutf8.js
+new file mode 100644
+index 0000000..f90ec51
+--- /dev/null
++++ b/node_modules/prismarine-nbt/mutf8.js
+@@ -0,0 +1,82 @@
++// Java NBT strings are "modified UTF-8": characters outside the BMP are two 3-byte
++// surrogates (not one 4-byte sequence) and NUL is C0 80. Plain UTF-8 turns those
++// into U+FFFD, which breaks resource pack glyphs in the supplementary private use area.
++const { PartialReadError } = require('protodef').utils
++
++const SPECIAL = /[\0\ud800-\udfff]/
++
++function decode (bytes) {
++  if (!bytes.includes(0xed) && !bytes.includes(0xc0)) return bytes.toString('utf8')
++  const units = []
++  for (let i = 0; i < bytes.length;) {
++    const b = bytes[i]
++    if (b < 0x80) {
++      units.push(b)
++      i++
++    } else if ((b & 0xe0) === 0xc0) {
++      units.push(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f))
++      i += 2
++    } else if ((b & 0xf0) === 0xe0) {
++      units.push(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f))
++      i += 3
++    } else {
++      // Standard 4-byte UTF-8 isn't valid here, but decode it rather than lose it
++      const cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f)
++      units.push(0xd7c0 + (cp >> 10), 0xdc00 + (cp & 0x3ff))
++      i += 4
++    }
++  }
++  let out = ''
++  for (let i = 0; i < units.length; i += 4096) out += String.fromCharCode(...units.slice(i, i + 4096))
++  return out
++}
++
++function byteLength (value) {
++  if (!SPECIAL.test(value)) return Buffer.byteLength(value, 'utf8')
++  let size = 0
++  for (let i = 0; i < value.length; i++) {
++    const c = value.charCodeAt(i)
++    size += c !== 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3
++  }
++  return size
++}
++
++function read (buffer, offset) {
++  if (offset + 2 > buffer.length) throw new PartialReadError()
++  const length = buffer.readUInt16BE(offset)
++  const end = offset + 2 + length
++  if (end > buffer.length) throw new PartialReadError()
++  return { value: decode(buffer.subarray(offset + 2, end)), size: 2 + length }
++}
++
++function write (value, buffer, offset) {
++  const length = byteLength(value)
++  buffer.writeUInt16BE(length, offset)
++  offset += 2
++  if (!SPECIAL.test(value)) return offset + buffer.write(value, offset, 'utf8')
++  for (let i = 0; i < value.length; i++) {
++    const c = value.charCodeAt(i)
++    if (c !== 0 && c < 0x80) {
++      buffer[offset++] = c
++    } else if (c < 0x800) {
++      buffer[offset++] = 0xc0 | (c >> 6)
++      buffer[offset++] = 0x80 | (c & 0x3f)
++    } else {
++      buffer[offset++] = 0xe0 | (c >> 12)
++      buffer[offset++] = 0x80 | ((c >> 6) & 0x3f)
++      buffer[offset++] = 0x80 | (c & 0x3f)
++    }
++  }
++  return offset
++}
++
++const sizeOf = (value) => 2 + byteLength(value)
++
++module.exports = {
++  interpret: { shortString: [read, write, sizeOf] },
++  compiler: {
++    Read: { shortString: ['native', read] },
++    Write: { shortString: ['native', write] },
++    SizeOf: { shortString: ['native', sizeOf] }
++  }
++}
+diff --git a/node_modules/prismarine-nbt/nbt.js b/node_modules/prismarine-nbt/nbt.js
+index 4c4f8af..3424773 100644
+--- a/node_modules/prismarine-nbt/nbt.js
++++ b/node_modules/prismarine-nbt/nbt.js
+@@ -17,6 +17,7 @@ function addTypesToCompiler (type, compiler) {
+     proto = leNbtJson
+   }
+   compiler.addTypesToCompile(JSON.parse(proto))
++  if (proto === beNbtJson) compiler.addTypes(require('./mutf8').compiler)
+ }
+ 
+ function addTypesToInterpreter (type, compiler) {
+@@ -29,6 +30,7 @@ function addTypesToInterpreter (type, compiler) {
+     proto = leNbtJson
+   }
+   compiler.addTypes(JSON.parse(proto))
++  if (proto === beNbtJson) compiler.addTypes(require('./mutf8').interpret)
+   compiler.types.nbtTagName = compiler.types.shortString
+ }
+ 

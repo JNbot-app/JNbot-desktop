@@ -68,6 +68,9 @@ export type PromptText =
   | string
   | { message: string; parts: { text: string; click?: { action: string; value: string }; hover?: string }[] };
 
+import type { McGlyphs, McRun } from 'common/mcText';
+export type { McGlyph, McGlyphs, McRun } from 'common/mcText';
+
 export type DialogInput = { key: string; label: string; showLabel: boolean } & (
   | { type: 'text'; initial: string; maxLength: number; multiline: boolean }
   | { type: 'boolean'; initial: boolean }
@@ -83,11 +86,20 @@ export type ScreenPrompt =
   | {
       kind: 'dialog';
       title: string;
-      body: { text?: PromptText; item?: { name: string; count: number } }[];
+      titleRuns: McRun[];
+      body: { text?: PromptText; runs?: McRun[]; width?: number; item?: { name: string; count: number } }[];
       inputs: DialogInput[];
-      buttons: { label: string; tooltip?: string; click?: { action: string; value: string } }[];
+      buttons: {
+        label: string;
+        runs: McRun[];
+        width: number;
+        tooltip?: string;
+        click?: { action: string; value: string };
+      }[];
       columns: number;
       canEscape: boolean;
+      /** Resource pack glyphs the text uses, once the pack is loaded */
+      glyphs?: McGlyphs;
     };
 
 export interface EditorBotContext {
@@ -116,6 +128,9 @@ export interface BotActions {
   closeWindow: () => void;
   updateSign: (lines: string[]) => void;
   dialogAction: (data: { button: number; values?: Record<string, DialogValue> }) => void;
+  promptClick: (index: number) => void;
+  /** PNG data URIs of resource pack glyph textures, by key */
+  promptTextures: (keys: string[]) => Promise<Record<string, string | null>>;
   closePrompt: () => void;
   renameItem: (name: string) => void;
   setHotbar: (hotbar: number) => Promise<void> | void;

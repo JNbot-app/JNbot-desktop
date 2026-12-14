@@ -21,6 +21,7 @@ let uuid
     // Adding the pack to a set by uuid
     latestUUID = data.uuid
     activeResourcePacks[uuid] = data.url
+    bot.resourcePacks.set(String(uuid), { url: data.url, hash: data.hash })
 
     bot.emit('resourcePack', data.url, uuid)
   })
@@ -29,10 +30,12 @@ let uuid
     // if uuid isn't provided remove all packs
     if (data.uuid === undefined) {
       activeResourcePacks = {}
+      bot.resourcePacks.clear()
     } else {
       // Try to remove uuid from set
       try {
         delete activeResourcePacks[new UUID(data.uuid)]
+        bot.resourcePacks.delete(String(new UUID(data.uuid)))
       } catch (error) {
         console.error('Tried to remove UUID but it was not in the active list.')
       }
@@ -42,6 +45,9 @@ let uuid
   bot._client.on('resource_pack_send', (data) => {
     latestUUID = data.uuid
     latestHash = data.hash
+    // Before 1.20.3 a new pack replaces the old one
+    bot.resourcePacks.clear()
+    bot.resourcePacks.set(data.url, { url: data.url, hash: data.hash })
     if (bot.supportFeature('resourcePackUsesUUID')) {
       uuid = new UUID(data.uuid)
       bot.emit('resourcePack', uuid, data.url)
@@ -71,6 +77,8 @@ let uuid
     })
   }
 
+  /** Packs the server asked for, oldest first: uuid (or url) -> { url, hash } */
+  bot.resourcePacks = new Map()
   bot.acceptResourcePack = acceptResourcePack
   bot.denyResourcePack = denyResourcePack
 }

@@ -458,8 +458,9 @@ const inject = (bot) => {
     }
   }
   async function setHotbar(data) {
-    if (!bot?.username || isNaN(data)) return;
-    bot.setQuickBarSlot(data - 1);
+    const slot = Number(data) - 1;
+    if (!bot?.username || !Number.isInteger(slot) || slot < 0 || slot > 8) return;
+    bot.setQuickBarSlot(slot);
   }
 
   function clearSelectedItem() {
@@ -1099,6 +1100,8 @@ const inject = (bot) => {
     closeWindow,
     updateSign: prompts.updateSign,
     dialogAction: prompts.dialogAction,
+    promptClick: prompts.promptClick,
+    promptTextures: prompts.promptTextures,
     closePrompt: prompts.closePrompt,
     renameItem,
     setHotbar,
