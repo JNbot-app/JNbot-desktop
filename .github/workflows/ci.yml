@@ -25,6 +25,16 @@ jobs:
           node-version-file: app/.nvmrc
       - run: npm install
         working-directory: app
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/native/seedcracker
+      - uses: taiki-e/install-action@wasm-pack
+      - name: Build seed finder (WASM)
+        working-directory: app/native/seedcracker
+        run: npm run build
       - name: Plugin reference is up to date
         working-directory: app
         run: npm run check:plugin-reference

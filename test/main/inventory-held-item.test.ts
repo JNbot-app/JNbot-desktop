@@ -27,6 +27,7 @@ function createBot(triggers: unknown[] = []) {
   global.settings = { triggers } as any;
   const bot = new EventEmitter() as any;
   bot.username = 'Tester';
+  bot.registry = require('prismarine-registry')('1.21.4');
   bot._client = new EventEmitter();
   bot.inventory = Object.assign(new EventEmitter(), {
     type: 'minecraft:inventory',
