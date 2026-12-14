@@ -28,6 +28,16 @@ const electronMockPlugin = {
   }
 };
 
+// Ink only loads react-devtools-core when DEV=true; stub it so the CLI bundle
+// neither needs nor imports it.
+const inkDevtoolsStubPlugin = {
+  name: 'ink-devtools-stub',
+  setup(build) {
+    build.onResolve({ filter: /^react-devtools-core$/ }, () => ({ path: 'stub', namespace: 'ink-devtools-stub' }));
+    build.onLoad({ filter: /.*/, namespace: 'ink-devtools-stub' }, () => ({ contents: 'export default {};', loader: 'js' }));
+  },
+};
+
 async function build() {
   const ctx = await esbuild.context({
     entryPoints: [
@@ -100,7 +110,7 @@ async function build() {
       'process.env.CLI_MODE': "'true'",
       ...buildSecrets,
     },
-    plugins: [electronMockPlugin, progress()],
+    plugins: [electronMockPlugin, inkDevtoolsStubPlugin, progress()],
   });
   await cliCtx.rebuild();
   copyNeedle(path.join(__dirname, '../release/app/dist/cli/cli'));
