@@ -2,7 +2,7 @@ import React, { Suspense, useState } from 'react';
 import { Badge, Menu, Skeleton, theme as antTheme } from 'antd';
 import BotHeader from './BotHeader';
 import { useBotSections, useUnreadChat } from './botSections';
-import { BotInfo, TabKey } from './types';
+import type { BotInfo, TabKey } from './types';
 
 interface BotTabsProps {
   selectedBot: BotInfo | null;

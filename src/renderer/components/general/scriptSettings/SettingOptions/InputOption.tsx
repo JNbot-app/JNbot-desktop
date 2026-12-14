@@ -1,6 +1,6 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Form, Input } from 'antd';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_Input,
 } from '../ScriptSettingsProps.d';

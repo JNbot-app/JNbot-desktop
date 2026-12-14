@@ -33,7 +33,8 @@ const packetThreadExtension = require('./extensions/packetThreadExtension.js');
  *  plugins installed.
  */
 // chunkCacheExtension must precede packetThreadExtension (see its header).
-const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension, worldExtension];
+const BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension, worldExtension];
+const PROXY_BOT_PLUGINS = [chunkCacheExtension, packetThreadExtension, usserPlugin, botActions, botProxy, transferItems, mouseExtension, abilitiesExtension, realisticMotionExtension, worldExtension];
 
 function nextBotId() {
   if (!workerData?.sharedArray) return 1;
@@ -566,10 +567,11 @@ function joinWithBot(botOptions, alt, joinOptions, botId) {
       const profileBotExtension = createBotExtension(workerData?.botExtension);
 
       bot.once('inject_allowed', () => {
+        const basePlugins = botOptions.__viaProxy ? PROXY_BOT_PLUGINS : BOT_PLUGINS;
         bot.loadPlugins(
           profileBotExtension
-            ? [...BOT_PLUGINS, profileBotExtension]
-            : BOT_PLUGINS,
+            ? [...basePlugins, profileBotExtension]
+            : basePlugins,
         );
 
         addPathFinder(bot);

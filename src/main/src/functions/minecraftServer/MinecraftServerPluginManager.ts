@@ -245,20 +245,7 @@ export default class MinecraftServerPluginManager {
         ...current.desiredRoots.filter((root) => root.projectId !== projectId),
         { projectId, versionId: rootVersion.id },
       ];
-      const desiredArtifacts = await this.resolveGraph(
-        server.version,
-        desiredRoots,
-      );
-      await this.prepareArtifacts(desiredArtifacts);
-      const next: PluginManifest = {
-        ...current,
-        desiredRoots,
-        desiredArtifacts,
-      };
-      if (server.running) await this.save(server, next);
-      else await this.apply(server, next);
-      this.onChanged(id);
-      return this.list(id);
+      return this.setRoots(id, server, current, desiredRoots);
     });
   }
 
@@ -271,20 +258,7 @@ export default class MinecraftServerPluginManager {
       );
       if (desiredRoots.length === current.desiredRoots.length)
         throw new Error('Only directly installed plugins can be removed');
-      const desiredArtifacts = await this.resolveGraph(
-        server.version,
-        desiredRoots,
-      );
-      await this.prepareArtifacts(desiredArtifacts);
-      const next: PluginManifest = {
-        ...current,
-        desiredRoots,
-        desiredArtifacts,
-      };
-      if (server.running) await this.save(server, next);
-      else await this.apply(server, next);
-      this.onChanged(id);
-      return this.list(id);
+      return this.setRoots(id, server, current, desiredRoots);
     });
   }
 
@@ -299,6 +273,22 @@ export default class MinecraftServerPluginManager {
       await this.apply(server, manifest);
       this.onChanged(id);
     });
+  }
+
+  /** Installs `desiredRoots` now, or once the running server stops. */
+  private async setRoots(
+    id: string,
+    server: PluginServer,
+    current: PluginManifest,
+    desiredRoots: PluginManifest['desiredRoots'],
+  ): Promise<MinecraftServerPlugin[]> {
+    const desiredArtifacts = await this.resolveGraph(server.version, desiredRoots);
+    await this.prepareArtifacts(desiredArtifacts);
+    const next: PluginManifest = { ...current, desiredRoots, desiredArtifacts };
+    if (server.running) await this.save(server, next);
+    else await this.apply(server, next);
+    this.onChanged(id);
+    return this.list(id);
   }
 
   forget(id: string) {

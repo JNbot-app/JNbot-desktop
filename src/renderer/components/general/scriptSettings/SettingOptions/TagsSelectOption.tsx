@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Form, Select, Typography } from 'antd';
 import { useSettingsStore, selectAltTags } from '../../../../redux/settings';
 import type {

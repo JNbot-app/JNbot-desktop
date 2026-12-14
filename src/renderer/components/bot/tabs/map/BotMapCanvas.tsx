@@ -4,7 +4,8 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
-import WorldMap, { MapEntity, MapMovement, MapPalette, MapPointer } from './WorldMapClass';
+import type { MapEntity, MapMovement, MapPalette, MapPointer } from './WorldMapClass';
+import WorldMap from './WorldMapClass';
 
 import botActionHandler from '../../botActionHandler';
 
@@ -83,7 +84,7 @@ const BotMapCanvas = forwardRef<BotMapCanvasRef, { version: string; palette: Map
       if (!canvasRef.current) return;
       const map = new WorldMap(canvasRef.current, version, palette);
       mapRef.current = map;
-      map.init();
+      map.init(botActionHandler('getMapBlockNames', {}, true) as Promise<(string | null)[]>);
 
       return () => {
         map.destroy();

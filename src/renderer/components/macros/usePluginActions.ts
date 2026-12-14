@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { SettingsState } from '../../redux/settings';
 import {
   PLUGINS_UI_STORAGE_KEY,
-  SettingsState,
   useSettingsStore,
   selectScripts,
   setPluginsUi,
@@ -14,7 +14,7 @@ import {
 import useAppApi from '../../hooks/useAppApi';
 import promptPublisherName from '../share/promptPublisherName';
 import type { MacroInfo } from '../../../main/src/types';
-import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
+import { usePanelActions } from '../other/botSideBar/SidePanelContextProvider';
 import { isPluginDisallowed } from '../../../common/profiles';
 import { useShares } from '../../redux/shares';
 import { SHARE_TAB, type SharePanelData } from '../other/botSideBar/panelTabs';
@@ -23,8 +23,7 @@ export type PluginView = 'details' | 'options';
 
 export const usePluginActions = () => {
   const navigate = useNavigate();
-  const scripts = useSettingsStore(selectScripts);
-  const { setPanel } = usePanelContext();
+  const { setPanel } = usePanelActions();
   const { message, modal } = useAppApi();
 
   return useMemo(() => {
@@ -83,7 +82,7 @@ export const usePluginActions = () => {
           message.info('This plugin is disabled by the active profile');
           return;
         }
-        await scripts.runPlugin(p);
+        await selectScripts(useSettingsStore.getState()).runPlugin(p);
       },
 
       editCode: (p: MacroInfo) =>
@@ -139,7 +138,7 @@ export const usePluginActions = () => {
 
       deletePlugin: async (p: MacroInfo) => {
         // Stop the plugin first if it's running.
-        scripts.stopByScriptId(p.pluginId);
+        selectScripts(useSettingsStore.getState()).stopByScriptId(p.pluginId);
         await window.ipcRenderer.get('DELETE_MACRO', p);
         removeMacro(p.pluginId);
         setPanel({ active: false, tab: 'logs' });
@@ -262,5 +261,5 @@ export const usePluginActions = () => {
         message.success(`Folder "${name}" created`);
       },
     };
-  }, [navigate, scripts, setPanel, message, modal]);
+  }, [navigate, setPanel, message, modal]);
 };

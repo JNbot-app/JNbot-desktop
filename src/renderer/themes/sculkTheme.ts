@@ -1,5 +1,5 @@
 import { theme } from 'antd';
-import { ThemeConfig } from 'antd/es/config-provider';
+import type { ThemeConfig } from 'antd/es/config-provider';
 
 /**
  * Neutral dark theme with charcoal surfaces, cool gray text, and a restrained

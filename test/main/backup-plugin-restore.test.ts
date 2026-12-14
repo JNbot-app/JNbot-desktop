@@ -24,36 +24,20 @@ describe('backup plugin restore', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it('restores usable plugins without waiting for a desktop trust dialog', async () => {
+  it('restores valid plugins without waiting for a trust dialog and skips corrupted entries', async () => {
     const corruptedPlugin = JSON.stringify({
-      info: macros.defaultPluginInfo({
-        pluginId: 'corrupted-plugin',
-        name: 'Corrupted plugin',
-        language: 'js',
-        scriptType: 'script',
-      }),
+      info: macros.defaultPluginInfo({ pluginId: 'corrupted-plugin', name: 'Corrupted', language: 'js', scriptType: 'script' }),
       code: { code: 'module.exports = false;' },
-      signature: {
-        algorithm: 'ed25519',
-        publicKey: 'not-a-public-key',
-        publisherName: 'Invalid',
-        signedAt: 'not-a-date',
-        value: 'not-a-signature',
-      },
+      signature: { algorithm: 'ed25519', publicKey: 'bad', publisherName: 'Invalid', signedAt: 'bad', value: 'bad' },
     });
     const plugin = JSON.stringify({
-      info: macros.defaultPluginInfo({
-        pluginId: 'restored-plugin',
-        name: 'Restored plugin',
-        language: 'js',
-        scriptType: 'script',
-      }),
+      info: macros.defaultPluginInfo({ pluginId: 'restored-plugin', name: 'Restored plugin', language: 'js', scriptType: 'script' }),
       code: { code: 'module.exports = true;' },
     });
 
     await expect(
       Promise.race([
-        macros.fromJSON(JSON.stringify(['not-json', corruptedPlugin, plugin]), 'restore'),
+        macros.fromJSON(JSON.stringify(['not-json', corruptedPlugin, plugin])),
         new Promise((_, reject) => setTimeout(() => reject(new Error('restore timed out')), 100)),
       ]),
     ).resolves.toBeUndefined();
@@ -62,84 +46,24 @@ describe('backup plugin restore', () => {
   });
 
   it('exports unsigned plugins for backup without requiring a publisher identity', () => {
-    const unsignedInfo = macros.defaultPluginInfo({
-      pluginId: 'script-runner',
-      name: 'Script Runner',
-      language: 'js',
-      scriptType: 'script',
-    });
-    fs.writeFileSync(
-      path.join(directory, '_script-runner.json'),
-      JSON.stringify(unsignedInfo),
-    );
-    fs.writeFileSync(
-      path.join(directory, 'script-runner.js'),
-      'module.exports = () => true;',
-    );
+    const unsignedInfo = macros.defaultPluginInfo({ pluginId: 'script-runner', name: 'Script Runner', language: 'js', scriptType: 'script' });
+    fs.writeFileSync(path.join(directory, '_script-runner.json'), JSON.stringify(unsignedInfo));
+    fs.writeFileSync(path.join(directory, 'script-runner.js'), 'module.exports = () => true;');
 
-    const exported = macros.toJSON({ allowUnsigned: true });
-    const parsed = JSON.parse(exported);
+    const parsed = JSON.parse(macros.toJSON({ allowUnsigned: true }));
     expect(parsed).toHaveLength(1);
-
-    const bundle = JSON.parse(parsed[0]);
-    expect(bundle.info.name).toBe('Script Runner');
-    expect(bundle.code).toEqual({ code: 'module.exports = () => true;' });
-    expect(bundle.signature).toBeUndefined();
+    expect(JSON.parse(parsed[0])).toMatchObject({
+      info: { name: 'Script Runner' },
+      code: { code: 'module.exports = () => true;' },
+    });
+    expect(JSON.parse(parsed[0]).signature).toBeUndefined();
   });
 
-  it('defaults fromJSON to restore policy without requiring explicit arguments', async () => {
+  it('CloudStorage backs up and restores bundled profile scripts and plugins without a trust dialog', async () => {
     const plugin = JSON.stringify({
-      info: macros.defaultPluginInfo({
-        pluginId: 'default-restored-plugin',
-        name: 'Default Restored',
-        language: 'js',
-        scriptType: 'script',
-      }),
+      info: macros.defaultPluginInfo({ pluginId: 'cloud-restored', name: 'Cloud Restored', language: 'js', scriptType: 'script' }),
       code: { code: 'module.exports = true;' },
     });
-
-    await expect(
-      Promise.race([
-        macros.fromJSON(JSON.stringify([plugin])),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('restore timed out')), 100)),
-      ]),
-    ).resolves.toBeUndefined();
-    expect(macros.findPlugin('default-restored-plugin')?.name).toBe('Default Restored');
-  });
-
-  it('restores plugins via CloudStorage restorePayload without desktop trust dialog', async () => {
-    const plugin = JSON.stringify({
-      info: macros.defaultPluginInfo({
-        pluginId: 'cloud-restored-plugin',
-        name: 'Cloud Restored',
-        language: 'js',
-        scriptType: 'script',
-      }),
-      code: { code: 'module.exports = true;' },
-    });
-
-    const mockSettings = { fromJSON: jest.fn() };
-    const CloudStorage = (await import('../../src/main/src/functions/storage/CloudStorage')).default;
-    const storage = new CloudStorage({ settings: mockSettings, macros } as any);
-
-    await expect(
-      Promise.race([
-        (storage as any).restorePayload({
-          version: 4,
-          uid: 'test-user',
-          createdAt: Date.now(),
-          settingsJson: '{}',
-          pluginsJson: JSON.stringify([plugin]),
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('restorePayload timed out')), 100)),
-      ]),
-    ).resolves.toBeUndefined();
-
-    expect(mockSettings.fromJSON).toHaveBeenCalledWith('{}');
-    expect(macros.findPlugin('cloud-restored-plugin')?.name).toBe('Cloud Restored');
-  });
-
-  it('includes bundled profile scripts in backup payload and restores them before settings', async () => {
     const profile = { id: 'portable', data: {}, scripts: [] };
     const bundled = { ...profile, scriptBundles: [{ scriptId: 'script', info: {}, codeObf: 'bytes' }] };
     const profiles = {
@@ -151,7 +75,6 @@ describe('backup plugin restore', () => {
       fromJSON: jest.fn(() => true),
       profiles,
     };
-    const macros = { toJSON: jest.fn(() => '[]'), fromJSON: jest.fn(async () => undefined) };
     const CloudStorage = (await import('../../src/main/src/functions/storage/CloudStorage')).default;
     const shares = { state: () => ({ installed: {} }), restoreInstalled: jest.fn() };
     const storage = new CloudStorage({ settings, macros, clientEvents: { shares } } as any);
@@ -161,8 +84,15 @@ describe('backup plugin restore', () => {
     expect(JSON.parse(backup.settingsJson).profiles[0].scriptBundles).toEqual(bundled.scriptBundles);
     expect(JSON.stringify(backup)).not.toContain('recordings');
 
-    await (storage as any).restorePayload(backup);
+    backup.pluginsJson = JSON.stringify([plugin]);
+    await expect(
+      Promise.race([
+        (storage as any).restorePayload(backup),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('restorePayload timed out')), 100)),
+      ]),
+    ).resolves.toBeUndefined();
     expect(profiles.restoreBackupProfile).toHaveBeenCalledWith(bundled);
     expect(JSON.parse(settings.fromJSON.mock.calls[0][0]).profiles).toEqual([profile]);
+    expect(macros.findPlugin('cloud-restored')?.name).toBe('Cloud Restored');
   });
 });

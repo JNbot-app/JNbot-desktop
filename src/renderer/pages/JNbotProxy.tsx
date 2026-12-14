@@ -10,7 +10,7 @@ import {
   selectScripts,
   selectJNbotProxyInfo,
 } from '../redux/settings';
-import { ProxyInfo } from '../../common/types/proxyApi';
+import type { ProxyInfo } from '../../common/types/proxyApi';
 
 const JNbotProxy: React.FC = () => {
   const { token } = theme.useToken();

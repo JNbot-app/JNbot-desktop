@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Button, Modal, Typography, Space, Card } from 'antd';
 import { useSettingsStore, selectTutorial } from '../../redux/settings';
-import { CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import AddAltsTour from './appTours/AddAltsTour';
 
 export enum Tutorials {

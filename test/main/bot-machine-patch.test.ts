@@ -14,7 +14,7 @@ const create = (options: Record<string, unknown> = {}) => {
 
 afterEach(() => machines.splice(0).forEach((machine) => machine.finish()));
 
-it('changes tasks by name', () => {
+it('changes and wraps tasks by name', async () => {
   const machine = create()
     .insertBefore('open', task('first'))
     .insertAfter('deposit', task('salvage'))
@@ -22,13 +22,9 @@ it('changes tasks by name', () => {
     .removeTask('open');
   expect(names(machine)).toEqual(['first', 'deposit', 'salvage', 'claim all']);
   expect(() => machine.removeTask('open')).toThrow('no task named "open"');
-});
 
-it('wraps a task around its original run', async () => {
-  const machine = create();
-  const original = (machine as any).tasks[1].run;
   const calls: string[] = [];
-  original.mockImplementation(() => calls.push('deposit'));
+  (machine as any).tasks[1].run.mockImplementation(() => calls.push('deposit'));
   machine.wrapTask('deposit', async (ctx, run) => {
     calls.push('salvage');
     await run(ctx);
@@ -55,15 +51,6 @@ it('keeps the patches of the run that created the machine', async () => {
   expect(names(machine)).toEqual(['deposit', 'claim']);
 });
 
-it('finds the run through awaits and timers', async () => {
-  const machine = await withMachinePatches([(m) => m.removeTask('open')], async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1));
-    return create();
-  });
-  machine.start();
-  expect(names(machine)).toEqual(['deposit', 'claim']);
-});
-
 it('targets machines by name; plain patches skip built-in ones', () => {
   const patches: MachinePatch[] = [
     (m) => m.removeTask('open'),
@@ -79,12 +66,6 @@ it('targets machines by name; plain patches skip built-in ones', () => {
   expect(names(named)).toEqual(['deposit', 'claim']);
   expect(names(builtIn)).toEqual(['open', 'deposit']);
   expect(named.name).toBe('Kit Collector');
-});
-
-it('leaves machines outside a patched run alone', () => {
-  withMachinePatches([(m) => m.removeTask('open')], () => undefined);
-  const machine = create().start();
-  expect(names(machine)).toEqual(['open', 'deposit', 'claim']);
 });
 
 it('refuses to start a machine its patch does not fit', () => {

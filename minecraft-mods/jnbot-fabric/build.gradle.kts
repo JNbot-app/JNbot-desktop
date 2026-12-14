@@ -32,6 +32,17 @@ loom {
   }
 }
 
+// Client game tests (src/gametest) run the real game; they are not part of the mod jar.
+fabricApi {
+  configureTests {
+    createSourceSet = true
+    modId = "jnbot-gametest"
+    enableGameTests = false
+    enableClientGameTests = true
+    eula = false
+  }
+}
+
 java {
   sourceCompatibility = requiredJava
   targetCompatibility = requiredJava

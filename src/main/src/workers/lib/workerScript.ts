@@ -14,7 +14,7 @@ import { workerData as workerData_ } from 'worker_threads';
 import McClient from './WorkerMcClient';
 import McServer from './WorkerMcServer';
 import assert from 'node:assert';
-import { OptionErrorOptions } from '../compiler/scriptApi';
+import type { OptionErrorOptions } from '../compiler/scriptApi';
 import { WorkerMessenger } from './WorkerMessenger';
 import type {
   Address,
@@ -157,7 +157,7 @@ export class WorkerScript {
 
   getMcClient(clientId: string) {
     assert(typeof clientId === 'string', 'clientId must be a string');
-    return new McClient(clientId);
+    return McClient.get(this, clientId);
   }
 
   getMcClients() {
@@ -168,7 +168,7 @@ export class WorkerScript {
 
   getMcServer(serverId: string) {
     assert(typeof serverId === 'string', 'serverId must be a string');
-    return new McServer(serverId);
+    return McServer.get(this, serverId);
   }
 
   getMcServers() {

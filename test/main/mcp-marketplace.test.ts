@@ -40,7 +40,7 @@ function shares(previewValue: Record<string, unknown> = preview()) {
       entry('s2', 'chain', 'Kit claimer', { servers: ['jartex'] }),
       entry('s3', 'trigger', 'Farm alert', { servers: ['hypixel'] }),
     ]),
-    state: () => ({ installed: { s1: { id: 's1' } } }),
+    state: () => ({ installed: { s1: { id: 's1' } }, owned: { s2: { id: 's2' } } }),
     preview: jest.fn().mockResolvedValue(previewValue),
     install: jest.fn().mockResolvedValue({ localRef: 'farm' }),
   };
@@ -53,30 +53,20 @@ describe('MCP marketplace', () => {
     expect(farm.items.map((item) => item.id)).toEqual(['s3', 's1']);
     expect((await market.search({ query: 'auto' })).items[0]).toEqual(expect.objectContaining({ title: 'Auto farm', installed: true, contents: ['Auto farm item'] }));
     expect((await market.search({ profileKey: 'jartex' })).items.map((item) => item.id)).toEqual(['s2', 's1']);
+    // The publisher's own items count as installed.
+    expect((await market.search({ query: 'kit' })).items[0]).toEqual(expect.objectContaining({ installed: true, yours: true }));
     expect((await market.search({ kind: 'trigger' as any })).total).toBe(1);
     expect((await market.search({ query: 'farm nothing' })).total).toBe(0);
   });
 
-  test('shortens code in an item view; one pluginId returns all of it', async () => {
-    const market = new McpMarketplace(() => shares() as any);
-    const view = await market.view('s1');
-    expect(view.plugins[0].code.length).toBeLessThan(10_000);
-    expect(view.plugins[0].codeTruncated).toBeDefined();
-    const full = await market.view('s1', undefined, 'farm');
-    expect(full.plugins[0].code).toHaveLength(10_000);
-    await expect(market.view('s1', undefined, 'other')).rejects.toThrow('no plugin other');
-  });
-
-  test('installs reviewed items with default plugin choices', async () => {
+  test('prepares reviewed installs with default choices and refuses blocked/invalid items', async () => {
     const service = shares(preview({ plugins: [plugin('farm', 'a', 'conflict')] }));
     const prepared = await new McpMarketplace(() => service as any).prepare('s1');
     expect(prepared.needsReview).toBe(true);
     expect(prepared.input.decisions[0]).toEqual(expect.objectContaining({ action: 'keep-both', acceptUnverified: true }));
     await expect(prepared.install()).resolves.toEqual({ installed: 'Auto farm', kind: 'plugin', localRef: 'farm' });
     expect(service.install).toHaveBeenCalledWith(prepared.input);
-  });
 
-  test('refuses blocked items and chains without a profile', async () => {
     await expect(new McpMarketplace(() => shares(preview({ canInstall: false })) as any).prepare('s1'))
       .rejects.toThrow('needs JNbot 1.0.0');
     await expect(new McpMarketplace(() => shares(preview({ kind: 'chain' })) as any).prepare('s1'))

@@ -62,6 +62,7 @@ jest.mock('mineflayer', () => ({
 
 describe('bot join timeout', () => {
   beforeEach(() => {
+    Atomics.store(sharedArray, 0, 0);
     mockCreatedBot = null;
     global.sharedSettings = { alts: [] } as any;
     global.appSettings = {} as any;
@@ -108,27 +109,20 @@ describe('bot join timeout', () => {
     );
   });
 
-  test('successful spawn clears timeout and completes join', async () => {
+  test('allocates valid botId in 1..8191 range even after counter wraps', async () => {
+    Atomics.store(sharedArray, 0, 8191 * 2 + 5);
     const joinServer = require('../../src/main/src/workers/bot/join');
     const joinPromise = joinServer(
-      { username: 'spawn_success_bot' },
-      { joinServerTimeout: 100, retryOnLoginFail: false, joinGamemode: false, login: false },
+      { username: 'wrap_test_bot' },
+      { joinGamemode: false, login: false, resolveOnSpawn: true },
     );
 
-    // Simulate connect then spawn
-    setTimeout(() => {
-      mockCreatedBot.emit('connect');
-      setTimeout(() => {
-        mockCreatedBot.emit('spawn');
-      }, 10);
-    }, 10);
-
+    setImmediate(() => mockCreatedBot?.emit('spawn'));
     const result = await joinPromise;
+
     expect(result).not.toBeNull();
-    expect(global.log).not.toHaveBeenCalledWith(
-      expect.stringContaining('join timeout'),
-      'warning',
-    );
+    expect(mockCreatedBot.botId).toBeGreaterThanOrEqual(1);
+    expect(mockCreatedBot.botId).toBeLessThanOrEqual(8191);
   });
 
   test('delayed requestForBotJoin completes join without premature timeout', async () => {

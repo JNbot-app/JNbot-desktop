@@ -1,5 +1,6 @@
-import { AppSettings, JNdata, ServerTypes } from '../main/src/types';
-import PeerSocket from './extra/peer2peer/PeerSocket';
+import type { JNdata } from '../main/src/types';
+import { AppSettings, ServerTypes } from '../main/src/types';
+import type PeerSocket from './extra/peer2peer/PeerSocket';
 import type {
   Address,
   BroadcastTarget,

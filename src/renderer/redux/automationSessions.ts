@@ -10,10 +10,21 @@ export const useAutomationSessions = create<{
   sessions: Record<string, AutomationSessionStatus>;
 }>(() => ({ sessions: {} }));
 
+const MAX_ENDED_SESSIONS = 50;
+
 const upsert = (status: AutomationSessionStatus) =>
-  useAutomationSessions.setState((state) => ({
-    sessions: { ...state.sessions, [status.sessionId]: status },
-  }));
+  useAutomationSessions.setState((state) => {
+    const sessions = { ...state.sessions, [status.sessionId]: status };
+    const endedIds = Object.keys(sessions).filter(
+      (id) => !isActiveSession(sessions[id]),
+    );
+    if (endedIds.length > MAX_ENDED_SESSIONS) {
+      for (const id of endedIds.slice(0, endedIds.length - MAX_ENDED_SESSIONS)) {
+        delete sessions[id];
+      }
+    }
+    return { sessions };
+  });
 
 let initialized = false;
 /** Loads the current sessions and keeps them in sync; safe to call repeatedly. */

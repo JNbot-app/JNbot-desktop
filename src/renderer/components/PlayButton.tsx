@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useSettingsStore, selectScripts } from '../redux/settings';
 import { Button } from 'antd';
 import { PlayCircleOutlined, StopOutlined } from '@ant-design/icons';
-import { MacroInfo } from '../../main/src/types';
+import type { MacroInfo } from '../../main/src/types';
 
 interface PlayButtonProps {
   code?: React.RefObject<any>;

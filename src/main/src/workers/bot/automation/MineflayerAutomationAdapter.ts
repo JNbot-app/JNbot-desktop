@@ -406,14 +406,16 @@ export default class MineflayerAutomationAdapter implements AutomationTargetAdap
     });
   }
 
+  private itemFactory: any;
+
   private clickWindow(slot: number, button: number, mode: number): void {
     const window = this.bot.currentWindow || this.bot.inventory;
     if (!window) return;
 
-    const Item = require('prismarine-item')(this.bot.registry);
+    const Item = (this.itemFactory ??= require('prismarine-item')(this.bot.registry));
     let changedSlots: any[] = [];
     if (mode >= 0 && mode <= 4) {
-      const oldSlots = JSON.parse(JSON.stringify(window.slots));
+      const oldSlots = window.slots.map((item: any) => (item ? { ...item } : item));
       // prismarine-windows reads `item` although its Click type omits it.
       const click = { slot, mouseButton: button, mode, item: slot === -999 ? null : window.slots[slot] };
       window.acceptClick(click, this.bot.game.gameMode === 'creative' ? 1 : 0);

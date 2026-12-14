@@ -1,6 +1,7 @@
 import { Button, Flex, Typography, theme } from 'antd';
 import { CheckOutlined, UserAddOutlined } from '@ant-design/icons';
 import IntroStepHeader from './IntroStepHeader';
+import IntroModeChoice from './IntroModeChoice';
 import { GETTING_STARTED_STEPS } from './useGettingStarted';
 import { useSettingsStore, selectActiveServerId, selectJNdata } from '../../redux/settings';
 
@@ -22,8 +23,10 @@ const IntroReadyStep = ({ onAddAlt, onExplore }: IntroReadyStepProps) => {
       <IntroStepHeader
         icon={<CheckOutlined />}
         title={`${serverName ?? 'Your server'} is ready`}
-        subtitle="Three quick steps left. A checklist keeps track of them for you."
+        subtitle="Three quick steps left. First, pick how JNbot should look."
       />
+
+      <IntroModeChoice />
 
       <Flex vertical gap={token.marginSM}>
         {GETTING_STARTED_STEPS.map((step, index) => (

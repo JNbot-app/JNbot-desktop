@@ -66,12 +66,13 @@ test('constrained log-probability renormalises over grammar-valid tokens', () =>
   expect(constrainedLogProbability(logits, 0, -1e-5, never)).toBe(-1e-5);
 });
 
-test('low-probability calls are withheld and stay reviewable', () => {
+test('gates calls by confidence, request grounding, negation and deduplication', () => {
   const sale = call({ item: 'sword' });
-  const low = gateCalls([sale], TOOLS, 'sell my sword', {
-    callProbabilities: [CALL_PROBABILITY_FLOOR - 0.01],
-  });
-  expect(low).toEqual({
+  expect(
+    gateCalls([sale], TOOLS, 'sell my sword', {
+      callProbabilities: [CALL_PROBABILITY_FLOOR - 0.01],
+    }),
+  ).toEqual({
     calls: [],
     suppressedCalls: [{ ...sale, reason: 'low_confidence' }],
   });
@@ -83,22 +84,18 @@ test('low-probability calls are withheld and stay reviewable', () => {
   expect(
     gateCalls([sale], TOOLS, 'sell my sword', { headConfidence: 0.05 }).calls,
   ).toEqual([]);
-});
-
-test('values must come from the request', () => {
-  // A required value absent from the request withholds the call.
+  // Required ungrounded value withholds; optional ungrounded values are stripped.
   expect(
     gateCalls([call({ item: 'shield' })], TOOLS, 'sell my sword')
       .suppressedCalls[0].reason,
   ).toBe('ungrounded');
-  // Optional values absent from the request are dropped; numbers need a quantity.
   expect(
     gateCalls(
       [call({ item: 'sword', note: '$150', price: 3, mode: 'constructor' })],
       TOOLS,
       'sell my sword',
     ).calls,
-  ).toEqual([call({ item: 'sword' })]);
+  ).toEqual([sale]);
   expect(
     gateCalls(
       [call({ item: 'sword', price: 3, mode: 'on' })],
@@ -106,13 +103,8 @@ test('values must come from the request', () => {
       'sell my sword for three gold, turn it on',
     ).calls,
   ).toEqual([call({ item: 'sword', price: 3, mode: 'on' })]);
-});
-
-test('negated requests are withheld and duplicates removed', () => {
   expect(
-    gateCalls([call({ item: 'sword' })], TOOLS, "don't sell my sword")
-      .suppressedCalls[0].reason,
+    gateCalls([sale], TOOLS, "don't sell my sword").suppressedCalls[0].reason,
   ).toBe('negated');
-  const sale = call({ item: 'sword' });
   expect(gateCalls([sale, sale], TOOLS, 'sell my sword').calls).toEqual([sale]);
 });

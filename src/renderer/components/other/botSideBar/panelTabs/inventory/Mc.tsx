@@ -1,4 +1,5 @@
-import React, { memo, CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
+import React, { memo } from 'react';
 import PropTypes from 'prop-types';
 import AnsiText from '../../../../common/AnsiText';
 

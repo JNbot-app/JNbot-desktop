@@ -1,7 +1,8 @@
 import React from 'react';
-import { Typography, theme as antTheme } from 'antd';
+import { Collapse, Typography, theme as antTheme } from 'antd';
 import BotVitals from '../BotVitals';
-import { BotInfo } from '../types';
+import SeedFinder from '../SeedFinder';
+import type { BotInfo } from '../types';
 import useBotInfo from '../useBotInfo';
 
 interface InfoProps {
@@ -105,6 +106,13 @@ const Info: React.FC<InfoProps> = ({ selectedBot, small }) => {
           <Field key={f.label} label={f.label} value={f.value} />
         ))}
       </div>
+      {/* Closing it only stops the updates: the seed finder runs from its Start button until stopped. */}
+      <Collapse
+        ghost
+        destroyOnHidden
+        style={{ marginTop: 16, marginInline: -16 }}
+        items={[{ key: 'seed', label: 'World seed', children: <SeedFinder selectedBot={selectedBot} /> }]}
+      />
     </div>
   );
 };

@@ -1,5 +1,7 @@
-import { ConfigProvider, ThemeConfig } from "antd"
-import { FC, PropsWithChildren, useMemo } from "react"
+import type { ThemeConfig } from "antd";
+import { ConfigProvider } from "antd"
+import type { FC, PropsWithChildren} from "react";
+import { useEffect, useMemo } from "react"
 
 
 import { lightTheme } from "../../themes/lightTheme"
@@ -9,12 +11,13 @@ import useApp from "../../hooks/useApp"
 import frFR from 'antd/locale/fr_FR';
 import nlNL from 'antd/locale/nl_NL';
 import enUS from 'antd/locale/en_US';
-import { Language } from "../../providers/AppProvider";
+import { Language, applyThemeClass } from "../../providers/AppProvider";
 import { obsidianTheme } from "../../themes/obsidianPurpleTheme";
 import { nightTheme } from "../../themes/nightTheme";
 import { goldTheme } from "../../themes/goldTheme";
 import { sculkTheme } from "../../themes/sculkTheme";
 import { basaltTheme } from "../../themes/basaltTheme";
+import { graphiteTheme } from "../../themes/graphiteTheme";
 import { Themes } from "common/CommonEnums";
 import { withSharedTheme } from "../../themes/sharedTheme";
 import { selectAppSettings, useSettingsStore } from "../../redux/settings";
@@ -34,6 +37,7 @@ const rawThemes: Record<Themes, ThemeConfig> = {
   [Themes.GOLD]: goldTheme,
   [Themes.SCULK]: sculkTheme,
   [Themes.BASALT]: basaltTheme,
+  [Themes.GRAPHITE]: graphiteTheme,
 }
 
 // Full-screen backdrop blur is costly to repaint while the modal animates
@@ -47,7 +51,9 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
   const { theme, language } = useApp()
   const appSettings = useSettingsStore(selectAppSettings)
 
-  const selectedTheme = appThemes[theme] ?? appThemes[Themes.NIGHT]
+  // Simple mode has one look; the full app keeps the user's theme.
+  const shown = appSettings?.simpleMode ? Themes.GRAPHITE : theme
+  const selectedTheme = appThemes[shown] ?? appThemes[Themes.NIGHT]
   const locale = i18n_locale[language] ?? i18n_locale[Language.EN]
   const reduceMotion = Boolean(appSettings?.reduceMotion)
 
@@ -57,7 +63,12 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
       theme = {...theme, token: {...theme.token, motion: !reduceMotion}}
     }
     return theme
-  }, [reduceMotion, theme, selectedTheme])
+  }, [reduceMotion, selectedTheme])
+
+  useEffect(() => applyThemeClass(shown), [shown])
+  useEffect(() => {
+    document.body.classList.toggle('reduce-motion', reduceMotion)
+  }, [reduceMotion])
 
 
   return (

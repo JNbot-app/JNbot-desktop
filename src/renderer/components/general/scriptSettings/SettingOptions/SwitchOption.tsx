@@ -1,6 +1,6 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Tooltip, Switch, Form } from 'antd';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_Switch,
 } from '../ScriptSettingsProps.d';

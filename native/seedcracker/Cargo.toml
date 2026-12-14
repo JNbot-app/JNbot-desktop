@@ -1,0 +1,29 @@
+[package]
+name = "seedcracker"
+version = "0.1.0"
+edition = "2021"
+description = "Finds a Minecraft Java world seed from what a bot sees: nether bedrock, structures and the hashed seed. Compiled to WebAssembly."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# LLVM (opt-level=3, LTO) already optimizes the WASM; wasm-opt aggressively inlines #[inline(never)]
+# helpers into giant functions that stall V8 TurboFan tier-up for >1s per worker thread.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

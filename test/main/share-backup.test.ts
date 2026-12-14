@@ -45,7 +45,7 @@ function device(profiles: string[]) {
 }
 
 describe('installed shares in backups', () => {
-  it('carries installs to the importing device, so it shows them as installed', async () => {
+  it('carries installs across devices and drops ones whose item is missing locally', async () => {
     const desktop = device(['pika']);
     desktop.shares.restoreInstalled({ AAAAAAAAAA: installedProfile('AAAAAAAAAA', 'pika') });
     const phone = device(['pika']);
@@ -55,12 +55,10 @@ describe('installed shares in backups', () => {
 
     expect(phone.shares.state().installed.AAAAAAAAAA?.localRef).toBe('pika');
     expect(phone.publish).toHaveBeenCalled();
-  });
 
-  it('drops restored installs whose item is not on this device', () => {
-    const phone = device([]);
-    phone.shares.restoreInstalled({ AAAAAAAAAA: installedProfile('AAAAAAAAAA', 'pika') });
-    expect(phone.shares.state().installed).toEqual({});
+    const empty = device([]);
+    empty.shares.restoreInstalled({ AAAAAAAAAA: installedProfile('AAAAAAAAAA', 'pika') });
+    expect(empty.shares.state().installed).toEqual({});
   });
 
   it('keeps installs when importing a backup made before they were included', async () => {

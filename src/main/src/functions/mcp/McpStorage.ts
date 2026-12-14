@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../storage/PortableWrites';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { app } from 'electron';
 
@@ -120,16 +121,7 @@ export class McpStorage {
   }
 
   private writeConfiguration(): void {
-    const temporary = `${this.configurationPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(this.configuration), {
-      mode: 0o600,
-    });
-    fs.renameSync(temporary, this.configurationPath);
-    try {
-      fs.chmodSync(this.configurationPath, 0o600);
-    } catch {
-      // Windows relies on the user's AppData ACLs.
-    }
+    writeFileAtomic(this.configurationPath, JSON.stringify(this.configuration), 0o600);
   }
 
   close(): void {

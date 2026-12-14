@@ -1,4 +1,5 @@
-import { FC, useState } from 'react';
+import type { FC } from 'react';
+import { useState } from 'react';
 import { Button, Dropdown, Space, Tooltip } from 'antd';
 import type { ButtonProps } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';

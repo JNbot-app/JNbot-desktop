@@ -1,4 +1,4 @@
-import { Bot } from '../workerTypes';
+import type { Bot } from '../workerTypes';
 import workerScript from './workerScript';
 
 type JoinResponse = {

@@ -5,7 +5,7 @@ import type {
 import type BotSession from './bot/BotSession';
 import type { BotPluginExtensions } from 'common/types/pluginApi';
 import type { BotMessenger } from './lib/BotMessenger';
-import { SettingsObj, SharedSettings } from '../types';
+import type { SettingsObj, SharedSettings } from '../types';
 import type {
   AutomationDocument,
   AutomationReplayOptions,
@@ -68,6 +68,9 @@ export type PromptText =
   | string
   | { message: string; parts: { text: string; click?: { action: string; value: string }; hover?: string }[] };
 
+import type { McGlyphs, McRun } from 'common/mcText';
+export type { McGlyph, McGlyphs, McRun } from 'common/mcText';
+
 export type DialogInput = { key: string; label: string; showLabel: boolean } & (
   | { type: 'text'; initial: string; maxLength: number; multiline: boolean }
   | { type: 'boolean'; initial: boolean }
@@ -83,11 +86,20 @@ export type ScreenPrompt =
   | {
       kind: 'dialog';
       title: string;
-      body: { text?: PromptText; item?: { name: string; count: number } }[];
+      titleRuns: McRun[];
+      body: { text?: PromptText; runs?: McRun[]; width?: number; item?: { name: string; count: number } }[];
       inputs: DialogInput[];
-      buttons: { label: string; tooltip?: string; click?: { action: string; value: string } }[];
+      buttons: {
+        label: string;
+        runs: McRun[];
+        width: number;
+        tooltip?: string;
+        click?: { action: string; value: string };
+      }[];
       columns: number;
       canEscape: boolean;
+      /** Resource pack glyphs the text uses, once the pack is loaded */
+      glyphs?: McGlyphs;
     };
 
 export interface EditorBotContext {
@@ -116,6 +128,9 @@ export interface BotActions {
   closeWindow: () => void;
   updateSign: (lines: string[]) => void;
   dialogAction: (data: { button: number; values?: Record<string, DialogValue> }) => void;
+  promptClick: (index: number) => void;
+  /** PNG data URIs of resource pack glyph textures, by key */
+  promptTextures: (keys: string[]) => Promise<Record<string, string | null>>;
   closePrompt: () => void;
   renameItem: (name: string) => void;
   setHotbar: (hotbar: number) => Promise<void> | void;
@@ -127,6 +142,8 @@ export interface BotActions {
   }) => void;
   tossItems: (count?: number) => Promise<void>;
   activateItem: () => Promise<void>;
+  /** Clicks, presses or releases a mouse button; returns which buttons are held. */
+  mouse: (data?: { button: 'left' | 'right'; mode: 'click' | 'press' | 'release' }) => { left: boolean; right: boolean };
   toggleMovement: (
     movement:
       | 'forward'
@@ -148,6 +165,17 @@ export interface BotActions {
   login: () => Promise<void>;
   triggersPacket: () => void;
   testTrigger: (id: string) => boolean;
+  /** Starts reading chunks for the seed finder; its state goes out on `seed-finder`. */
+  startSeedFinder: () => void;
+  /** Searches the world seed from what the bot saw so far. */
+  findSeed: () => Promise<string[]>;
+  /** Stops the search, but keeps reading chunks. */
+  stopSeedFinder: () => void;
+  /** Stops the seed finder and forgets what it read. */
+  closeSeedFinder: () => void;
+  /** A structure the user knows about, at a block (x, z) anywhere in it. */
+  addSeedStructures: (structures: { set: string; x: number; z: number; middle?: boolean }[]) => void;
+  removeSeedStructure: (structure: { set: string; x: number; z: number }) => void;
   runScriptAction: (opts: { id: string; arg: unknown }) => Promise<void>;
   mcpRunPluginAction: (opts: {
     id: string;
@@ -156,6 +184,7 @@ export interface BotActions {
   }) => Promise<unknown>;
   sendInventoryPacket: () => InventoryPacket | { items: [] } | undefined;
   getChunkDump: () => Promise<[unknown[], number[][], number[]]>;
+  getMapBlockNames: () => (string | null)[];
   runCode: (code: string) => Promise<void>;
   runAutomation: (options: {
     document: AutomationDocument;

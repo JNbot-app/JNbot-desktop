@@ -1,4 +1,4 @@
-import { FC, ReactNode } from 'react';
+import type { FC, ReactNode } from 'react';
 import { Typography } from 'antd';
 
 const SectionLabel: FC<{ children: ReactNode }> = ({ children }) => (

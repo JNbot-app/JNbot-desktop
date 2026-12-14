@@ -1,8 +1,8 @@
 import { useState } from 'react';
+import type { MenuProps } from 'antd';
 import {
   Dropdown,
   Button,
-  MenuProps,
   Space,
   Avatar,
   Badge,
@@ -25,7 +25,7 @@ import {
   selectInstalledServers,
   switchServer,
 } from '../redux/settings';
-import { ServerMeta } from '../../common/serverInfo';
+import type { ServerMeta } from '../../common/serverInfo';
 import ServerMarketplace from './marketplace/ServerMarketplace';
 import useProfileRuntimeSummaries from '../hooks/useProfileRuntimeSummaries';
 

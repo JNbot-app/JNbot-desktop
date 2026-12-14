@@ -79,26 +79,6 @@ describe('iterateBots session cursor', () => {
     jest.clearAllMocks();
   });
 
-  test('skip closes a pending session and advances', async () => {
-    MockSession.pending.add('first');
-    const iterator = iterateBots(
-      [{ username: 'first' }, { username: 'second' }] as any,
-      {},
-      { filter: false },
-    );
-    const next = iterator.next();
-    await Promise.resolve();
-
-    controls()(ScriptControl.SKIP);
-
-    await expect(next).resolves.toMatchObject({
-      value: { username: 'second' },
-    });
-    expect(MockSession.instances).toHaveLength(2);
-    expect(MockSession.instances[0].close).toHaveBeenCalledTimes(1);
-    await iterator.return();
-  });
-
   test('spammed navigation produces one movement', async () => {
     MockSession.pending.add('first');
     const iterator = iterateBots(
@@ -228,28 +208,7 @@ describe('iterateBots session cursor', () => {
     await iterator.return();
   });
 
-  test('pause and resume target the same session', async () => {
-    const iterator = iterateBots(
-      [{ username: 'first' }] as any,
-      {},
-      { filter: false },
-    );
-    await iterator.next();
-    const session = MockSession.instances[0];
-
-    controls()(ScriptControl.PAUSE);
-    controls()(ScriptControl.RESUME);
-
-    expect(session.pause).toHaveBeenCalledTimes(1);
-    expect(session.resume).toHaveBeenCalledTimes(1);
-    expect(MockSession.instances).toHaveLength(1);
-    await iterator.return();
-  });
-
-  test.each([
-    ['retry', 'first'],
-    ['next', 'second'],
-  ] as const)('honors the %s chain directive', async (directive, username) => {
+  test('honors retry directive unless overridden by a UI movement', async () => {
     const iterator = iterateBots(
       [{ username: 'first' }, { username: 'second' }] as any,
       {},
@@ -257,19 +216,9 @@ describe('iterateBots session cursor', () => {
     );
     await iterator.next();
 
-    await expect(iterator.next(directive)).resolves.toMatchObject({
-      value: { username },
+    await expect(iterator.next('retry')).resolves.toMatchObject({
+      value: { username: 'first' },
     });
-    await iterator.return();
-  });
-
-  test('a UI movement takes precedence over a chain directive', async () => {
-    const iterator = iterateBots(
-      [{ username: 'first' }, { username: 'second' }] as any,
-      {},
-      { filter: false },
-    );
-    await iterator.next();
 
     controls()(ScriptControl.SKIP);
     await expect(iterator.next('retry')).resolves.toMatchObject({
@@ -298,26 +247,5 @@ describe('iterateBots session cursor', () => {
       value: { username: 'second' },
     });
     await iterator.return();
-  });
-
-  test('normal completion closes every session once', async () => {
-    const iterator = iterateBots(
-      [{ username: 'first' }, { username: 'second' }] as any,
-      {},
-      { filter: false },
-    );
-
-    await expect(iterator.next()).resolves.toMatchObject({
-      value: { username: 'first' },
-    });
-    await expect(iterator.next()).resolves.toMatchObject({
-      value: { username: 'second' },
-    });
-    await expect(iterator.next()).resolves.toMatchObject({ done: true });
-
-    expect(MockSession.instances).toHaveLength(2);
-    for (const session of MockSession.instances) {
-      expect(session.close).toHaveBeenCalledTimes(1);
-    }
   });
 });

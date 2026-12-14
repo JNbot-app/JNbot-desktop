@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import {
   Avatar,
   Button,
@@ -23,6 +23,7 @@ import {
 } from '@ant-design/icons';
 import { SOURCE_LABELS, type ProfileScript } from '../../../../common/profileScripts';
 import { useResolveScript } from './useResolveScript';
+import ScriptArt from '../../general/ScriptArt';
 
 const { Text } = Typography;
 
@@ -106,14 +107,13 @@ const ProfileScriptRow: FC<Props> = ({
         opacity: isHidden ? 0.6 : 1,
       }}
     >
-      <Avatar
-        shape="square"
-        size={48}
-        src={banner || undefined}
-        style={{ background: token.colorPrimaryBg, flex: 'none' }}
-      >
-        {name?.[0]?.toUpperCase() ?? '?'}
-      </Avatar>
+      {banner || !info ? (
+        <Avatar shape="square" size={48} src={banner || undefined} style={{ background: token.colorPrimaryBg, flex: 'none' }}>
+          {name?.[0]?.toUpperCase() ?? '?'}
+        </Avatar>
+      ) : (
+        <ScriptArt name={name} size={48} radius={token.borderRadius} />
+      )}
 
       <div style={{ flex: 1, minWidth: 0 }}>
         {loading ? (

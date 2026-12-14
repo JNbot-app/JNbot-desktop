@@ -1,5 +1,5 @@
 import { Worker } from 'worker_threads';
-import {
+import type {
   AppSettings,
   JNdataDataSection,
   MacroInfo,
@@ -10,24 +10,26 @@ import {
   WorkerDataType,
 } from '../types';
 import BotEvents from './BotEvents';
-import ScriptHandler_ from './ScriptHandler';
+import type ScriptHandler_ from './ScriptHandler';
 import { app } from 'electron';
-import ActiveScripts_ from './ActiveScripts';
+import type ActiveScripts_ from './ActiveScripts';
 import { getMinecraftAuthDir } from './minecraft/minecraftPaths';
 import { devicePath } from './storage/portablePaths';
 import { workerDataPath, workerEntryPath } from './workerPaths';
 import { toRunnableJs } from './transpile';
 import { backendMessaging } from '../messaging';
-import { Address, workerScriptAddress } from '../../../common/messaging';
+import type { Address } from '../../../common/messaging';
+import { workerScriptAddress } from '../../../common/messaging';
 import type ProfileRuntime from './ProfileRuntime';
 import type { ProfileScript } from '../../../common/profileScripts';
 import { randomUUID } from 'crypto';
 import { getAiService, cancelAiOwner } from '../ai/AiService';
 import { pluginNetworkAllowed } from '../ai/pluginNetwork';
-import { pluginUiDataStore } from './uiExtensions/PluginUiDataStore';
 
 
-class Script_ extends BotEvents {
+class Script_ {
+  /** What this script's worker may ask of the main process. */
+  readonly events: BotEvents;
   name: string;
   id: string;
   scriptSettings: ScriptSettings;
@@ -73,11 +75,6 @@ class Script_ extends BotEvents {
     },
     public sharedArray: Uint16Array,
   ) {
-    super(
-      profile.activeBots,
-      profile.activeScripts.mainWindow,
-      scriptHandler.minecraftBridgeManager,
-    );
     this.name = scriptSettings.script;
     this.scriptId = scriptSettings.scriptId;
     this.pluginId = scriptSettings.scriptId;
@@ -102,7 +99,7 @@ class Script_ extends BotEvents {
     this.scriptOptions = scriptOptions;
     this.startTime = Date.now();
     this.workingIps = [...profile.workingIps];
-    super.setScript(this);
+    this.events = new BotEvents(this);
   }
 
   toString() {
@@ -172,7 +169,7 @@ class Script_ extends BotEvents {
           disableConsolePrints:
             process.env.CLI_MODE === 'true' && !global.isMobileRuntime,
         },
-        actions: this.scriptHandler.getActions(),
+        actions: this.scriptHandler.plugins.libraryActions(),
         startCount: this.startCount,
         botExtension,
         joinActions,
@@ -213,15 +210,7 @@ class Script_ extends BotEvents {
             settleStartup();
             return;
           }
-          if (!(event in this))
-            throw new Error(`Unknown worker event: ${event}`);
-          const handler = (this as unknown as Record<string, unknown>)[event];
-          if (typeof handler !== 'function')
-            throw new Error(`Worker event is not callable: ${event}`);
-          return await (handler as (value: unknown) => unknown).call(
-            this,
-            data,
-          );
+          return await this.events.handle(event, data);
         },
       );
 
@@ -266,7 +255,7 @@ class Script_ extends BotEvents {
           );
         }
 
-        this.activeBots.removeBotByScript(this);
+        this.profile.activeBots.removeBotByScript(this);
         this.activeScripts.removeScript(this);
       });
 
@@ -280,7 +269,7 @@ class Script_ extends BotEvents {
             instanceId: this.instanceId,
           });
         }
-        const isProfileScript = !!this.scriptHandler.profileScriptByPluginId(
+        const isProfileScript = !!this.scriptHandler.plugins.profileScript(
           this.profile.profileId,
           this.scriptId,
         );
@@ -302,7 +291,7 @@ class Script_ extends BotEvents {
 
   stop() {
     this.forceExit = true;
-    this.activeBots.cancelBotJoinRequestsByScript(this);
+    this.profile.activeBots.cancelBotJoinRequestsByScript(this);
     return new Promise((resolve) => {
       let terminated = false;
 
@@ -359,28 +348,6 @@ class Script_ extends BotEvents {
     return resolved.length ? Object.fromEntries(resolved) : undefined;
   }
 
-  UI_DATA_SET(data: { key?: string; value?: unknown }) {
-    return pluginUiDataStore.set(
-      this.profile.profileKey,
-      this.pluginId,
-      String(data?.key ?? ''),
-      data?.value,
-    );
-  }
-
-  UI_DATA_GET(data: { key?: string }) {
-    return pluginUiDataStore.get(
-      this.profile.profileKey,
-      this.pluginId,
-      String(data?.key ?? ''),
-    );
-  }
-
-  UI_DATA_CLEAR() {
-    pluginUiDataStore.clear(this.profile.profileKey, this.pluginId);
-    return true;
-  }
-
   /**
    * Resolve a profile action reference (bot extension, join action) to
    * runnable code and metadata for the bot worker. JS/TS only. Returns
@@ -391,7 +358,7 @@ class Script_ extends BotEvents {
   ): Promise<{ code: string; info: MacroInfo } | undefined> {
     if (
       !ref ||
-      this.scriptHandler.isPluginDisallowed(this.profile.profileId, ref.pluginId)
+      this.scriptHandler.plugins.isDisallowed(this.profile.profileId, ref.pluginId)
     )
       return undefined;
 

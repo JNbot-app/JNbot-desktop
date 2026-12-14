@@ -1,7 +1,7 @@
+import type { BrowserWindow } from 'electron';
 import {
   app,
   autoUpdater,
-  BrowserWindow,
   ipcMain,
   Menu,
   nativeImage,
@@ -10,9 +10,9 @@ import {
   type WebContents,
 } from 'electron';
 import fs from 'fs';
-import path from 'path';
 import type { ProfileRuntimeSummary } from '../common/profileRuntime';
 import { devicePath } from './src/functions/storage/portablePaths';
+import { writeFileAtomic } from './src/functions/storage/PortableWrites';
 
 /** Owns desktop-only preferences and the lifetime of the hidden window. */
 export default class DesktopBackgroundMode {
@@ -104,14 +104,7 @@ export default class DesktopBackgroundMode {
     if (enabled === this.enabled) return;
     if (enabled) this.createTray();
     try {
-      fs.mkdirSync(path.dirname(this.settingsPath), { recursive: true });
-      const temporaryPath = `${this.settingsPath}.tmp`;
-      fs.writeFileSync(
-        temporaryPath,
-        JSON.stringify({ keepRunningOnClose: enabled }),
-        'utf8',
-      );
-      fs.renameSync(temporaryPath, this.settingsPath);
+      writeFileAtomic(this.settingsPath, JSON.stringify({ keepRunningOnClose: enabled }));
     } catch (error) {
       if (enabled) {
         this.tray?.destroy();

@@ -1,18 +1,17 @@
+import type { Address } from './Address';
 import {
-  Address,
   BACKEND,
   decodeAddress,
   workerScriptAddress,
 } from './Address';
 import { RouteUnavailableError } from './Errors';
+import type { BroadcastTarget, MessageEnvelope } from './Protocol';
 import {
-  BroadcastTarget,
   isBroadcastTarget,
-  MessageEnvelope,
   MESSAGING_PROTOCOL_VERSION,
   validateEnvelope,
 } from './Protocol';
-import { TransportFrame, TransportRoute } from './Transport';
+import type { TransportFrame, TransportRoute } from './Transport';
 
 export interface RegisteredRoute {
   readonly route: TransportRoute;

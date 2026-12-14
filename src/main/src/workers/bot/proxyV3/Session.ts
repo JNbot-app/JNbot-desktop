@@ -19,7 +19,7 @@ import { states, type Client } from 'minecraft-protocol';
 
 import { raceAbort } from './Barrier';
 import { PacketContext, PacketPipeline } from './PacketPipeline';
-import { Participant } from './Participant';
+import type { Participant } from './Participant';
 import { bootstrap } from './Takeover';
 import { TypedEventEmitter } from './TypedEventEmitter';
 import { Upstream } from './Upstream';

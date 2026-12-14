@@ -43,8 +43,10 @@ test('runs a profile script when integrity verification fails', async () => {
   handler.macros = { toList: jest.fn(() => []) };
   handler.scriptIds = { allocate: jest.fn(() => 12) };
   handler.botIdArray = new Uint16Array(1);
-  handler.isPluginDisallowed = jest.fn(() => false);
-  handler.profileScriptByPluginId = jest.fn(() => profileScript);
+  handler.plugins = {
+    isDisallowed: jest.fn(() => false),
+    profileScript: jest.fn(() => profileScript),
+  };
 
   const result = await handler.runScript({
     script: 'macro',

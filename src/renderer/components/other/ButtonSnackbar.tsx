@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 
 import { Button } from 'antd';
-import { ButtonSnackbarProps } from '../../../main/src/types';
+import type { ButtonSnackbarProps } from '../../../main/src/types';
 
 const ButtonSnackbar = forwardRef<HTMLDivElement, ButtonSnackbarProps>(
   (props, ref) => {

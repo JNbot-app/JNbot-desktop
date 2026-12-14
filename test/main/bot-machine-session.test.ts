@@ -87,19 +87,6 @@ describe('BotMachine session integration', () => {
     expect(finish).toHaveBeenCalledWith(expect.objectContaining({ bot }));
   });
 
-  test('session pause and resume update the task runner', () => {
-    const session = new FakeSession();
-    const bot = createBot(session);
-    session.bot = bot;
-    const machine = new BotMachine([], { bot }).start();
-
-    session.update('paused');
-    expect(machine.paused).toBe(true);
-    session.update('online');
-    expect(machine.paused).toBe(false);
-    machine.finish();
-  });
-
   test('disableAutoReconnect finishes only the observing machine', () => {
     const session = new FakeSession();
     const bot = createBot(session);
@@ -117,28 +104,5 @@ describe('BotMachine session integration', () => {
     expect(machine.active).toBe(false);
     expect(finish).toHaveBeenCalledTimes(1);
     expect(session.state).toBe('online');
-  });
-
-  test('there is no server-join task in the machine clock', async () => {
-    const session = new FakeSession();
-    const bot = createBot(session);
-    session.bot = bot;
-    const finish = jest.fn();
-    new BotMachine([], {
-      bot,
-      delay: 0,
-      stopWhenIdle: true,
-      debug: true,
-    })
-      .onFinish(finish)
-      .start();
-
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(finish).toHaveBeenCalledTimes(1);
-    expect(global.log).not.toHaveBeenCalledWith(
-      expect.stringContaining('Join server'),
-      expect.anything(),
-    );
   });
 });

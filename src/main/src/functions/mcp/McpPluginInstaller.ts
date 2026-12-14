@@ -1,6 +1,9 @@
 import fs from '../storage/portableFs';
 import path from 'node:path';
-import ts from 'typescript';
+import type ts from 'typescript';
+
+let tsModule: typeof ts | undefined;
+const loadTs = (): typeof ts => (tsModule ??= require('typescript'));
 import type Macros from '../Macros';
 import type { MacroInfo } from '../../types';
 import { toRunnableJs } from '../transpile';
@@ -66,7 +69,6 @@ type PreparedProposal = Required<
 };
 
 export class McpPluginInstaller {
-  private readonly backupDirectory: string;
   private botMembers?: Set<string>;
   private scriptMembers?: Set<string>;
 
@@ -74,8 +76,8 @@ export class McpPluginInstaller {
     private readonly macros: Macros,
     rootDirectory: string,
   ) {
-    this.backupDirectory = path.join(rootDirectory, 'plugin-backups');
-    fs.mkdirSync(this.backupDirectory, { recursive: true });
+    // Older versions copied every replaced plugin here; undo now keeps its own snapshot.
+    fs.rmSync(path.join(rootDirectory, 'plugin-backups'), { recursive: true, force: true });
   }
 
   preview(input: {
@@ -168,7 +170,7 @@ export class McpPluginInstaller {
   async install(
     input: McpPluginProposal,
     allowNetwork: boolean,
-  ): Promise<{ pluginId: string; sourceHash: string; backupPath?: string }> {
+  ): Promise<{ pluginId: string; sourceHash: string }> {
     const proposal = this.prepare(input);
     const validation = await this.validate(proposal, allowNetwork);
     if (!validation.valid) throw new Error(validation.errors.join('\n'));
@@ -221,12 +223,11 @@ export class McpPluginInstaller {
   private updatePlugin(
     proposal: PreparedProposal,
     allowNetwork: boolean,
-  ): { pluginId: string; sourceHash: string; backupPath: string } {
+  ): { pluginId: string; sourceHash: string } {
     const pluginId = proposal.targetPluginId as string;
     if (!/^[a-z0-9]+$/i.test(pluginId)) throw new Error('Invalid plugin id.');
     const info = this.macros.readPluginInfo(pluginId);
     if (!info) throw new Error('Target plugin not found.');
-    const backupPath = this.backup(pluginId, info);
     const codePath = this.macros.codeFilePath(pluginId, proposal.language);
     const infoPath = path.join(this.macros.macros_path, `_${pluginId}.json`);
     const nextInfo: MacroInfo = {
@@ -257,7 +258,7 @@ export class McpPluginInstaller {
     );
     this.macros.invalidateLocalCache();
     this.assertInstalled(pluginId, proposal.sourceHash);
-    return { pluginId, sourceHash: proposal.sourceHash, backupPath };
+    return { pluginId, sourceHash: proposal.sourceHash };
   }
 
   private prepare(input: McpPluginProposal): PreparedProposal {
@@ -307,6 +308,7 @@ export class McpPluginInstaller {
     language: 'js' | 'ts',
     scriptType: PluginKind,
   ): string[] {
+    const ts = loadTs();
     const errors: string[] = [];
     const fileName = language === 'ts' ? 'plugin.ts' : 'plugin.js';
     const sourceFile = ts.createSourceFile(
@@ -348,6 +350,7 @@ export class McpPluginInstaller {
   }
 
   private actionContract(sourceFile: ts.SourceFile): string[] {
+    const ts = loadTs();
     const main = sourceFile.statements.find(
       (statement): statement is ts.FunctionDeclaration =>
         ts.isFunctionDeclaration(statement) && statement.name?.text === 'main',
@@ -366,6 +369,7 @@ export class McpPluginInstaller {
     source: string,
     language: 'js' | 'ts',
   ): string[] {
+    const ts = loadTs();
     const declarationFile = 'jnbot.d.ts';
     const options: ts.CompilerOptions = {
       allowJs: language === 'js',
@@ -401,6 +405,7 @@ export class McpPluginInstaller {
   }
 
   private directBotMembers(sourceFile: ts.SourceFile): Set<string> {
+    const ts = loadTs();
     const members = new Set<string>();
     const visit = (node: ts.Node): void => {
       if (
@@ -416,6 +421,7 @@ export class McpPluginInstaller {
   }
 
   private directScriptMembers(sourceFile: ts.SourceFile): Set<string> {
+    const ts = loadTs();
     const members = new Set<string>();
     const visit = (node: ts.Node): void => {
       if (
@@ -431,6 +437,7 @@ export class McpPluginInstaller {
 
   private publicBotMembers(): Set<string> {
     if (this.botMembers) return this.botMembers;
+    const ts = loadTs();
     const names = new Set<string>();
     const source = ts.createSourceFile(
       'jnbot.d.ts',
@@ -467,6 +474,7 @@ export class McpPluginInstaller {
   }
 
   private publicInterfaceMembers(interfaceName: string): Set<string> {
+    const ts = loadTs();
     const names = new Set<string>();
     const source = ts.createSourceFile(
       'jnbot.d.ts', PLUGIN_API_TYPES, ts.ScriptTarget.ES2021, true, ts.ScriptKind.TS,
@@ -488,20 +496,6 @@ export class McpPluginInstaller {
       clientId: proposal.clientId,
       networkAllowed: proposal.networkRequested && allowNetwork,
     };
-  }
-
-  private backup(pluginId: string, info: MacroInfo): string {
-    const destination = path.join(
-      this.backupDirectory,
-      `${pluginId}-${Date.now()}`,
-    );
-    fs.mkdirSync(destination, { recursive: true });
-    fs.writeFileSync(path.join(destination, 'info.json'), JSON.stringify(info));
-    fs.writeFileSync(
-      path.join(destination, 'code.json'),
-      JSON.stringify(this.macros.readPlugin(pluginId)),
-    );
-    return destination;
   }
 
   private assertInstalled(pluginId: string, sourceHash: string): void {

@@ -8,26 +8,25 @@ import React, {
 import {
   useSettingsStore,
   selectAlts,
-  selectStats,
   deleteAlt,
   setAllAlts,
   selectAltTags,
   setTagAlts,
   removeAltsFromTag,
 } from '../../redux/settings';
+import type { MenuProps } from 'antd';
 import {
   Table,
   Card,
   Dropdown,
   Skeleton,
-  MenuProps,
   Typography,
   Flex,
   Tag,
   theme,
   Button,
 } from 'antd';
-import { ColumnsType } from 'antd/es/table';
+import type { ColumnsType } from 'antd/es/table';
 import {
   EditOutlined,
   DeleteOutlined,
@@ -41,8 +40,8 @@ import SearchNotFound from './SearchNotFound';
 import { AppContext } from '../../redux/appContext';
 import GridToolbar from './GridToolbar';
 import TagManager from './tags/TagManager';
+import type { AdvancedFilters } from './AltFilters';
 import {
-  AdvancedFilters,
   EMPTY_FILTERS,
   buildAdvancedFilterPredicate,
 } from './AltFilters';
@@ -51,14 +50,14 @@ import type {
   AltTag,
   ServerAltInfo,
 } from '../../../../src/main/src/types.d.ts';
-import { TableRowSelection } from 'antd/es/table/interface';
+import type { TableRowSelection } from 'antd/es/table/interface';
+import type { DragEndEvent } from '@dnd-kit/core';
 import {
   DndContext,
   closestCenter,
   PointerSensor,
   useSensor,
-  useSensors,
-  DragEndEvent,
+  useSensors
 } from '@dnd-kit/core';
 import {
   arrayMove,
@@ -160,13 +159,19 @@ const DraggableRow = forwardRef<HTMLDivElement, DraggableRowProps>(
   },
 );
 
+const CONTEXT_MENU_ITEMS: MenuProps['items'] = [
+  { key: 'show', icon: <UserOutlined />, title: 'Show' },
+  { key: 'edit', icon: <EditOutlined />, title: 'Edit' },
+  { key: 'delete', icon: <DeleteOutlined />, title: 'Delete' },
+];
+
 const AltGrid: React.FC = () => {
   const {
     token: { colorBgContainer, colorBorderSecondary },
   } = theme.useToken();
   const { openAccountProfile, openAltEditor } = useContext(AppContext);
   const alts = useSettingsStore(selectAlts);
-  const stats = useSettingsStore(selectStats);
+  const altStats = useSettingsStore((s) => s.stats.alts);
   const [contextMenu, setContextMenu] = useState<{
     mouseX: number;
     mouseY: number;
@@ -175,7 +180,6 @@ const AltGrid: React.FC = () => {
   const [advancedFilters, setAdvancedFilters] =
     useState<AdvancedFilters>(EMPTY_FILTERS);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [dataSource, setDataSource] = useState<ExtendedAlt[]>([]);
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [tagManager, setTagManager] = useState<{
     open: boolean;
@@ -214,9 +218,9 @@ const AltGrid: React.FC = () => {
 
   const sortJoinTimeComparator = useCallback(
     (a: AltWithData, b: AltWithData) =>
-      (stats.alts[a.username]?.playTime ?? 0) -
-      (stats.alts[b.username]?.playTime ?? 0),
-    [stats],
+      (altStats[a.username]?.playTime ?? 0) -
+      (altStats[b.username]?.playTime ?? 0),
+    [altStats],
   );
 
   const sortUsernames = useCallback(
@@ -379,7 +383,7 @@ const AltGrid: React.FC = () => {
         key: 'lastJoined',
         width: 170,
         render: (_, record) => {
-          const lastOnline = stats.alts[record.username]?.lastJoined;
+          const lastOnline = altStats[record.username]?.lastJoined;
           return lastOnline ? new Date(lastOnline).toLocaleString(undefined, {
             dateStyle: 'medium',
             timeStyle: 'short',
@@ -393,7 +397,7 @@ const AltGrid: React.FC = () => {
         key: 'createdOn',
         width: 110,
         render: (_, record) => {
-          const createdOn = stats.alts[record.username]?.createdOn;
+          const createdOn = altStats[record.username]?.createdOn;
           return createdOn ? new Date(createdOn).toLocaleDateString(undefined, {
             dateStyle: 'medium',
           }) : null;
@@ -437,7 +441,7 @@ const AltGrid: React.FC = () => {
       },
     ],
     [
-      stats,
+      altStats,
       sortJoinTimeComparator,
       onlineTime,
       tagsByUsername,
@@ -451,18 +455,12 @@ const AltGrid: React.FC = () => {
     return alts.map((alt) => ({
       key: alt.username,
       ...alt,
-      onlineTime: stats.alts[alt.username]?.playTime ?? 0,
+      onlineTime: altStats[alt.username]?.playTime ?? 0,
       gkitCount: countGkits(alt.data ?? { ranks: {}, gkits: {} }),
       rankCount: countRanks(alt.data ?? { ranks: {}, gkits: {} }),
-      joinCount: stats.alts[alt.username]?.joinCount ?? 0,
+      joinCount: altStats[alt.username]?.joinCount ?? 0,
     }));
-  }, [alts, stats]);
-
-  const items: MenuProps['items'] = [
-    { key: 'show', icon: <UserOutlined />, title: 'Show' },
-    { key: 'edit', icon: <EditOutlined />, title: 'Edit' },
-    { key: 'delete', icon: <DeleteOutlined />, title: 'Delete' },
-  ];
+  }, [alts, altStats]);
 
   const filtered = useMemo(() => {
     let filteredRows = rows;
@@ -495,14 +493,12 @@ const AltGrid: React.FC = () => {
     return filteredRows;
   }, [filter, rows, tags, activeTagId, advancedFilters]);
 
-  React.useEffect(() => {
-    setDataSource(filtered);
-  }, [filtered]);
+  const sortableItems = useMemo(() => filtered.map((i) => i.key), [filtered]);
 
   // Any active filter (search, advanced, or tag) shows only a subset of the
   // alts, so reordering it would corrupt the full list — detect that simply by
   // checking whether the visible rows are fewer than the full alt set.
-  const dragDisabled = dataSource.length !== alts.length;
+  const dragDisabled = filtered.length !== alts.length;
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (dragDisabled || !over || active.id === over.id) return;
@@ -514,24 +510,17 @@ const AltGrid: React.FC = () => {
       if (from === -1 || to === -1) return;
       const nextAlts = arrayMove(activeTag.alts, from, to);
       setTagAlts({ tagId: activeTag.id, alts: nextAlts });
-      setDataSource((prev) => {
-        const a = prev.findIndex((i) => i.key === active.id);
-        const b = prev.findIndex((i) => i.key === over.id);
-        return arrayMove(prev, a, b);
-      });
       return;
     }
 
-    setDataSource((prev) => {
-      const activeIndex = prev.findIndex((i) => i.key === active.id);
-      const overIndex = prev.findIndex((i) => i.key === over.id);
-      const newDataSource = arrayMove(prev, activeIndex, overIndex);
-      const newAlts = newDataSource
-        .map((item) => alts.find((alt) => alt.username === item.key))
-        .filter(Boolean) as AltWithData[];
-      setAllAlts(newAlts);
-      return newDataSource;
-    });
+    const activeIndex = filtered.findIndex((i) => i.key === active.id);
+    const overIndex = filtered.findIndex((i) => i.key === over.id);
+    if (activeIndex === -1 || overIndex === -1) return;
+    const byUsername = new Map(alts.map((alt) => [alt.username, alt]));
+    const newAlts = arrayMove(filtered, activeIndex, overIndex)
+      .map((item) => byUsername.get(item.key))
+      .filter(Boolean) as AltWithData[];
+    setAllAlts(newAlts);
   };
 
   const openTagManager = (tagId: string | null = null) => {
@@ -568,12 +557,12 @@ const AltGrid: React.FC = () => {
           onDragEnd={onDragEnd}
         >
           <SortableContext
-            items={dataSource.map((i) => i.key)}
+            items={sortableItems}
             strategy={verticalListSortingStrategy}
           >
             <Table
               columns={columns}
-              dataSource={dataSource}
+              dataSource={filtered}
               rowSelection={rowSelection}
               virtual
               pagination={{
@@ -602,7 +591,7 @@ const AltGrid: React.FC = () => {
           </SortableContext>
         </DndContext>
       </SortDisabledContext.Provider>
-      <Dropdown menu={{ items }} trigger={['contextMenu']}>
+      <Dropdown menu={{ items: CONTEXT_MENU_ITEMS }} trigger={['contextMenu']}>
         <div />
       </Dropdown>
       <TagManager

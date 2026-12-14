@@ -1,6 +1,7 @@
-import { FC } from 'react';
-import { Slider as AntSlider, Form, SliderSingleProps } from 'antd';
-import { ScriptSettingProps, ScriptSettingsProps_Slider } from '../ScriptSettingsProps.d';
+import type { FC } from 'react';
+import type { SliderSingleProps } from 'antd';
+import { Slider as AntSlider, Form } from 'antd';
+import type { ScriptSettingProps, ScriptSettingsProps_Slider } from '../ScriptSettingsProps.d';
 
 const SliderOption: FC<{
   option: ScriptSettingsProps_Slider;

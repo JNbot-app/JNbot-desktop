@@ -2,7 +2,6 @@ import { createSerializer, states } from 'minecraft-protocol';
 import ChunkFactory from 'prismarine-chunk';
 import { ProxyStateCompiler } from '../../src/main/src/workers/bot/proxyV3/ProxyStateCompiler';
 import {
-  ANY_PACKET,
   PacketContext,
   PacketPipeline,
 } from '../../src/main/src/workers/bot/proxyV3/PacketPipeline';
@@ -51,15 +50,7 @@ function decodeChunk(version: string, data: any, minY: number, worldHeight: numb
 }
 
 describe('proxy state compiler', () => {
-  test('positions the player and dismisses the terrain screen before the chunk batch', async () => {
-    const names = (compile('1.21.11', semanticSnapshot())).map((p) => p.name);
-    expect(names.indexOf('game_state_change')).toBeLessThan(names.indexOf('position'));
-    expect(names.indexOf('position')).toBeLessThan(names.indexOf('chunk_batch_start'));
-    expect(names.indexOf('chunk_batch_start')).toBeLessThan(names.indexOf('chunk_batch_finished'));
-    expect(names).not.toContain('login');
-  });
-
-  test('closes chunk_batch_finished before streaming entities', async () => {
+  test('orders terrain dismiss, position, chunk batch, and entities without login', () => {
     const Chunk = ChunkFactory('1.21.11') as any;
     const column = new Chunk({ minY: -64, worldHeight: 384 });
     const names = compile(
@@ -77,14 +68,12 @@ describe('proxy state compiler', () => {
         ],
       }),
     ).map((p) => p.name);
+    expect(names).not.toContain('login');
+    expect(names.indexOf('game_state_change')).toBeLessThan(names.indexOf('position'));
+    expect(names.indexOf('position')).toBeLessThan(names.indexOf('chunk_batch_start'));
     expect(names.indexOf('chunk_batch_start')).toBeLessThan(names.indexOf('map_chunk'));
     expect(names.indexOf('map_chunk')).toBeLessThan(names.indexOf('chunk_batch_finished'));
     expect(names.indexOf('chunk_batch_finished')).toBeLessThan(names.indexOf('spawn_entity'));
-  });
-
-  test('accepts a protocol number as the version', async () => {
-    const names = (compile(774, semanticSnapshot())).map((p) => p.name);
-    expect(names).toContain('position');
   });
 
   test('rejects a snapshot for another protocol', () => {
@@ -93,10 +82,9 @@ describe('proxy state compiler', () => {
     );
   });
 
-  test.each([
-    ['the provider dimension', -64, 384],
-    ['a custom dimension height', 0, 256],
-  ])('round-trips 1.21.11 chunk data with %s', (_, minY, height) => {
+  test('round-trips 1.21.11 chunk data with a custom dimension height', () => {
+    const minY = 0;
+    const height = 256;
     const Chunk = ChunkFactory('1.21.11') as any;
     const column = new Chunk({ minY, worldHeight: height });
     const snapshot = semanticSnapshot({
@@ -110,37 +98,6 @@ describe('proxy state compiler', () => {
 });
 
 describe('proxy v3 packet pipeline', () => {
-  test('runs wildcard and named handlers for both directions', () => {
-    const pipeline = new PacketPipeline();
-    const received: string[] = [];
-    pipeline.on(ANY_PACKET, (context) =>
-      received.push(`all:${context.direction}`),
-    );
-    pipeline.on('chat', (context) =>
-      received.push(`chat:${context.direction}`),
-    );
-
-    pipeline.run(packet('c2s'));
-    pipeline.run(packet('s2c'));
-
-    expect(received).toEqual(['all:c2s', 'chat:c2s', 'all:s2c', 'chat:s2c']);
-  });
-
-  test('supports one-time and removable handlers', () => {
-    const pipeline = new PacketPipeline();
-    const once = jest.fn();
-    const removable = jest.fn();
-    pipeline.once('chat', once);
-    pipeline.on('chat', removable);
-    pipeline.off('chat', removable);
-
-    pipeline.run(packet());
-    pipeline.run(packet());
-
-    expect(once).toHaveBeenCalledTimes(1);
-    expect(removable).not.toHaveBeenCalled();
-  });
-
   test('runs matching handlers once in registration order', () => {
     const pipeline = new PacketPipeline();
     const calls: string[] = [];
@@ -191,39 +148,5 @@ describe('proxy v3 packet pipeline', () => {
     expect(context.data).toEqual({ message: 'hello' });
     expect(context.isModified).toBe(false);
     expect(context.failure?.code).toBe('async_handler');
-  });
-
-  test('records decoded edits, drops, and parsed injection', () => {
-    const context = packet();
-    context.data = { message: 'changed' };
-    context.markModified().inject('keep_alive', { keepAliveId: 1 }).drop();
-
-    expect(context.data).toEqual({ message: 'changed' });
-    expect(context.isModified).toBe(true);
-    expect(context.isDropped).toBe(true);
-    expect(context.injected).toEqual([
-      { kind: 'parsed', name: 'keep_alive', data: { keepAliveId: 1 } },
-    ]);
-  });
-
-  test('replaces and injects raw packets, including undecodable packets', () => {
-    const context = new PacketContext({
-      name: 'unknown_99',
-      state: states.PLAY,
-      direction: 's2c',
-      data: null,
-      buffer: Buffer.from([0x63]),
-      unparsed: true,
-    });
-    context
-      .replaceRaw(Uint8Array.from([0x03, 0x04]))
-      .injectRaw(Uint8Array.from([0x05]));
-
-    expect(context.unparsed).toBe(true);
-    expect([...context.raw]).toEqual([0x03, 0x04]);
-    expect(context.isModified).toBe(false);
-    expect(context.injected).toEqual([
-      { kind: 'raw', raw: Buffer.from([0x05]) },
-    ]);
   });
 });

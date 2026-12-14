@@ -68,7 +68,7 @@ afterEach(() => {
   childProcess.execSync = originalExecSync;
 });
 
-test('repeated launch and macOS activation restore one window and backend', async () => {
+test('enforces single instance lock and restores the existing window on relaunch', async () => {
   const { app, BrowserWindow }: typeof import('electron') = require('electron');
   require('../../src/main/main');
   await new Promise(setImmediate);
@@ -79,20 +79,19 @@ test('repeated launch and macOS activation restore one window and backend', asyn
   app.emit('activate');
   expect(showExistingWindow).toHaveBeenCalledTimes(2);
   expect(BrowserWindow).toHaveBeenCalledTimes(1);
-  expect(startBackend).toHaveBeenCalledTimes(1);
-});
 
-test('a second process exits before creating a window or starting a backend', async () => {
-  const { app, BrowserWindow }: typeof import('electron') = require('electron');
-  jest.mocked(app.requestSingleInstanceLock).mockReturnValue(false);
+  jest.resetModules();
+  jest.clearAllMocks();
+  const second = require('electron') as typeof import('electron');
+  jest.mocked(second.app.requestSingleInstanceLock).mockReturnValue(false);
   require('../../src/main/main');
   await new Promise(setImmediate);
-  expect(app.quit).toHaveBeenCalledTimes(1);
-  expect(BrowserWindow).not.toHaveBeenCalled();
+  expect(second.app.quit).toHaveBeenCalledTimes(1);
+  expect(second.BrowserWindow).not.toHaveBeenCalled();
   expect(startBackend).not.toHaveBeenCalled();
 });
 
-test('the main window only navigates within the app and never opens popups', async () => {
+test('the main window only navigates within the app and never opens popups or webviews', async () => {
   const { app, BrowserWindow }: typeof import('electron') = require('electron');
   require('../../src/main/main');
   await new Promise(setImmediate);

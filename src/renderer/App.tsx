@@ -1,45 +1,59 @@
 import './styles.css';
 
+import { useEffect, useState } from 'react';
 import App_ from './App2';
-import Socket from './extra/peer2peer/Socket';
-import PeerSocket from './extra/peer2peer/PeerSocket';
 import { AppProvider } from './providers/AppProvider';
 import AppApiProvider from './providers/AppApiProvider';
 import ThemeProvider from './extra/components/AntTheme';
 
 if (window.web === undefined) {
-  if (window.ipcRenderer) {
-    window.web = false;
-  } else {
-    window.web = true;
-    if (
-      window.desktopRemote ||
-      window.location.host.endsWith('.netlify.app') ||
-      window.location.href.includes('p2p=true')
-    ) {
-      // P2P
-      window.peering = true;
-      window.ipcRenderer = new PeerSocket();
-    } else {
-      window.ipcRenderer = new Socket();
-      window.peering = false;
-    }
-  }
-
+  window.web = !window.ipcRenderer;
 }
 
+const needsWebTransport = () => window.web && !window.ipcRenderer;
+
+const shouldUseP2pTransport = () =>
+  Boolean(
+    window.desktopRemote ||
+      window.location.host.endsWith('.netlify.app') ||
+      window.location.href.includes('p2p=true'),
+  );
 
 const App = () => {
+  const [transportReady, setTransportReady] = useState(() => !needsWebTransport());
+
+  useEffect(() => {
+    if (!needsWebTransport()) return;
+    let cancelled = false;
+    const init = async () => {
+      if (shouldUseP2pTransport()) {
+        window.peering = true;
+        const { default: PeerSocket } = await import('./extra/peer2peer/PeerSocket');
+        if (!cancelled && !window.ipcRenderer) {
+          window.ipcRenderer = new PeerSocket() as unknown as typeof window.ipcRenderer;
+        }
+      } else {
+        window.peering = false;
+        const { default: Socket } = await import('./extra/peer2peer/Socket');
+        if (!cancelled && !window.ipcRenderer) {
+          window.ipcRenderer = new Socket() as unknown as typeof window.ipcRenderer;
+        }
+      }
+      if (!cancelled) setTransportReady(true);
+    };
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <AppProvider>
       <ThemeProvider>
-        <AppApiProvider>
-          <App_ />
-        </AppApiProvider>
+        <AppApiProvider>{transportReady ? <App_ /> : null}</AppApiProvider>
       </ThemeProvider>
     </AppProvider>
   );
+};
 
-}
-
-export default App
+export default App;

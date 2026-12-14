@@ -1,4 +1,5 @@
-import { FC, useMemo } from 'react';
+import type { FC } from 'react';
+import { useMemo } from 'react';
 import { List } from 'antd';
 import type { AppSettings } from '../../../../main/src/types';
 import SettingListItem from '../../settings/SettingListItem';

@@ -1,6 +1,4 @@
 import {
-  ArrowLeftOutlined,
-  CodeOutlined,
   ExportOutlined,
   MoreOutlined,
   PlayCircleOutlined,
@@ -11,14 +9,13 @@ import {
   SlidersOutlined,
 } from '@ant-design/icons';
 import {
+  Badge,
+  Breadcrumb,
   Button,
   Divider,
   Dropdown,
-  Flex,
-  Space,
   theme,
   Tooltip,
-  Typography,
   type MenuProps,
 } from 'antd';
 import {
@@ -42,18 +39,21 @@ import type { EditorInstance } from './CodeEditor';
 import type { MacroInfo } from '../../../main/src/types';
 import type { ScriptSettingsSection } from '../general/scriptSettings/ScriptSettingsProps.d';
 import { chainIdFromPluginId } from '../../../common/chains';
-import { VscLayoutSidebarRightOff } from 'react-icons/vsc';
+import PageHeader from '../PageHeader';
 
 const Nav: FC<{
   pluginInfo: MacroInfo;
   code: any;
   editorRef: MutableRefObject<EditorInstance | null>;
   setMacroInfo: (info: any) => void;
-  onSelectActiveTab: (tab: string | null) => void;
+  /** Unsaved edits since the last save. */
+  dirty: boolean;
+  onSelectActiveTab: (tab: string) => void;
   onRunPreview: () => void;
 }> = ({
   pluginInfo,
   code,
+  dirty,
   editorRef,
   onSelectActiveTab,
   onRunPreview,
@@ -66,9 +66,6 @@ const Nav: FC<{
   const [aiHelpModal, setAiHelpModal] = useState(false);
   const llm = useLlm();
 
-  const platform = (window as any).platform as NodeJS.Platform | undefined;
-  const isMac = platform === 'darwin' && !window.web;
-  const isWin = platform === 'win32' && !window.web;
   const [canOpenExternal, setCanOpenExternal] = useState(false);
 
   useEffect(() => {
@@ -89,7 +86,6 @@ const Nav: FC<{
   const chainId = chainIdFromPluginId(pluginInfo.pluginId);
   const chainSetup = !!chainId;
   const chain = useSettingsStore((state) => (chainId ? state.settings.scripts?.chains?.[chainId] : undefined));
-  const back = () => navigate(chainSetup ? '/' : '/plugins');
 
   const exportMacro = () => {
     window.ipcRenderer.action('EXPORT_MACRO', {
@@ -176,127 +172,97 @@ const Nav: FC<{
       : []),
   ];
 
-  return (
+  const title = (
+    <Breadcrumb
+      className="no-drag"
+      items={[
+        chainSetup
+          ? { title: <a onClick={() => navigate('/')}>Dashboard</a> }
+          : { title: <a onClick={() => navigate('/plugins')}>Plugins</a> },
+        {
+          title: (
+            <span style={{ fontWeight: 600 }}>
+              {pluginInfo.name}
+              {dirty && (
+                <Tooltip title="Unsaved changes">
+                  <Badge status="default" style={{ marginLeft: token.marginXS }} />
+                </Tooltip>
+              )}
+            </span>
+          ),
+        },
+      ]}
+    />
+  );
+
+  const actions = (
     <>
-      <header
-        className="drag-region"
-        style={{
-          minWidth: 0,
-          height: 54,
-          boxSizing: 'border-box',
-          padding: `${token.paddingXXS}px ${token.paddingSM}px`,
-          borderBottom: `${token.lineWidth}px ${token.lineType} ${token.colorBorderSecondary}`,
-          background: token.colorBgContainer,
+      {runnable && (
+        <PlayButton
+          pluginInfo={pluginInfo}
+          code={code}
+          id="run-macro-btn"
+          script="macro"
+          args={{ devMode: true }}
+          consoleType="macro_console"
+        />
+      )}
+      {pluginInfo.scriptType === 'profileUi' && (
+        <Button
+          id="run-macro-btn"
+          type="primary"
+          icon={<PlayCircleOutlined />}
+          onClick={onRunPreview}
+        >
+          Run
+        </Button>
+      )}
+
+      {runnable && (
+        <Tooltip
+          title={
+            hasOptions
+              ? 'Plugin options'
+              : 'No options yet — add them in Plugin settings'
+          }
+        >
+          <Button
+            type="text"
+            icon={<SlidersOutlined />}
+            onClick={openOptions}
+            disabled={!hasOptions}
+            aria-label="Plugin options"
+          />
+        </Tooltip>
+      )}
+
+      <Tooltip title={chainSetup ? 'Chain options' : 'Plugin settings'}>
+        <Button
+          type="text"
+          icon={<SettingOutlined />}
+          onClick={() => setPluginSettingsModal(true)}
+          aria-label={chainSetup ? 'Chain options' : 'Plugin settings'}
+        />
+      </Tooltip>
+
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items: moreItems,
+          onClick: ({ key }) => botContext.onClick(key),
+          onOpenChange: (keys) => keys.includes(BOT_CONTEXT_KEY) && botContext.load(),
         }}
       >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr minmax(0, auto) 1fr',
-            alignItems: 'center',
-            gap: token.marginSM,
-            height: '100%',
-          }}
-        >
-          <div style={{ marginLeft: isMac ? 76 : undefined }}>
-            <Button
-              className="no-drag"
-              type="text"
-              icon={<ArrowLeftOutlined />}
-              onClick={back}
-              aria-label={chainSetup ? 'Back to the dashboard' : 'Back to plugins'}
-            />
-          </div>
+        <Button type="text" icon={<MoreOutlined />} aria-label="More actions" />
+      </Dropdown>
 
-          <Flex vertical align="center" style={{ minWidth: 0, lineHeight: 1.3 }}>
-            <Typography.Text strong ellipsis style={{ maxWidth: '100%' }}>
-              {pluginInfo.name}
-            </Typography.Text>
-            <Typography.Text
-              type="secondary"
-              ellipsis
-              style={{ maxWidth: '100%', fontSize: token.fontSizeSM }}
-            >
-              <CodeOutlined style={{ marginRight: token.marginXXS }} />
-              {chainSetup ? 'Runs for every alt before the steps' : `${pluginInfo.scriptType} · ${pluginInfo.language}`}
-            </Typography.Text>
-          </Flex>
+      <Divider orientation="vertical" style={{ marginInline: token.marginXXS }} />
+    </>
+  );
 
-        <Space
-          className={isWin ? 'windows-controls-space no-drag' : 'no-drag'}
-          size={token.marginXXS}
-          style={{ justifySelf: 'end' }}
-        >
-          {runnable && (
-              <PlayButton
-                pluginInfo={pluginInfo}
-                code={code}
-                id="run-macro-btn"
-                script="macro"
-                args={{ devMode: true }}
-                consoleType="macro_console"
-              />
-          )}
-          {pluginInfo.scriptType === 'profileUi' && (
-              <Button
-                id="run-macro-btn"
-                type="primary"
-                icon={<PlayCircleOutlined />}
-                onClick={onRunPreview}
-              >
-                Run
-              </Button>
-          )}
-
-          <Divider orientation="vertical" style={{ marginInline: token.marginXXS }} />
-
-          {runnable && (
-            <Tooltip
-              title={
-                hasOptions
-                  ? 'Plugin options'
-                  : 'No options yet — add them in Plugin settings'
-              }
-            >
-              <Button
-                type="text"
-                icon={<SlidersOutlined />}
-                onClick={openOptions}
-                disabled={!hasOptions}
-                aria-label="Plugin options"
-              />
-            </Tooltip>
-          )}
-
-          <Tooltip title={chainSetup ? 'Chain options' : 'Plugin settings'}>
-            <Button
-              type="text"
-              icon={<SettingOutlined />}
-              onClick={() => setPluginSettingsModal(true)}
-              aria-label={chainSetup ? 'Chain options' : 'Plugin settings'}
-            />
-          </Tooltip>
-
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: moreItems,
-              onClick: ({ key }) => botContext.onClick(key),
-              onOpenChange: (keys) => keys.includes(BOT_CONTEXT_KEY) && botContext.load(),
-            }}
-          >
-            <Button type="text" icon={<MoreOutlined />} aria-label="More actions" />
-          </Dropdown>
-
-            <Button
-              type="text"
-              icon={<VscLayoutSidebarRightOff />}
-              onClick={() => onSelectActiveTab('logs')}
-              aria-label="Open logs"
-            />
-        </Space>
-        </div>
-      </header>
+  return (
+    <>
+      <PageHeader title={title} actions={actions} />
 
       {chainSetup ? (
         pluginSettingsModal && (

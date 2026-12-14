@@ -1,10 +1,8 @@
 import { Themes } from 'common/CommonEnums';
+import type { FC, PropsWithChildren } from 'react';
 import {
-  FC,
-  PropsWithChildren,
   createContext,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -29,17 +27,36 @@ const SUPPORTED_LANGUAGES = [Language.EN, Language.FR, Language.NL];
 const THEME_CLASSNAMES = SUPPORTED_THEMES.map((value) => `${value}-theme`);
 const MODE_CLASSNAMES = ['light-theme', 'dark-theme'];
 
-/** Apply a theme to the document and remember it on this device. */
-const applyTheme = (theme: Themes) => {
+/** Apply a theme to the document. */
+export const applyThemeClass = (theme: Themes) => {
   document.body.classList.remove(...THEME_CLASSNAMES, ...MODE_CLASSNAMES);
   const modeClass = theme === Themes.LIGHT ? 'light-theme' : 'dark-theme';
   document.body.classList.add(`${theme}-theme`, modeClass);
+};
+
+/** Apply a theme and remember it on this device. */
+const applyTheme = (theme: Themes) => {
+  applyThemeClass(theme);
   window.localStorage.setItem('theme', theme);
 };
 
+const readStoredTheme = (): Themes => {
+  const stored = window.localStorage.getItem('theme') as Themes;
+  return SUPPORTED_THEMES.includes(stored) ? stored : Themes.GRAPHITE;
+};
+
+const readStoredLanguage = (): Language => {
+  const stored = window.localStorage.getItem('i18n') as Language;
+  return SUPPORTED_LANGUAGES.includes(stored) ? stored : Language.EN;
+};
+
 const AppProvider: FC<PropsWithChildren> = ({ children }) => {
-  const [theme, setThemeState] = useState<Themes>(Themes.BASALT);
-  const [language, setLanguageState] = useState<Language>(Language.EN);
+  const [theme, setThemeState] = useState<Themes>(() => {
+    const initial = readStoredTheme();
+    applyThemeClass(initial);
+    return initial;
+  });
+  const [language, setLanguageState] = useState<Language>(readStoredLanguage);
 
   // Stable setters: consumers (the messager) list them as effect deps, and a
   // new identity per render would re-run their startup work.
@@ -52,15 +69,6 @@ const AppProvider: FC<PropsWithChildren> = ({ children }) => {
     setLanguageState(next);
     window.localStorage.setItem('i18n', next);
   }, []);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem('theme') as Themes;
-    setTheme(SUPPORTED_THEMES.includes(stored) ? stored : Themes.BASALT);
-    const storedLanguage = window.localStorage.getItem('i18n') as Language;
-    setLanguageState(
-      SUPPORTED_LANGUAGES.includes(storedLanguage) ? storedLanguage : Language.EN,
-    );
-  }, [setTheme]);
 
   const value = useMemo(
     () => ({ theme, language, setTheme, setLanguage }),

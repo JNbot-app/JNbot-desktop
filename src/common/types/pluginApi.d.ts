@@ -492,6 +492,11 @@ export interface ScriptAPI {
     SKIP: number;
     PREVIOUS: number;
   };
+  /**
+   * Report an invalid option value: JNbot opens the settings with `field` (the
+   * option id) marked with `message` (max 200 chars). Use it instead of throwing
+   * while parsing options, then stop the plugin (or return `false` in an action).
+   */
   optionError(
     options: { field: string; message: string },
     scriptInfo?: any,
@@ -953,6 +958,9 @@ export type Action<S extends object = Record<string, unknown>> = (
   ctx: TaskContext<S>,
 ) => Awaitable<void>;
 
+/** What a bot is busy with, for {@link Task.activity}. */
+export type BotActivityKind = 'mine' | 'chop' | 'fish' | 'fight' | 'farm' | 'build' | 'trade' | 'afk';
+
 export interface Task<S extends object = Record<string, unknown>> {
   /** Label shown in the bot's Activity view and logged (when `debug`) each time the task runs. */
   name?: string;
@@ -964,6 +972,12 @@ export interface Task<S extends object = Record<string, unknown>> {
   once?: boolean;
   /** Leave the task out of the Activity view and the debug log, e.g. for frequent bookkeeping tasks. */
   hidden?: boolean;
+  /**
+   * What the bot is doing while this task runs, shown on the bot in simple mode's
+   * world (a pickaxe at a block, a rod and bobber, sitting for `afk`…). Without
+   * it JNbot guesses from the held item and the plugin name.
+   */
+  activity?: BotActivityKind;
   /** Internal: set once a `once` task has fired. */
   _done?: boolean;
 }

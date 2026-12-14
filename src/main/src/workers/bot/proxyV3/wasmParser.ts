@@ -148,14 +148,14 @@ export function installWasmDeserializer(
       _enc: unknown,
       cb: (err?: Error) => void,
     ) {
-      // ProtoDef mutates a few packet buffers while decoding. A transparent
-      // proxy must always retain the original bytes for forwarding.
-      const raw = Buffer.from(chunk);
-      const packetId = readPacketId(raw);
+      // Avoid copying `chunk` on the passthrough and WASM paths — neither
+      // mutates the input buffer. The ProtoDef fallback below copies before
+      // parsing since ProtoDef can mutate buffers in place.
+      const packetId = readPacketId(chunk);
       const name = packetNameFor(client.version, state, direction, packetId);
       if (shouldDecode && !shouldDecode(name, state)) {
         try {
-          onRaw(raw, name);
+          onRaw(chunk, name);
         } catch (error) {
           console.error('[proxy] raw forward handler failed:', error);
         }
@@ -166,25 +166,25 @@ export function installWasmDeserializer(
         const res = session.parsePacket(
           state,
           direction,
-          raw as unknown as Uint8Array,
+          chunk as unknown as Uint8Array,
         );
         this.push({
           data: res.data,
           metadata: { size: res.size },
-          buffer: raw.subarray(0, res.size),
-          fullBuffer: raw,
+          buffer: chunk.subarray(0, res.size),
+          fullBuffer: chunk,
         });
       } catch (wasmError) {
         try {
           const parsed = des.proto.parsePacketBuffer(
             des.mainType,
-            Buffer.from(raw),
+            Buffer.from(chunk),
           );
           if (parsed) {
-            parsed.buffer = raw.subarray(0, parsed.metadata.size);
-            parsed.fullBuffer = raw;
+            parsed.buffer = chunk.subarray(0, parsed.metadata.size);
+            parsed.fullBuffer = chunk;
             console.warn(
-              `[proxy] WASM decoder fell back to ProtoDef for ${state} ${direction} packet (id=${readPacketId(raw)}):`,
+              `[proxy] WASM decoder fell back to ProtoDef for ${state} ${direction} packet (id=${packetId}):`,
               (wasmError as Error)?.message || wasmError,
             );
             this.push(parsed);
@@ -193,14 +193,14 @@ export function installWasmDeserializer(
           }
         } catch (protoError) {
           console.warn(
-            `[proxy] Failed to decode ${state} ${direction} packet (id=${readPacketId(raw)}, length=${raw.length}) [wasm: ${(wasmError as Error)?.message || wasmError}; protodef: ${(protoError as Error)?.message || protoError}]`,
+            `[proxy] Failed to decode ${state} ${direction} packet (id=${packetId}, length=${chunk.length}) [wasm: ${(wasmError as Error)?.message || wasmError}; protodef: ${(protoError as Error)?.message || protoError}]`,
           );
         }
         console.warn(
-          `[proxy] forwarding undecodable ${state} ${direction} packet (id=${readPacketId(raw)}, length=${raw.length})`,
+          `[proxy] forwarding undecodable ${state} ${direction} packet (id=${packetId}, length=${chunk.length})`,
         );
         try {
-          onRaw(raw);
+          onRaw(chunk);
         } catch (error) {
           console.error('[proxy] raw forward handler failed:', error);
         }

@@ -228,7 +228,7 @@ export async function importPlugins(
   const collision = options.overwrite ? 'overwrite' : options.keepBoth ? 'keep-both' : 'cancel';
   const results = await Promise.all(files.map(async (file) => ({
     file,
-    ...(await runtime.handler.macros.importFileWithOptions(file, {
+    ...(await runtime.handler.macros.importFile(file, {
       collision,
       trust: options.trustUnverified ? 'allow-unverified' : 'verified-only',
     })),
@@ -336,7 +336,7 @@ export async function getRunnableScripts(runtime: CliRuntime): Promise<RunnableS
   for (const script of [...resolved, ...handler.macros.toList().map((info) => ({ info }))]) {
     if (!script || byId.has(script.info.pluginId)) continue;
     if (script.info.scriptType !== 'script' && script.info.scriptType !== 'action') continue;
-    if (!handler.isPluginDisallowed(profileId, script.info.pluginId)) byId.set(script.info.pluginId, script);
+    if (!handler.plugins.isDisallowed(profileId, script.info.pluginId)) byId.set(script.info.pluginId, script);
   }
   const { scripts } = handler.settings.getProfileSettings(profileKey);
   const chains = Object.values(scripts?.chains ?? {}).map((chain: any): RunnableScript => ({

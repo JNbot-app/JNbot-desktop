@@ -52,6 +52,7 @@ import ButtonSnackbar from './components/other/ButtonSnackbar';
 import gkitsReadySound from './assets/gkit_sound.mp3';
 import scriptFinishedSound from './assets/script_finished.mp3';
 import useAppApi from './hooks/useAppApi';
+import { recordKick } from './redux/botKicks';
 import useApp from './hooks/useApp';
 
 type PopupId = string | number;
@@ -137,39 +138,6 @@ function SocketHandler(): null {
   const selectedProfileKey = useSettingsStore(
     (state) => state.selectedProfileKey,
   );
-
-  useEffect(() => {
-    if (!selectedProfileKey) return;
-    let current = true;
-    void window.messenger
-      .watchProfile(selectedProfileKey, (publication) => {
-        if (current) applyProfilePublication(publication);
-      })
-      .then((snapshot) => {
-        if (current) applyProfileSnapshot(snapshot);
-      })
-      .catch((error) => {
-        if (!current) return;
-        console.error('Failed to watch profile', error);
-        clearSelectedProfileKey();
-        set((state) => {
-          if (state.selectedProfileKey !== selectedProfileKey) return;
-          state.selectedProfileKey = null;
-          state.selectedProfileId = null;
-          state.ready = true;
-          state.activeScripts = {};
-          state.activeBots = [];
-          state.activeScriptActions = {};
-          state.selectedBot = null;
-        });
-        message.error(
-          `Could not open ${selectedProfileKey}. Choose another profile.`,
-        );
-      });
-    return () => {
-      current = false;
-    };
-  }, [selectedProfileKey, message]);
 
   useEffect(() => {
     const removeListeners: Array<() => void> = [];
@@ -360,7 +328,8 @@ function SocketHandler(): null {
     removeListeners.push(
       window.ipcRenderer.on('bot-kicked', (data: BotKickedPayload) => {
         const title = `${data.username} got kicked`;
-        snackbar.error({ message: title, showProgress: true });
+        recordKick(data.botId, data.reason);
+        snackbar.error({ message: title, description: data.reason, showProgress: true });
         addNotification({
           title,
           message: data.reason,
@@ -621,6 +590,42 @@ function SocketHandler(): null {
       removeListeners.forEach((removeListener) => removeListener());
     };
   }, [message, setLanguage, setTheme, snackbar]);
+
+  // Runs after the LOADED effect so initial details are queued ahead of
+  // watchProfile on the IPC pipe, collapsing the 2-hop startup waterfall into
+  // a single parallel round-trip on mount.
+  useEffect(() => {
+    if (!selectedProfileKey) return;
+    let current = true;
+    void window.messenger
+      .watchProfile(selectedProfileKey, (publication) => {
+        if (current) applyProfilePublication(publication);
+      })
+      .then((snapshot) => {
+        if (current) applyProfileSnapshot(snapshot);
+      })
+      .catch((error) => {
+        if (!current) return;
+        console.error('Failed to watch profile', error);
+        clearSelectedProfileKey();
+        set((state) => {
+          if (state.selectedProfileKey !== selectedProfileKey) return;
+          state.selectedProfileKey = null;
+          state.selectedProfileId = null;
+          state.ready = true;
+          state.activeScripts = {};
+          state.activeBots = [];
+          state.activeScriptActions = {};
+          state.selectedBot = null;
+        });
+        message.error(
+          `Could not open ${selectedProfileKey}. Choose another profile.`,
+        );
+      });
+    return () => {
+      current = false;
+    };
+  }, [selectedProfileKey, message]);
 
   return null;
 }

@@ -1,5 +1,8 @@
 apply plugin: 'com.android.library'
 
+// Keep Gradle and CMake output in the app's build folder, so `gradlew clean` removes it.
+layout.buildDirectory = rootProject.layout.buildDirectory.dir('jnbot-needle')
+
 android {
     namespace 'com.jnbot.needle'
     compileSdkVersion rootProject.ext.compileSdkVersion
@@ -17,7 +20,13 @@ android {
             }
         }
     }
-    externalNativeBuild { cmake { path 'CMakeLists.txt'; version '3.22.1' } }
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+            version '3.22.1'
+            buildStagingDirectory layout.buildDirectory.dir('cxx').get().asFile
+        }
+    }
 }
 
 dependencies { implementation 'com.facebook.react:react-android' }

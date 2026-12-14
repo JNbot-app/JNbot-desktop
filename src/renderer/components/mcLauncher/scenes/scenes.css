@@ -1,0 +1,44 @@
+/* Motion for the pixel worlds. `.jn-paused` freezes it all while the window is in the background. */
+.jn-fall,
+.jn-rise,
+.jn-drift,
+.jn-blink,
+.jn-blink-slow,
+.jn-float,
+.jn-sway,
+.jn-swim,
+.jn-clouds {
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+  transform-box: fill-box;
+}
+.jn-fall { animation-name: jn-fall; animation-duration: 12s; }
+.jn-rise { animation-name: jn-rise; animation-duration: 10s; }
+.jn-drift { animation-name: jn-drift; animation-duration: 14s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.jn-blink { animation-name: jn-blink; animation-duration: 3s; animation-timing-function: ease-in-out; }
+.jn-blink-slow { animation-name: jn-blink; animation-duration: 6s; animation-timing-function: ease-in-out; }
+.jn-float { animation-name: jn-float; animation-duration: 8s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.jn-sway { animation-name: jn-sway; animation-duration: 6s; animation-timing-function: ease-in-out; animation-direction: alternate; transform-origin: top; }
+.jn-swim { animation-name: jn-swim; animation-duration: 18s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.jn-clouds { animation-name: jn-clouds; animation-duration: 120s; animation-direction: alternate; }
+@keyframes jn-fall { from { transform: translate(0, -200px); } to { transform: translate(-160px, 900px); } }
+@keyframes jn-rise { from { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } to { transform: translate(20px, -420px); opacity: 0; } }
+@keyframes jn-drift { from { transform: translate(-30px, 10px); } to { transform: translate(40px, -30px); } }
+@keyframes jn-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes jn-float { from { transform: translateY(-12px); } to { transform: translateY(12px); } }
+@keyframes jn-sway { from { transform: skewX(-3deg); } to { transform: skewX(3deg); } }
+@keyframes jn-swim { from { transform: translateX(-120px); } to { transform: translateX(120px); } }
+.jn-cloud { animation: jn-cloud linear infinite; }
+@keyframes jn-cloud { to { transform: translateX(var(--travel)); } }
+@keyframes jn-clouds { from { transform: translateX(-80px); } to { transform: translateX(80px); } }
+
+.jn-paused,
+.jn-paused * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class^='jn-'] {
+    animation: none !important;
+  }
+}

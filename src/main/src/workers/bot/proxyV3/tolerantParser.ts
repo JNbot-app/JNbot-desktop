@@ -50,20 +50,20 @@ export function installTolerantDeserializer(
       _enc: unknown,
       cb: (err?: Error) => void,
     ) {
-      // Some minecraft-protocol datatypes mutate their input while decoding.
-      // In particular topBitSetTerminatedArray clears continuation bits in
-      // entity_equipment. Preserve the wire bytes before parsing so transparent
-      // forwarding never sends the parser's modified buffer.
-      const raw = Buffer.from(chunk);
-      if (shouldDecode && !shouldDecode(raw, state)) {
+      if (shouldDecode && !shouldDecode(chunk, state)) {
         try {
-          onRaw(raw);
+          onRaw(chunk);
         } catch (error) {
           console.error('[proxy] raw forward handler failed:', error);
         }
         cb();
         return;
       }
+      // Some minecraft-protocol datatypes mutate their input while decoding.
+      // In particular topBitSetTerminatedArray clears continuation bits in
+      // entity_equipment. Preserve the wire bytes before parsing so transparent
+      // forwarding never sends the parser's modified buffer.
+      const raw = Buffer.from(chunk);
       let packet;
       try {
         packet = proto.parsePacketBuffer(mainType, chunk);

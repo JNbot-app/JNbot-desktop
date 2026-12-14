@@ -8,6 +8,7 @@ import React, {
 import {
   Button,
   ConfigProvider,
+  Flex,
   Grid,
   Layout,
   Menu,
@@ -26,7 +27,13 @@ import {
   ShopOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import { LuBot, LuCastle, LuGamepad2, LuSparkles } from 'react-icons/lu';
+import {
+  LuBot,
+  LuCastle,
+  LuGamepad2,
+  LuPanelLeft,
+  LuSparkles,
+} from 'react-icons/lu';
 import { MdOutlineExtension } from 'react-icons/md';
 import { RiRobot2Line } from 'react-icons/ri';
 import { TbBrandMinecraft } from 'react-icons/tb';
@@ -35,6 +42,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { Themes } from 'common/CommonEnums';
 import Nav from './Nav';
+import HistoryButtons from './HistoryButtons';
 import ServerModeSelector from './ServerModeSelector';
 import useApp from '../hooks/useApp';
 import Footer from './Footer';
@@ -56,6 +64,13 @@ import { IoCubeOutline } from 'react-icons/io5';
 import { lazy, Suspense } from 'react';
 const SettingsModal = lazy(() => import('./settings/SettingsModal'));
 import PageBreadCrumbs from './PageBreadcrumbs';
+import {
+  setActionsSlot,
+  setTitleSlot,
+  TOP_BAR_GAP,
+  TOP_BAR_THEME,
+} from './PageHeader';
+import { chainIdFromPluginId } from 'common/chains';
 import { AnnouncementProvider } from './announcements/AnnouncementProvider';
 import { AnnouncementBanner } from './announcements/AnnouncementViews';
 import { useSurfaceExtensions } from './uiExtension/useExtensions';
@@ -64,6 +79,15 @@ const { Header, Sider, Content } = Layout;
 
 // Side panel open/close animation tuning.
 const SIDE_PANEL_SIZE = 35; // default width (% of the split) when expanded
+// Matches the macOS traffic light position in main.ts (y: 13 centres them here).
+const HEADER_HEIGHT = 40;
+// Editors fill the whole surface: no page padding, width cap or footer.
+const FULL_BLEED = /^\/(code\/|macros\/|launcher$)/;
+const PAGE_WIDTH = {
+  maxWidth: 1500,
+  width: 'calc(100% - 1rem)',
+  margin: '0 auto',
+};
 
 export type NavigationKey =
   | 'dashboard'
@@ -165,20 +189,21 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
     colorBorderSecondary,
     colorBgLayout,
     colorBgMask,
-    colorBgTextHover,
-    colorPrimaryBg,
-    colorPrimaryText,
+    colorFillQuaternary,
+    colorFillTertiary,
     colorText,
     fontSizeLG,
     marginXS,
     marginSM,
+    padding,
+    paddingLG,
+    paddingXS,
     sizeLG,
     sizeXL,
     sizeXXL,
   } = token;
   const siderWidth = sizeXXL * 4;
   const collapsedSiderWidth = sizeXL * 2;
-  const headerHeight = sizeXXL;
 
   const platform = (window as any).platform as NodeJS.Platform | undefined;
   const isMac = platform === 'darwin';
@@ -223,6 +248,11 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
   const navName = useMemo(() => {
     const [, first, second] = location.pathname.split('/');
     if (first === 'ext' && second) return `ext:${second}`;
+    // Editors belong to the page they were opened from.
+    if (first === 'code' || first === 'macros')
+      return chainIdFromPluginId(decodeURIComponent(second ?? ''))
+        ? 'dashboard'
+        : 'plugins';
     return first || 'dashboard';
   }, [location.pathname]);
   const { extensions: pageExtensions } = useSurfaceExtensions('page');
@@ -355,11 +385,6 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
         label: 'Marketplace',
         disabled: isWeb && !canUsePlugins,
       },
-      {
-        key: 'settings',
-        icon: <SettingOutlined style={{ fontSize: fontSizeLG }} />,
-        label: 'Settings',
-      },
     ],
     [
       fontSizeLG,
@@ -372,6 +397,17 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
       canUseScripts,
       pageExtensions,
     ],
+  );
+
+  const bottomMenuItems = useMemo<MenuProps['items']>(
+    () => [
+      {
+        key: 'settings',
+        icon: <SettingOutlined style={{ fontSize: fontSizeLG }} />,
+        label: 'Settings',
+      },
+    ],
+    [fontSizeLG],
   );
 
   const handleMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(
@@ -402,56 +438,146 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
     [location.key, openKeys],
   );
 
-  const headerRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
+  const toggleSidebar = useCallback(() => {
+    if (isMobile) setMobileNavOpen(true);
+    else if (isViewportNarrow) setIsViewportNarrow(false);
+    else updateAppSetting('sidebarCollapsed', !sidebarCollapsed);
+  }, [isMobile, isViewportNarrow, sidebarCollapsed]);
 
+  // Cmd/Ctrl+B toggles the sidebar, like most editors.
   useEffect(() => {
-    const root = contentRef.current;
-    const header = headerRef.current;
-    if (!root || !header) return;
-
-    const scrolledElements = new Set<HTMLElement>();
-    let animationFrame: number | null = null;
-
-    const updateHeader = () => {
-      animationFrame = null;
-      for (const element of scrolledElements) {
-        if (!root.contains(element) || element.scrollTop === 0) {
-          scrolledElements.delete(element);
-        }
-      }
-      header.classList.toggle('scrolled', scrolledElements.size > 0);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== 'b' ||
+        !(isMac ? event.metaKey : event.ctrlKey)
+      )
+        return;
+      if (
+        event.shiftKey ||
+        event.altKey ||
+        (event.target as HTMLElement | null)?.isContentEditable
+      )
+        return;
+      event.preventDefault();
+      toggleSidebar();
     };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMac, toggleSidebar]);
 
-    const scheduleUpdate = () => {
-      if (animationFrame === null) {
-        animationFrame = requestAnimationFrame(updateHeader);
-      }
-    };
+  // macOS traffic lights sit at x 18 and are ~54px wide.
+  const headerPaddingLeft = isMac ? 88 : marginSM;
 
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
+  const menuThemeConfig = useMemo(
+    () => ({
+      components: {
+        Menu: {
+          itemBg: 'transparent',
+          subMenuItemBg: 'transparent',
+          darkItemBg: 'transparent',
+          darkSubMenuItemBg: 'transparent',
+          itemHoverBg: colorFillQuaternary,
+          darkItemHoverBg: colorFillQuaternary,
+          itemActiveBg: colorFillTertiary,
+          itemSelectedBg: colorFillTertiary,
+          itemSelectedColor: colorText,
+          darkItemSelectedBg: colorFillTertiary,
+          darkItemSelectedColor: colorText,
+          itemHeight: 36,
+          itemMarginBlock: 2,
+          activeBarBorderWidth: 0,
+        },
+      },
+    }),
+    [colorFillQuaternary, colorFillTertiary, colorText],
+  );
 
-      if (target.scrollTop > 0) scrolledElements.add(target);
-      else scrolledElements.delete(target);
-      scheduleUpdate();
-    };
+  // The outer frame is a soft tint of the layout colour; the page sits on a calmer inset surface.
+  const frameBackground = `linear-gradient(${colorFillQuaternary}, ${colorFillQuaternary}), ${colorBgLayout}`;
 
-    if (root.scrollTop > 0) scrolledElements.add(root);
-    scheduleUpdate();
-    root.addEventListener('scroll', onScroll, true);
-    return () => {
-      root.removeEventListener('scroll', onScroll, true);
-      if (animationFrame !== null) cancelAnimationFrame(animationFrame);
-    };
-  }, [location.pathname]);
+  const pageContent = FULL_BLEED.test(location.pathname) ? (
+    <div style={{ height: '100%', overflow: 'hidden' }}>{children}</div>
+  ) : (
+    <div
+      style={{
+        height: '100%',
+        overflow: 'auto',
+        padding: `${padding}px ${isMobile ? 0 : paddingXS}px ${paddingLG}px`,
+      }}
+    >
+      <div style={PAGE_WIDTH}>
+        <AnnouncementBanner />
+        {children}
+      </div>
+      <Footer />
+    </div>
+  );
 
   return (
     <div
-      style={{ height: '100vh', overflow: 'hidden', background: colorBgLayout }}
+      style={{
+        height: '100vh',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        background: frameBackground,
+      }}
     >
-      <Layout style={{ height: '100vh', background: 'transparent' }}>
+      <ConfigProvider theme={TOP_BAR_THEME}>
+        <Header
+          className="drag-region"
+          style={{
+            flexShrink: 0,
+            height: HEADER_HEIGHT,
+            lineHeight: 'normal',
+            display: 'flex',
+            alignItems: 'center',
+            gap: marginXS,
+            background: 'transparent',
+            padding: `0 ${isWin ? 144 : marginSM}px 0 ${headerPaddingLeft}px`,
+          }}
+        >
+          {/* Spans the sidebar so the breadcrumbs line up with the page surface. */}
+          <Flex
+            className="no-drag"
+            align="center"
+            gap={TOP_BAR_GAP}
+            style={{
+              flexShrink: 0,
+              minWidth: isMobile
+                ? undefined
+                : (isSidebarCollapsed ? collapsedSiderWidth : siderWidth) -
+                  headerPaddingLeft,
+            }}
+          >
+            <Button
+              type="text"
+              size="small"
+              icon={isMobile ? <MenuOutlined /> : <LuPanelLeft />}
+              aria-label="Toggle sidebar"
+              onClick={toggleSidebar}
+            />
+            {!isMobile && <HistoryButtons />}
+          </Flex>
+          {!isMobile && (
+            <>
+              <PageBreadCrumbs />
+              <div ref={setTitleSlot} style={{ display: 'contents' }} />
+            </>
+          )}
+          {/* Fills the bar (and stays draggable) so the actions sit on the right. */}
+          <div style={{ flex: 1 }} />
+          <div
+            ref={setActionsSlot}
+            className="no-drag"
+            style={{ display: 'flex', alignItems: 'center', gap: TOP_BAR_GAP }}
+          />
+          <div className="no-drag">
+            <Nav />
+          </div>
+        </Header>
+      </ConfigProvider>
+      <Layout style={{ flex: 1, minHeight: 0, background: 'transparent' }}>
         {isMobile && mobileNavOpen && (
           <div
             onClick={() => setMobileNavOpen(false)}
@@ -470,16 +596,9 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
           onCollapse={handleSidebarCollapse}
           width={siderWidth}
           collapsedWidth={isMobile ? 0 : collapsedSiderWidth}
-          trigger={isMobile ? null : undefined}
-          className="floating-panel"
+          trigger={null}
           style={{
-            background: colorBgContainer,
-            border:
-              isMobile && !mobileNavOpen
-                ? 'none'
-                : `1px solid ${colorBorderSecondary}`,
-            margin: `${marginSM}px 0 ${marginSM}px ${marginSM}px`,
-            borderRadius: borderRadiusLG,
+            background: isMobile ? colorBgContainer : 'transparent',
             overflow: 'hidden',
             ...(isMobile && {
               position: 'fixed',
@@ -495,7 +614,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
               height: '100%',
               display: 'flex',
               flexDirection: 'column',
-              paddingTop: marginSM + marginXS + (isMac ? sizeLG : 0),
+              paddingTop: isMobile ? marginSM + (isMac ? sizeLG : 0) : marginXS,
             }}
           >
             <div
@@ -513,169 +632,108 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
               />
             </div>
 
-            <ConfigProvider
-              theme={{
-                components: {
-                  Menu: {
-                    itemActiveBg: colorBgTextHover,
-                    itemSelectedBg: colorPrimaryBg,
-                    itemSelectedColor: colorPrimaryText,
-                    darkItemSelectedBg: colorPrimaryBg,
-                    darkItemSelectedColor: colorText,
-                  },
-                },
-              }}
-            >
+            <ConfigProvider theme={menuThemeConfig}>
               <Menu
                 theme={menuTheme}
                 mode="inline"
                 style={{
                   background: 'transparent',
+                  border: 'none',
                   flex: 1,
                   minHeight: 0,
+                  overflow: 'auto',
                 }}
-                selectedKeys={[settingsModalState.open ? 'settings' : navName]}
+                selectedKeys={settingsModalState.open ? [] : [navName]}
                 openKeys={openKeys}
                 onOpenChange={handleOpenChange}
                 onClick={handleMenuClick}
                 items={menuItems}
               />
+              <Menu
+                theme={menuTheme}
+                mode="inline"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  flexShrink: 0,
+                  paddingBottom: marginXS,
+                }}
+                selectedKeys={settingsModalState.open ? ['settings'] : []}
+                onClick={handleMenuClick}
+                items={bottomMenuItems}
+              />
             </ConfigProvider>
           </div>
         </Sider>
-        <Layout>
-          <Header
-            ref={headerRef}
-            className={`drag-region floating-header ${
-              isWin ? 'windows-controls-space' : ''
-            } ${isMobile && isMac ? 'mac-traffic-lights-space' : ''} app-header`}
-            style={{
-              padding: isMobile ? '8px 12px' : '8px 16px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-              alignItems: 'center',
-              marginRight: '2rem',
-              position: 'absolute',
-              zIndex: 999,
-              height: headerHeight,
-              paddingRight:
-                (isMobile
-                  ? 0
-                  : isSidebarCollapsed
-                    ? collapsedSiderWidth
-                    : siderWidth) +
-                marginSM * 2 +
-                (isWin ? 136 : 0),
-            }}
-          >
-            {isMobile ? (
-              <Button
-                className="no-drag"
-                type="text"
-                icon={<MenuOutlined />}
-                aria-label="Open menu"
-                onClick={() => setMobileNavOpen(true)}
-              />
-            ) : (
-              <PageBreadCrumbs />
-            )}
-            <div className="no-drag">
-              <Nav />
-            </div>
-          </Header>
-          <Content
-            ref={contentRef}
-            style={{
-              padding: isMobile ? '24px 0' : '24px 8px',
-              height: '100vh',
-              overflow: 'auto',
-              paddingTop: headerHeight + sizeLG,
-            }}
-          >
+        <Content
+          style={{
+            minWidth: 0,
+            margin: isMobile
+              ? `0 ${marginXS}px ${marginXS}px`
+              : `0 ${marginSM}px ${marginSM}px 0`,
+            background: colorBgLayout,
+            border: `1px solid ${colorBorderSecondary}`,
+            borderRadius: borderRadiusLG,
+            overflow: 'hidden',
+          }}
+        >
+          {isMobile ? (
+            pageContent
+          ) : (
+            <PanelGroup direction="horizontal" autoSaveId="sidebar-panel-split">
+              <Panel
+                defaultSize={65}
+                minSize={30}
+                id="sidebar-main-content"
+                order={1}
+              >
+                {pageContent}
+              </Panel>
+              {showPanel && (
+                <>
+                  <PanelResizeHandle
+                    style={{ width: 1, background: colorBorderSecondary }}
+                  />
+                  <Panel
+                    defaultSize={expandedSizeRef.current}
+                    onResize={(size) => {
+                      if (size > 1) expandedSizeRef.current = size;
+                    }}
+                    minSize={0}
+                    id="sidebar-side-panel"
+                    order={2}
+                  >
+                    <PinnedSidePanel
+                      active={panel.active}
+                      onExited={handlePanelExited}
+                      tab={panel.tab}
+                      onTabChange={(tab) => setPanel({ ...panel, tab })}
+                      onClose={() => setPanel({ ...panel, active: false })}
+                      reduceMotion={reduceMotion}
+                    />
+                  </Panel>
+                </>
+              )}
+            </PanelGroup>
+          )}
+          {isMobile && panel.active && (
             <div
               style={{
-                maxWidth: '1500px',
-                width: 'calc(100% - 1rem)',
-                margin: '0 auto',
+                position: 'fixed',
+                inset: 0,
+                zIndex: 1000,
+                padding: marginXS,
+                background: colorBgLayout,
               }}
             >
-              <AnnouncementBanner />
+              <SidePanel
+                activeTab={panel.tab}
+                onTabChange={(tab) => setPanel({ ...panel, tab })}
+                onClose={() => setPanel({ ...panel, active: false })}
+              />
             </div>
-            {isMobile ? (
-              children
-            ) : (
-              <div
-                style={{
-                  boxShadow: showPanel
-                    ? '0 0 10px rgba(0, 0, 0, 0.08)'
-                    : 'none',
-                  borderRadius: borderRadiusLG,
-                }}
-              >
-                <PanelGroup
-                  direction="horizontal"
-                  autoSaveId="sidebar-panel-split"
-                  // The side panel is position:fixed, so the resize handle only
-                  // spans the page content; match the panel height on short pages.
-                  style={
-                    showPanel ? { minHeight: 'calc(100vh - 5rem)' } : undefined
-                  }
-                >
-                  <Panel
-                    defaultSize={65}
-                    minSize={30}
-                    id="sidebar-main-content"
-                    order={1}
-                  >
-                    {children}
-                  </Panel>
-                  {showPanel && (
-                    <>
-                      <PanelResizeHandle style={{ width: '0.5rem' }} />
-                      <Panel
-                        defaultSize={expandedSizeRef.current}
-                        onResize={(size) => {
-                          if (size > 1) expandedSizeRef.current = size;
-                        }}
-                        minSize={0}
-                        id="sidebar-side-panel"
-                        order={2}
-                      >
-                        <PinnedSidePanel
-                          active={panel.active}
-                          onExited={handlePanelExited}
-                          tab={panel.tab}
-                          onTabChange={(tab) => setPanel({ ...panel, tab })}
-                          onClose={() => setPanel({ ...panel, active: false })}
-                          reduceMotion={reduceMotion}
-                        />
-                      </Panel>
-                    </>
-                  )}
-                </PanelGroup>
-              </div>
-            )}
-            {isMobile && panel.active && (
-              <div
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  zIndex: 1000,
-                  padding: marginXS,
-                  background: colorBgLayout,
-                }}
-              >
-                <SidePanel
-                  activeTab={panel.tab}
-                  onTabChange={(tab) => setPanel({ ...panel, tab })}
-                  onClose={() => setPanel({ ...panel, active: false })}
-                />
-              </div>
-            )}
-            <Footer />
-          </Content>
-        </Layout>
+          )}
+        </Content>
       </Layout>
       {settingsModalState.open && (
         <Suspense fallback={null}>

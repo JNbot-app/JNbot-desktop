@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../storage/PortableWrites';
 import { randomUUID } from 'node:crypto';
 import type Macros from '../Macros';
 import type { MacroInfo } from '../../types';
@@ -36,6 +37,7 @@ type Change = {
 };
 
 const MAX_CHANGES = 100;
+const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 const LISTS = ['triggers', 'reminders'] as const;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -101,6 +103,9 @@ export class McpChanges {
     } catch {
       this.changes = [];
     }
+    const count = this.changes.length;
+    this.prune();
+    if (this.changes.length !== count) this.persist();
   }
 
   list(profileKeys: string[], limit = 20) {
@@ -218,6 +223,7 @@ export class McpChanges {
       snapshotter.write(change.profileKey!, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined);
     }
     change.revertedAt = Date.now();
+    this.prune();
     this.persist();
     return { reverted: change.summary };
   }
@@ -245,14 +251,17 @@ export class McpChanges {
     return change;
   }
 
+  /** Keeps the newest changes of the last MAX_AGE, and only the snapshots an undo can still use. */
   private prune() {
-    for (const removed of this.changes.splice(0, Math.max(0, this.changes.length - MAX_CHANGES)))
-      fs.rmSync(path.join(this.snapshots, `${removed.id}.json`), { force: true });
+    const cutoff = Date.now() - MAX_AGE;
+    this.changes = this.changes.slice(-MAX_CHANGES).filter((change) => change.at >= cutoff);
+    const needed = new Set(this.changes.filter((change) => !change.revertedAt).map((change) => `${change.id}.json`));
+    for (const file of fs.readdirSync(this.snapshots))
+      if (!needed.has(file)) fs.rmSync(path.join(this.snapshots, file), { force: true });
   }
 
   private persist() {
-    fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.changes), { mode: 0o600 });
-    fs.renameSync(`${this.file}.tmp`, this.file);
+    writeFileAtomic(this.file, JSON.stringify(this.changes), 0o600);
   }
 }
 

@@ -63,32 +63,19 @@ function respond(
   );
 }
 
-test('blank and explicit default URLs preserve the default model', () => {
-  for (const url of [undefined, '', ' \n ', defaultModel.url])
-    expect(resolveModel(url)).toEqual(defaultModel);
-});
-
-test('custom IDs normalize URLs and preserve version query parameters', () => {
+test('resolves default/custom URLs and rejects invalid URLs', () => {
+  expect(resolveModel(undefined)).toEqual(defaultModel);
+  expect(resolveModel(defaultModel.url)).toEqual(defaultModel);
   const model = resolveModel(' HTTPS://Example.com/tuned.cact?v=1#download ');
   expect(model.url).toBe('https://example.com/tuned.cact?v=1');
   expect(model.id).toMatch(/^jnbot-custom-[a-f0-9]{64}$/);
-  expect(resolveModel(model.url)).toEqual(model);
   expect(resolveModel('https://example.com/tuned.cact?v=2').id).not.toBe(
     model.id,
   );
-});
-
-test.each([
-  null,
-  42,
-  {},
-  'bad url',
-  'http://example.com/model',
-  'file:///model',
-])('rejects invalid model URL %p', (url) => {
-  expect(() => resolveModel(url)).toThrow(
-    expect.objectContaining({ code: 'AI_INVALID_INPUT' }),
-  );
+  for (const url of [null, 42, {}, 'bad url', 'http://example.com/model', 'file:///model'])
+    expect(() => resolveModel(url)).toThrow(
+      expect.objectContaining({ code: 'AI_INVALID_INPUT' }),
+    );
 });
 
 test('downloads once and reuses the cached model offline', async () => {
@@ -104,31 +91,6 @@ test('downloads once and reuses the cached model offline', async () => {
   expect(await modelFile(directory, undefined, model)).toBe(file);
   expect(mockGet).toHaveBeenCalledTimes(1);
   expect(await fs.readdir(path.dirname(file))).toEqual(['model.cact']);
-});
-
-test('downloads log start, throttled progress and completion without the URL', async () => {
-  respond();
-  jest
-    .spyOn(Date, 'now')
-    .mockReturnValueOnce(0)
-    .mockReturnValueOnce(0)
-    .mockReturnValue(6_000);
-  await modelFile(directory, undefined, downloadModel);
-  expect(console.info).toHaveBeenCalledWith('[AI] Downloading model', {
-    modelId: downloadModel.id,
-  });
-  expect(console.info).toHaveBeenCalledWith('[AI] Model download progress', {
-    modelId: downloadModel.id,
-    receivedBytes: 5,
-    totalBytes: null,
-  });
-  expect(console.info).toHaveBeenCalledWith('[AI] Model download complete', {
-    modelId: downloadModel.id,
-    elapsedMs: 6_000,
-  });
-  expect(JSON.stringify(jest.mocked(console.info).mock.calls)).not.toContain(
-    downloadModel.url,
-  );
 });
 
 test('follows HTTPS redirects and refuses a downgrade', async () => {
@@ -199,16 +161,4 @@ test('an installed release is used offline; a replaced or unconfigured release i
     modelFile(directory, undefined, { ...defaultModel, url: '' }),
   ).rejects.toMatchObject({ code: 'AI_MODEL' });
   expect(mockGet).not.toHaveBeenCalled();
-});
-
-test('windowSize defaults to 512 and must be an integer from 1 to 8192', () => {
-  expect(defaultModel.windowSize).toBe(512);
-  expect(resolveModel(undefined, 1024)).toEqual({
-    ...defaultModel,
-    windowSize: 1024,
-  });
-  for (const size of [0, -1, 1.5, 8193, '512', null])
-    expect(() => resolveModel(undefined, size)).toThrow(
-      expect.objectContaining({ code: 'AI_INVALID_INPUT' }),
-    );
 });

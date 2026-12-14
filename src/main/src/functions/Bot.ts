@@ -1,6 +1,6 @@
-import EventEmitter from 'node:events';
-import { ActiveBotsType, BotInfo } from '../types';
-import Script_ from './Script';
+import type EventEmitter from 'node:events';
+import type { ActiveBotsType, BotInfo } from '../types';
+import type Script_ from './Script';
 import { workerBotAddress } from '../../../common/messaging';
 import { backendMessaging } from '../messaging';
 

@@ -1,9 +1,9 @@
-import { ActiveScriptsType, ExtendedProgress } from '../types';
-import { BrowserWindow } from 'electron';
+import type { ActiveScriptsType, ExtendedProgress } from '../types';
+import type { BrowserWindow } from 'electron';
 
-import ScriptHandler_ from './ScriptHandler';
-import Script_ from './Script';
-import Settings_ from './Settings';
+import type ScriptHandler_ from './ScriptHandler';
+import type Script_ from './Script';
+import type Settings_ from './Settings';
 import EventEmitter from 'node:events';
 import { backendMessaging } from '../messaging';
 

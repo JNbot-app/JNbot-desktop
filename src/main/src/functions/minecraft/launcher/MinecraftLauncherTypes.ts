@@ -1,13 +1,13 @@
-import { ResolvedVersion } from '@xmcl/core';
-import {
+import type { ResolvedVersion } from '@xmcl/core';
+import type {
   FabricLoaderArtifact,
   ForgeVersion,
   LabyModManifest,
   QuiltLoaderArtifact,
 } from '@xmcl/installer';
-import { TaskRunner } from '../TaskRunner';
-import { MinecraftLauncherTypes } from '../../../../../common/CommonEnums';
-import { ModInfo,ModpackInfo } from '../../../types';
+import type { TaskRunner } from '../TaskRunner';
+import type { MinecraftLauncherTypes } from '../../../../../common/CommonEnums';
+import type { ModInfo,ModpackInfo } from '../../../types';
 
 export type MinecraftVersionOptions = {
   launcher: number; // Flags, see MinecraftLauncherTypes.d.ts
@@ -57,9 +57,10 @@ export type ModSettings = {
       [modpackId: string]: ModpackInfo
     };
   };
-  active: {
-    [mcVersion: string]: {mods: string[], modPacks: string[]} // active 
-  }
+  /** Pre-installation active lists per version; moved onto installations once. */
+  active?: {
+    [mcVersion: string]: { mods: string[]; modPacks: string[] };
+  };
 };
 
 export interface ModpackIndex {

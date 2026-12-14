@@ -33,10 +33,10 @@ describe('AnnouncementProvider', () => {
     global.fetch = jest.fn();
   });
 
-  it('fetches once and exposes a valid active announcement', async () => {
+  it('persists dismissal, restores it for the same id, and shows a new id', async () => {
     (global.fetch as jest.Mock).mockImplementation(() => response('news-1'));
 
-    render(
+    const first = render(
       <AnnouncementProvider>
         <Probe />
       </AnnouncementProvider>,
@@ -44,45 +44,27 @@ describe('AnnouncementProvider', () => {
 
     expect(await screen.findByText('news-1')).toBeInTheDocument();
     expect(screen.getByText('Visible')).toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('persists dismissal and keeps the active announcement available', async () => {
-    (global.fetch as jest.Mock).mockImplementation(() => response('news-1'));
-
-    render(
-      <AnnouncementProvider>
-        <Probe />
-      </AnnouncementProvider>,
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
-
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.getByText('Dismissed')).toBeInTheDocument();
     expect(
       window.localStorage.getItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY),
     ).toBe('news-1');
-  });
 
-  it('restores dismissal for the same id and shows a new id', async () => {
-    window.localStorage.setItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY, 'news-1');
-    (global.fetch as jest.Mock).mockImplementation(() => response('news-1'));
-
-    const view = render(
+    first.unmount();
+    const second = render(
       <AnnouncementProvider>
         <Probe />
       </AnnouncementProvider>,
     );
     expect(await screen.findByText('Dismissed')).toBeInTheDocument();
 
-    view.unmount();
+    second.unmount();
     (global.fetch as jest.Mock).mockImplementation(() => response('news-2'));
     render(
       <AnnouncementProvider>
         <Probe />
       </AnnouncementProvider>,
     );
-
     expect(await screen.findByText('news-2')).toBeInTheDocument();
     expect(screen.getByText('Visible')).toBeInTheDocument();
   });

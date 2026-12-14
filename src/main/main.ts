@@ -29,7 +29,8 @@ child_process.execSync = (command: string, options?: any) => {
 app.setAppUserModelId('com.jnbot');
 /// ----------------- ///
 
-import main, { errorHandler, subscribeRuntimeSummaries } from './src/index';
+import type BackendModule from './src/index';
+import type { errorHandler as BackendErrorHandler, subscribeRuntimeSummaries as SubscribeRuntimeSummaries } from './src/index';
 import DesktopBackgroundMode from './DesktopBackgroundMode';
 import MenuBuilder from './menu';
 import { openWebUrl, resolveHtmlPath } from './util';
@@ -40,20 +41,36 @@ import { stopMcBridgeServer } from './src/functions/minecraft/bridge';
 import { registerShareDeepLinks } from './shareDeepLinks';
 import { registerTextureScheme } from './src/functions/builder/BlockTextures';
 
+type LoadedBackend = {
+  default: typeof BackendModule;
+  errorHandler: typeof BackendErrorHandler;
+  subscribeRuntimeSummaries: typeof SubscribeRuntimeSummaries;
+};
+
+let backendModule: LoadedBackend | null = null;
+const loadBackend = (): LoadedBackend => {
+  if (!backendModule) {
+    backendModule = require('./src/index') as LoadedBackend;
+    if (process.env.NODE_ENV !== 'development') {
+      backendModule.errorHandler.setReporter((error, { user, tags, logs }) =>
+        Sentry.withScope((scope) => {
+          scope.setUser({ id: user });
+          scope.setTags(tags);
+          scope.setExtra('logs', logs);
+          Sentry.captureException(error);
+        }),
+      );
+    }
+  }
+  return backendModule;
+};
+
 console.info('Starting main process');
 if (process.env.NODE_ENV !== 'development') {
   console.info('Starting sentry');
   Sentry.init({
     dsn: 'https://89a9be3c43c9447abcfdb0d9f08845b7@o530070.ingest.sentry.io/4504833093074944',
   });
-  errorHandler.setReporter((error, { user, tags, logs }) =>
-    Sentry.withScope((scope) => {
-      scope.setUser({ id: user });
-      scope.setTags(tags);
-      scope.setExtra('logs', logs);
-      Sentry.captureException(error);
-    }),
-  );
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -147,7 +164,7 @@ const createWindow = async () => {
     height: screenSize.height ?? 900,
     title: 'JNbot',
     icon: isMac ? getAssetPath('icon.icns') : getAssetPath('icon.png'),
-    backgroundColor: '#141414',
+    backgroundColor: '#070708', // default (Graphite) theme
     transparent: isMac,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -155,24 +172,32 @@ const createWindow = async () => {
     ...(process.platform === 'darwin'
       ? {
           titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 22, y: 22 },
+          trafficLightPosition: { x: 18, y: 13 },
         }
       : {}),
     ...(process.platform === 'win32'
       ? {
           titleBarStyle: 'hidden' as const,
           titleBarOverlay: {
-            color: '#141414',
+            color: '#111112', // Graphite frame
             symbolColor: '#ffffff',
-            height: 32,
+            height: 40, // HEADER_HEIGHT in Sidebar.tsx
           },
         }
       : {}),
   });
 
-  // Start backend initialization concurrently with loading the renderer page.
+  // Kick off the renderer load before requiring the backend module graph so
+  // Chromium boots the window concurrently with main-process module init.
+  const url = isDevelopment
+    ? 'http://localhost:1212'
+    : resolveHtmlPath('index.html');
+  console.info('Window created: ', url);
+  mainWindow.loadURL(url);
+
   backgroundMode = new DesktopBackgroundMode(mainWindow, getAssetPath);
-  const backendPromise = main(mainWindow)
+  const { default: startBackend, errorHandler, subscribeRuntimeSummaries } = loadBackend();
+  const backendPromise = startBackend(mainWindow)
     .then((settings) => {
       subscribeRuntimeSummaries((summary) => backgroundMode?.updateSummary(summary));
       return settings;
@@ -181,12 +206,6 @@ const createWindow = async () => {
       console.error('Error in main backend startup:', err);
       return null;
     });
-
-  const url = isDevelopment
-    ? 'http://localhost:1212'
-    : resolveHtmlPath('index.html');
-  console.info('Window created: ', url);
-  mainWindow.loadURL(url);
 
   // Renderer-failure safety net. The renderer's own reporting (Sentry +
   // ErrorBoundary -> ERROR ipc) can only fire once the bundle has loaded and

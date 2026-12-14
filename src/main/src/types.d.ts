@@ -2,6 +2,7 @@ import type { Worker } from 'worker_threads';
 import type { BrowserWindow } from 'electron';
 import type Statistics from './functions/Stats';
 import type { WeeklySeries } from '../../common/statsHistory';
+import type { LauncherSettings } from '../../common/launcher';
 import type { Socket } from './functions/peer2peer/Socket';
 import type { Address } from '../../common/messaging/Address';
 import type Console from './functions/Console';
@@ -28,12 +29,12 @@ import type {
 } from '../../common/CommonEnums';
 import type WindowHandler_ from './functions/WindowHandler';
 import type { BaseButtonProps } from 'antd/es/button/Button';
-import { ProfileScript, ProfileScriptList } from '../../common/profileScripts';
+import type { ProfileScript, ProfileScriptList } from '../../common/profileScripts';
 import type Profiles_ from './functions/Profiles';
 import type { ClientPermissions } from '../../common/clientPermissions';
 import type { ConsoleLogValue } from '../../common/mobileClientContract';
 import type { PluginProvenance, PluginSignatureV2 } from './functions/signing';
-import { AutomationDocument } from 'common/automation';
+import type { AutomationDocument } from 'common/automation';
 
 export type consoleType = 'macro' | 'console' | 'macro_console';
 
@@ -175,7 +176,7 @@ export interface Stats {
   [serverId: string]: any; // ServerStats by server id; alts/scripts handled above
 }
 
-export class Script extends BotEvents {
+export class Script {
   name: string;
   id: string;
   worker: Worker;
@@ -321,6 +322,12 @@ type AppSettingOption = Partial<
     /** Whether the primary application sidebar is collapsed. */
     sidebarCollapsed?: boolean;
 
+    /** Simple mode: a game-launcher style app with only the core features. */
+    simpleMode?: boolean;
+
+    /** Simple mode's background world: `version` (default) follows the Minecraft version, `daily` changes every day, or a scene id. */
+    simpleWorld?: string;
+
     theme: Themes;
     worker_optimize_for_size?: boolean;
     render_distance?: number;
@@ -367,6 +374,10 @@ export interface DeviceObj extends Device {
 export type LaunchMinecraftOptions = {
   username: string;
   version: string;
+  /** Installation to launch; its version, loader, mods and settings fill unset fields. */
+  installationId?: string;
+  /** Active mod and modpack ids to load (from the installation). */
+  mods?: { mods: string[]; modPacks: string[] };
   /** Optional custom Minecraft root directory (e.g. an existing .minecraft). */
   minecraftDirectory?: string;
   /**
@@ -384,7 +395,6 @@ export type LaunchMinecraftOptions = {
     height?: number;
   };
 
-  gamemode: Gamemode | null;
   extraJvmArgs?: string;
   /** Server to join on start (`host:port`). Default: the profile's server. */
   server?: string;
@@ -444,7 +454,7 @@ export interface SharedSettings {
   devices: Device[];
   /** Local plugin-library metadata; intentionally separate from plugin info. */
   pluginMetadata: PluginMetadata;
-  launcherOptions?: LaunchMinecraftOptions;
+  launcherOptions?: LauncherSettings;
   /** Schema version for shared.json. */
   version: number;
 }
@@ -496,11 +506,7 @@ export class Settings extends EventEmitter {
     updateClient: boolean,
     origin?: Origin,
   ): void;
-  setProfileAppSetting(
-    profileKey: string,
-    key: string,
-    value: unknown,
-  ): AppSettings;
+  setAppSetting(profileKey: string, key: string, value: unknown): AppSettings;
   setSharedAppSetting(key: string, value: unknown): AppSettings;
   sendShared(socket?: Socket): void;
   sendAppSettings(socket?: Socket): void;
@@ -517,7 +523,7 @@ export class Settings extends EventEmitter {
 export type WorkerSettings = SettingsObj & {
   alts: AltWithData[];
   devices: Device[];
-  launcherOptions?: LaunchMinecraftOptions;
+  launcherOptions?: LauncherSettings;
 };
 
 export type WorkerDataType = {
@@ -691,19 +697,6 @@ export type ActiveProfileObj = {
   data: JNdataDataSection;
   server: string;
 };
-
-export class BotEvents {
-  activeBots: ActiveBots;
-  script: Script_ | null;
-  mainWindow: BrowserWindow;
-
-  constructor(activeBots: ActiveBots, mainWindow: BrowserWindow);
-
-  BOT_JOINED(bot: BotInfo): void;
-  SEND([event, data]: [string, any, Socket | boolean | undefined]): void;
-  READY(): void;
-  ERROR(err: any): void;
-}
 
 export type Activity = {
   username: string;

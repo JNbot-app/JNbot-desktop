@@ -17,6 +17,15 @@ const { engineRevision } = JSON.parse(
 const directory = path.join(source, 'engine/mobile', engineRevision);
 const key = fingerprint();
 fs.mkdirSync(directory, { recursive: true });
+// Only the current engine revision is used; drop earlier ones.
+fs.readdirSync(path.dirname(directory))
+  .filter((name) => name !== engineRevision)
+  .forEach((name) =>
+    fs.rmSync(path.join(path.dirname(directory), name), {
+      recursive: true,
+      force: true,
+    }),
+  );
 const headers = nodeHeaders();
 const android = !process.argv.includes('--ios');
 const ios = !process.argv.includes('--android');

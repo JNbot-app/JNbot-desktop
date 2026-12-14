@@ -223,7 +223,7 @@ export class LlmService {
   }
 
   private async actionsFor(profileId: number) {
-    return (await this.scriptHandler.getUiActions(profileId)).map((action) => ({
+    return (await this.scriptHandler.plugins.uiActions(profileId)).map((action) => ({
       pluginId: action.pluginId,
       name: action.name,
       description: action.description,
@@ -267,8 +267,8 @@ Only use these actions: ${JSON.stringify(actions)}`,
   private async pluginInfo(profileId: number, pluginId: string) {
     const installed = this.scriptHandler.macros.readPluginInfo(pluginId);
     if (installed) return installed;
-    const script = this.scriptHandler.dashboardScripts(profileId).find((candidate) => candidate.pluginId === pluginId) ??
-      this.scriptHandler.findProfileScript(profileId, pluginId);
+    const script = this.scriptHandler.plugins.dashboardScripts(profileId).find((candidate) => candidate.pluginId === pluginId) ??
+      this.scriptHandler.plugins.ownProfileScript(profileId, pluginId);
     return script ? (await this.scriptHandler.settings.profiles.scripts?.resolveInfo(script))?.info : undefined;
   }
 

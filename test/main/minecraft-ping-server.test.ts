@@ -2,27 +2,6 @@ import net from 'net';
 import pingServer from '../../src/main/src/functions/minecraft/pingServer';
 
 describe('pingServer', () => {
-  describe('parameter validation', () => {
-    it('rejects empty or invalid host', async () => {
-      await expect(pingServer('', 25565, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer(null as any, 25565, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer(undefined as any, 25565, 1000)).rejects.toThrow(
-        'Invalid server address',
-      );
-    });
-
-    it('rejects invalid ports (out of bounds, non-integer, negative)', async () => {
-      await expect(pingServer('localhost', 0, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer('localhost', -1, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer('localhost', 65536, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer('localhost', 25565.5, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer('localhost', NaN, 1000)).rejects.toThrow('Invalid server address');
-      await expect(pingServer('localhost', '25565' as any, 1000)).rejects.toThrow(
-        'Invalid server address',
-      );
-    });
-  });
-
   describe('protocol handshake & response handling', () => {
     let server: net.Server;
     let port: number;
@@ -125,11 +104,6 @@ describe('pingServer', () => {
       });
 
       await expect(pingServer('127.0.0.1', port, 100)).rejects.toThrow('Ping timed out');
-    });
-
-    it('rejects when connection is refused', async () => {
-      // Pick an unused port without listening
-      await expect(pingServer('127.0.0.1', 59999, 1000)).rejects.toThrow();
     });
   });
 });

@@ -10,7 +10,6 @@ import {
   pluginInfoError,
 } from '../../src/common/pluginInfoLimits';
 
-// AI-written plugins tend to use punctuation and long descriptions.
 const aiName = "Bob's Auto-Farm (v2) & more!".padEnd(PLUGIN_NAME_MAX, '.');
 const aiDescription = 'x'.repeat(PLUGIN_DESCRIPTION_MAX);
 
@@ -19,35 +18,19 @@ const mcpAccepts = (name: string, description: string) =>
   savePluginSchema.shape.description.safeParse(description).success;
 
 describe('plugin name and description limits', () => {
-  test('pluginInfoError accepts anything up to the limits', () => {
-    expect(pluginInfoError(aiName, aiDescription)).toBeNull();
+  test('editor and MCP accept and reject the exact same name/description inputs', () => {
     expect(pluginInfoError('A', undefined)).toBeNull();
-  });
-
-  test('pluginInfoError rejects blank, too long names and descriptions', () => {
-    expect(pluginInfoError('', '')?.name).toBeDefined();
-    expect(pluginInfoError('   ', '')?.name).toBeDefined();
-    expect(pluginInfoError('x'.repeat(PLUGIN_NAME_MAX + 1), '')?.name).toBeDefined();
-    expect(
-      pluginInfoError('ok', 'x'.repeat(PLUGIN_DESCRIPTION_MAX + 1))?.description,
-    ).toBeDefined();
-  });
-
-  // Regression: MCP allowed names/descriptions the editor rejected, so edits to
-  // AI-made plugins were silently dropped. Both sides must accept the same input.
-  test('MCP accepts exactly what the editor accepts', () => {
-    const cases: [string, string][] = [
-      [aiName, aiDescription],
-      ['x'.repeat(PLUGIN_NAME_MAX + 1), ''],
-      ['ok', 'x'.repeat(PLUGIN_DESCRIPTION_MAX + 1)],
-      ['', ''],
-      ['   ', ''],
+    const cases: [string, string, boolean][] = [
+      [aiName, aiDescription, true],
+      ['x'.repeat(PLUGIN_NAME_MAX + 1), '', false],
+      ['ok', 'x'.repeat(PLUGIN_DESCRIPTION_MAX + 1), false],
+      ['', '', false],
+      ['   ', '', false],
     ];
-    for (const [name, description] of cases)
-      expect([name, mcpAccepts(name, description)]).toEqual([
-        name,
-        pluginInfoError(name, description) === null,
-      ]);
+    for (const [name, description, valid] of cases) {
+      expect(pluginInfoError(name, description) === null).toBe(valid);
+      expect(mcpAccepts(name, description)).toBe(valid);
+    }
   });
 });
 
@@ -76,7 +59,7 @@ describe('renaming an MCP-created plugin', () => {
       false,
     );
 
-  test('an installed plugin always fits the editor limits', async () => {
+  test('an installed plugin is clamped to fit editor limits', async () => {
     const { pluginId } = await install({
       name: 'n'.repeat(PLUGIN_NAME_MAX + 40),
       description: 'd'.repeat(PLUGIN_DESCRIPTION_MAX + 200),
@@ -85,28 +68,15 @@ describe('renaming an MCP-created plugin', () => {
     expect(pluginInfoError(info.name, info.description)).toBeNull();
   });
 
-  test('edits to name and description are saved and survive a later MCP update', async () => {
+  test('edits to name and description survive a later MCP update', async () => {
     const { pluginId } = await install({ name: aiName, description: aiDescription });
     const info = macros.readPluginInfo(pluginId)!;
 
-    // What the editor sends through SAVE_MACRO_INFO (including the security field).
     macros.saveInfo({ ...info, name: 'Renamed', description: 'New description' });
-    expect(macros.readPluginInfo(pluginId)).toMatchObject({
-      name: 'Renamed',
-      description: 'New description',
-    });
-    expect(macros.toList().find((p) => p.pluginId === pluginId)?.name).toBe('Renamed');
+    expect(macros.readPluginInfo(pluginId)).toMatchObject({ name: 'Renamed', description: 'New description' });
 
-    // A code update from MCP passes the current name through (see resolvePluginUpdate).
     const current = macros.readPluginInfo(pluginId)!;
-    await install({
-      name: current.name,
-      description: current.description,
-      targetPluginId: pluginId,
-    });
-    expect(macros.readPluginInfo(pluginId)).toMatchObject({
-      name: 'Renamed',
-      description: 'New description',
-    });
+    await install({ name: current.name, description: current.description, targetPluginId: pluginId });
+    expect(macros.readPluginInfo(pluginId)).toMatchObject({ name: 'Renamed', description: 'New description' });
   });
 });

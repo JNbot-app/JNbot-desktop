@@ -1,4 +1,4 @@
-import { FullLogMessage, LogMessage } from '../types';
+import type { FullLogMessage, LogMessage } from '../types';
 import fs from 'fs';
 import path from 'path';
 import type { AppSettings } from '../types';
@@ -24,6 +24,8 @@ class Console {
   stream: fs.WriteStream | null;
   private streamPath: string | null = null;
   private droppedFileLogs = 0;
+  private cachedDateStr = '';
+  private nextDateCheckAt = 0;
 
   private webhookTimeout: NodeJS.Timeout | null = null;
   private webhookQueue: FullLogMessage[] = [];
@@ -33,21 +35,37 @@ class Console {
     this.stream = null;
   }
 
+  private getLogDateString(nowMs: number): string {
+    if (nowMs >= this.nextDateCheckAt) {
+      const now = new Date(nowMs);
+      this.cachedDateStr = now.toLocaleDateString().replace(/[^0-9]/g, '-');
+      // Re-check at local midnight so daily log files still roll over cleanly.
+      this.nextDateCheckAt = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+      ).getTime();
+    }
+    return this.cachedDateStr;
+  }
+
   log(
     messages: LogMessage[],
     scriptID: string,
     scriptName: string,
   ): FullLogMessage[] {
+    const appSettings = this.getAppSettings();
+    const nowMs = Date.now();
     const newMsgs: FullLogMessage[] = messages.map((msg) => {
       const message: FullLogMessage = [
         msg[0],
         msg[1],
         scriptName,
         scriptID,
-        Date.now(),
+        nowMs,
       ];
-      this.writeStream(msg[0], scriptID);
-      this.sendToWebhook(message);
+      this.writeStream(msg[0], scriptID, appSettings, nowMs);
+      this.sendToWebhook(message, appSettings);
       return message;
     });
     this.messages.pushAll(newMsgs);
@@ -62,8 +80,8 @@ class Console {
     return this.messages.toArray();
   }
 
-  sendToWebhook(message: FullLogMessage) {
-    const webhook = this.getAppSettings().logs_webhook;
+  sendToWebhook(message: FullLogMessage, appSettings = this.getAppSettings()) {
+    const webhook = appSettings.logs_webhook;
     if (!webhook?.length) return;
     this.webhookQueue.push(message);
     if (this.webhookQueue.length > 200) this.webhookQueue.shift();
@@ -120,17 +138,18 @@ class Console {
     }, 5000);
   }
 
-  writeStream(msg: LogMessage[0], scriptID: string) {
-    const appSettings = this.getAppSettings();
+  writeStream(
+    msg: LogMessage[0],
+    scriptID: string,
+    appSettings = this.getAppSettings(),
+    nowMs = Date.now(),
+  ) {
     const logDir = appSettings.logging_dir;
     if (!appSettings.script_console_logging || !logDir) {
       this.closeStream();
       return;
     }
-    const filePath = path.join(
-      logDir,
-      `${new Date().toLocaleDateString().replace(/[^0-9]/g, '-')}.log`,
-    );
+    const filePath = path.join(logDir, `${this.getLogDateString(nowMs)}.log`);
     if (this.streamPath !== filePath || !this.stream || this.stream.writableEnded) {
       this.openStream(filePath);
     }

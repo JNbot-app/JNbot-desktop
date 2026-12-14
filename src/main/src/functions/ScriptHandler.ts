@@ -1,34 +1,28 @@
-import { tickReminders } from '../../../common/cooldowns';
 import { chainIdFromPluginId, chainInfo, storedPluginSettings } from '../../../common/chains';
 import Script from './Script';
 import type Bot_ from './Bot';
 import { toRunnableJs } from './transpile';
 import type {
   MacroInfo,
-  ScriptActionInfo,
   Bot,
   MinecraftInstancesType,
   ExtendedProgress,
-  JNdataDataSection,
-  ProfileScriptSummary,
 } from '../types';
-import type { ProfileScript } from '../../../common/profileScripts';
-import { BrowserWindow } from 'electron';
+import type { BrowserWindow } from 'electron';
 import WindowHandler_ from './WindowHandler';
 import ClientEvents from './ClientEvents';
-import pingServer from './minecraft/pingServer';
-import Settings_ from './Settings';
-import WebRTC_nodejs from '../../../common/WebRTC_nodejs';
+import type Settings_ from './Settings';
+import type WebRTC_nodejs from '../../../common/WebRTC_nodejs';
 import DeviceHandler from './peer2peer/DeviceHandler';
-import Macros_ from './Macros';
+import type Macros_ from './Macros';
 import Recordings from './storage/Recordings';
 import AutomationService from './AutomationService';
-import Script_ from './Script';
+import type Script_ from './Script';
 import MinecraftInstances from './minecraft/MinecraftInstances';
 import MinecraftSessions from './minecraft/MinecraftSessions';
 import MinecraftManager from './minecraft/MinecraftManager';
 import MinecraftBridgeManager from './minecraft/MinecraftBridgeManager';
-import MinecraftBridgeEvents from './minecraft/bridge/MinecraftBridgeEvents';
+import McClientControls from './minecraft/McClientControls';
 import MinecraftServerManager from './minecraftServer/MinecraftServerManager';
 import { getMcBridgeServer } from './minecraft/bridge';
 import {
@@ -38,13 +32,15 @@ import {
   waitForProxy,
 } from './minecraft/bridge/proxyServers';
 import { TypedEventEmitter } from '../../../common/TypedEventEmitter';
-import ErrorHandler_ from './ErrorHandler';
+import PluginCatalog from './PluginCatalog';
+import CooldownScheduler from './CooldownScheduler';
+import ActiveIps from './minecraft/ActiveIps';
+import type ErrorHandler_ from './ErrorHandler';
 import CloudStorage from './storage/CloudStorage';
 import { RunIdAllocator } from '../../../common/messaging';
 import ProfileRuntime from './ProfileRuntime';
 import { backendMessaging } from '../messaging';
 import type { ProfileRuntimeSummary } from '../../../common/profileRuntime';
-import { isPluginDisallowed } from '../../../common/profiles';
 import type LlmService from './llm/LlmService';
 import {
   MAX_SCRIPT_INSTANCES,
@@ -60,9 +56,6 @@ interface ScriptHandlerEvents extends Record<string, (...args: any) => any> {
 }
 
 const isDev = process.env.NODE_ENV === 'development';
-
-/** Per-host ping timeout. */
-const PING_TIMEOUT = 5000;
 
 export type ScriptDataType = {
   script: string; // the name that will be visible
@@ -96,22 +89,23 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
   minecraftSessions: MinecraftSessions;
   minecraftManager: MinecraftManager;
   minecraftBridgeManager: MinecraftBridgeManager;
-  minecraftBridgeEvents: MinecraftBridgeEvents;
+  mcClientControls: McClientControls;
   minecraftServerManager: MinecraftServerManager;
 
   private cloudStorage: CloudStorage | null = null;
   private readonly runtimesById = new Map<number, ProfileRuntime>();
   private readonly runtimesByKey = new Map<string, ProfileRuntime>();
-  private readonly activeIpRefreshes = new Map<number, Promise<string[]>>();
+  /** The plugins each profile can run. */
+  readonly plugins: PluginCatalog;
+  /** Which server addresses of a profile answer. */
+  readonly activeIps: ActiveIps;
+  private readonly cooldowns: CooldownScheduler;
 
   private readonly scriptIds = new RunIdAllocator('script');
   /** Shared run-local bot allocator used by every worker. */
   private readonly botIdArray = new Uint16Array(
     new SharedArrayBuffer(Uint16Array.BYTES_PER_ELEMENT),
   );
-
-  /** How often cooldowns are checked for auto-run readiness. */
-  private static readonly COOLDOWN_TICK_MS = 10_000;
 
   constructor(
     settings: Settings_,
@@ -125,6 +119,19 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     this.settings = settings;
     this.mainWindow = mainWindow;
     this.webRTCHandler = webRTCHandler;
+    this.plugins = new PluginCatalog(
+      settings,
+      macros,
+      (profileId) => this.getRuntime(profileId).profileKey,
+    );
+    this.activeIps = new ActiveIps(settings);
+    this.cooldowns = new CooldownScheduler({
+      settings,
+      isDisallowed: (profileId, pluginId) =>
+        this.plugins.isDisallowed(profileId, pluginId),
+      run: (profileId, pluginId, options) =>
+        this.runByPluginId(profileId, pluginId, options),
+    });
     this.windowHandler = new WindowHandler_(mainWindow);
 
     this.clientEvents = new ClientEvents(
@@ -141,16 +148,6 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     this.minecraftInstances = new MinecraftInstances();
     this.minecraftSessions = new MinecraftSessions();
 
-    this.minecraftBridgeEvents = new MinecraftBridgeEvents(
-      this.settings,
-      (instanceId) => {
-        const profileId = instanceId
-          ? this.minecraftManager?.profileIdForInstance(instanceId)
-          : undefined;
-        return profileId ? this.getRuntime(profileId).profileKey : undefined;
-      },
-    );
-
     this.minecraftBridgeManager = new MinecraftBridgeManager(
       this.minecraftInstances,
       this.minecraftSessions,
@@ -160,8 +157,8 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
           : undefined;
         return profileId ? this.getRuntime(profileId).activeBots : undefined;
       },
-      this.minecraftBridgeEvents,
     );
+    this.mcClientControls = new McClientControls(this.minecraftBridgeManager);
 
     this.on('PROGRESS_UPDATE', (progress, script) => {
       const mcBridge = getMcBridgeServer();
@@ -286,10 +283,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
       stats.incrementScriptCount(script.name);
       this.emit('RUNTIME_ACTIVITY_CHANGED');
     });
-    runtime.cooldownTimer = setInterval(
-      () => this.tickCooldowns(profileId),
-      ScriptHandler_.COOLDOWN_TICK_MS,
-    );
+    this.cooldowns.start(runtime);
     return runtime;
   }
 
@@ -416,7 +410,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
       scriptData.script === 'macro'
         ? scriptData.arguments?.macroInfo?.pluginId ?? scriptData.scriptId
         : undefined;
-    if (this.isPluginDisallowed(runtime.profileId, requestedPluginId))
+    if (this.plugins.isDisallowed(runtime.profileId, requestedPluginId))
       return [];
     let scriptName = scriptData.script;
     // Chains run like plugins under a `chain:<id>` pluginId.
@@ -437,10 +431,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
       // macroInfo/components the caller sent are ignored in favour of the
       // freshly-resolved copy.
       const profileScript = args.macroInfo?.pluginId
-        ? this.profileScriptByPluginId(
-            runtime.profileId,
-            args.macroInfo.pluginId,
-          )
+        ? this.plugins.profileScript(runtime.profileId, args.macroInfo.pluginId)
         : undefined;
       if (profileScript) {
         const resolver = this.settings.profiles?.scripts;
@@ -494,7 +485,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
       if (!macroInfo) return [];
       scriptData.script = macroInfo.name;
       scriptData.scriptId = macroInfo.pluginId;
-      if (this.isPluginDisallowed(runtime.profileId, macroInfo.pluginId))
+      if (this.plugins.isDisallowed(runtime.profileId, macroInfo.pluginId))
         return [];
 
       // TypeScript plugins are stored as raw `.ts`; strip types here in the
@@ -595,13 +586,9 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     pluginId: string,
     optionOverrides?: Record<string, any>,
   ): Promise<boolean> {
-    if (!pluginId || this.isPluginDisallowed(profileId, pluginId)) return false;
+    if (!pluginId || this.plugins.isDisallowed(profileId, pluginId)) return false;
 
-    const known =
-      !!chainIdFromPluginId(pluginId) ||
-      !!this.profileScriptByPluginId(profileId, pluginId) ||
-      this.macros.toList().some((m) => m.pluginId === pluginId);
-    if (!known) {
+    if (!this.plugins.exists(profileId, pluginId)) {
       console.error(
         '[ScriptHandler] runByPluginId: no plugin found for',
         pluginId,
@@ -622,218 +609,6 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
     return true;
   }
 
-  /** The active server's profile script (any source) owning `pluginId`. */
-  public profileScriptByPluginId(
-    profileId: number,
-    pluginId: string,
-  ): ProfileScript | undefined {
-    const data = this.settings.JNdata?.data?.[
-      this.getRuntime(profileId).profileKey
-    ] as
-      | { scripts?: ProfileScript[] }
-      | undefined;
-    return data?.scripts?.find((s) => s.pluginId === pluginId);
-  }
-
-  /** True when this runtime profile explicitly blocks the plugin. */
-  public isPluginDisallowed(profileId: number, pluginId?: string): boolean {
-    return isPluginDisallowed(
-      this.settings.JNdata?.data?.[this.getRuntime(profileId).profileKey],
-      pluginId,
-    );
-  }
-
-  /**
-   * Consume due cooldowns/schedules before dispatching their scripts.
-   * Legacy cooldowns restart; schedules advance from their original anchor.
-   * Reads the live settings each tick so it always reflects cooldowns
-   * added/edited/removed by the user or a plugin. Option overrides are applied
-   * per-run through `runByPluginId` (→ runner → resolvePluginOptions), never by
-   * mutating the stored script settings.
-   */
-  private tickCooldowns(profileId: number) {
-    const runtime = this.getRuntime(profileId);
-    const now = Date.now();
-    const previousTickAt = runtime.cooldownLastTickAt;
-    runtime.cooldownLastTickAt = now;
-    const profileSettings = this.settings.getProfileSettings(
-      runtime.profileKey,
-    );
-    const cooldowns = profileSettings?.reminders;
-    if (!cooldowns?.length) return;
-
-    const { next, fired, changed } = tickReminders(
-      cooldowns,
-      now,
-      previousTickAt,
-    );
-    if (!changed) return;
-    this.settings.updateProfileSettings(runtime.profileKey, {
-      path: ['reminders'],
-      value: next,
-    });
-    for (const c of fired) {
-      if (this.isPluginDisallowed(profileId, c.pluginId)) continue;
-      // Instances of the plugin running other presets are left alone.
-      const presetId = selectedPresetId(
-        this.storedOptions(runtime, c.pluginId),
-        c.options,
-      );
-      runtime.activeScripts
-        .getScriptsByScriptId(c.pluginId)
-        .filter((s) => s.presetId === presetId)
-        .forEach((s) => s.stop());
-      void this.runByPluginId(profileId, c.pluginId, c.options).catch(
-        (error) => {
-          console.error(
-            '[ScriptHandler] Scheduled run failed:',
-            c.pluginId,
-            error,
-          );
-        },
-      );
-    }
-  }
-
-  /**
-   * Metadata of an installed plugin, profile script or chain (`chain:<id>`).
-   * Null when the id is unknown or blocked on this profile.
-   */
-  public async getPluginInfo(
-    profileId: number,
-    pluginId: string,
-  ): Promise<MacroInfo | null> {
-    if (this.isPluginDisallowed(profileId, pluginId)) return null;
-    const chainId = chainIdFromPluginId(pluginId);
-    if (chainId) {
-      const { scripts } = this.settings.getProfileSettings(
-        this.getRuntime(profileId).profileKey,
-      );
-      const chain = scripts?.chains?.[chainId];
-      return chain ? (chainInfo(chain, scripts) as MacroInfo) : null;
-    }
-    const installed = this.macros
-      .toList()
-      .find((info) => info.pluginId === pluginId);
-    if (installed) return installed;
-    const script = this.findProfileScript(profileId, pluginId);
-    if (!script) return null;
-    const resolved = await this.settings.profiles?.scripts?.resolveInfo(script);
-    return resolved?.info ?? null;
-  }
-
-  public getActions(): MacroInfo[] {
-    return this.macros.getScriptActions();
-  }
-
-  /**
-   * Script actions offered to the action pickers (triggers, cooldowns,
-   * "Run a script action", chains). Combines the user's library action
-   * plugins with the active server's profile-attached action scripts.
-   * Profile entries are tagged `profile: true` so the UI can group them;
-   * their info comes from the url info cache, so this stays cheap.
-   */
-  public async getUiActions(profileId: number): Promise<ScriptActionInfo[]> {
-    const library = this.macros.getScriptActions();
-    const profile = await this.getProfileActions(profileId);
-    // One entry per pluginId: duplicate keys break the pickers' virtual lists.
-    // The library copy wins, matching which code an action runs.
-    const byId = new Map<string, ScriptActionInfo>();
-    for (const action of [...library, ...profile]) {
-      if (!byId.has(action.pluginId) && !this.isPluginDisallowed(profileId, action.pluginId))
-        byId.set(action.pluginId, action);
-    }
-    return [...byId.values()];
-  }
-
-  /**
-   * Profile-attached scripts for the active server (predefined or custom)
-   * that aren't plain library references — i.e. `url`/`bundled` sources.
-   * `kind: 'plugin'` scripts already appear in the library action list, so
-   * surfacing them again would just duplicate them.
-   */
-  private profileScripts(profileId: number): ProfileScript[] {
-    const data = this.settings.JNdata?.data?.[
-      this.getRuntime(profileId).profileKey
-    ] as
-      | { scripts?: ProfileScript[] }
-      | undefined;
-    return (data?.scripts ?? []).filter((s) => s.source?.kind !== 'plugin');
-  }
-
-  /** The active server's profile action script matching `pluginId`, if any. */
-  public findProfileScript(
-    profileId: number,
-    pluginId: string,
-  ): ProfileScript | undefined {
-    return this.profileScripts(profileId).find((s) => s.pluginId === pluginId);
-  }
-
-  /**
-   * The active server's dashboard scripts — non-hidden profile scripts in
-   * profile order, matching what the dashboard shows. Unlike
-   * {@link profileScripts} this keeps `plugin`-kind references, since
-   * those are runnable from the dashboard too.
-   */
-  public dashboardScripts(profileId: number): ProfileScript[] {
-    const data = this.settings.JNdata?.data?.[
-      this.getRuntime(profileId).profileKey
-    ] as { scripts?: ProfileScript[] } | undefined;
-    return (data?.scripts ?? []).filter((s) => !s.hidden);
-  }
-
-  /**
-   * Resolved display info for the active server's dashboard scripts. Lets
-   * callers offer a runnable list without handling the raw `ProfileScript`
-   * source (e.g. the Discord bot's `/run-script` picker).
-   */
-  public async getDashboardScriptInfos(
-    profileId: number,
-  ): Promise<ProfileScriptSummary[]> {
-    const resolver = this.settings.profiles?.scripts;
-    const scripts = this.dashboardScripts(profileId).filter(
-      (s) => !this.isPluginDisallowed(profileId, s.pluginId),
-    );
-    if (!resolver) {
-      return scripts.map((s) => ({
-        id: s.id,
-        pluginId: s.pluginId,
-        name: s.pluginId,
-        description: '',
-      }));
-    }
-    const resolved = await Promise.all(
-      scripts.map(async (s) => {
-        const r = await (resolver.resolveInfo ? resolver.resolveInfo(s) : resolver.resolve(s)).catch(() => null);
-        return {
-          id: s.id,
-          pluginId: s.pluginId,
-          name: r?.info?.name ?? s.pluginId,
-          description: r?.info?.description ?? '',
-        };
-      }),
-    );
-    return resolved;
-  }
-
-  /** Resolved (cached) info for the active server's profile *action* scripts. */
-  private async getProfileActions(
-    profileId: number,
-  ): Promise<ScriptActionInfo[]> {
-    const resolver = this.settings.profiles?.scripts;
-    if (!resolver) return [];
-    const resolved = await Promise.all(
-      this.profileScripts(profileId).map((s) => resolver.resolve(s)),
-    );
-    return resolved
-      .filter((r) => r?.info?.scriptType === 'action')
-      .map(
-        (r): ScriptActionInfo => ({
-          ...(r!.info as MacroInfo),
-          profile: true,
-        }),
-      );
-  }
 
   /** Refresh the list of reachable IPs for one profile runtime. */
   async updateActiveIps(profileIdOrKey?: number | string): Promise<string[]> {
@@ -843,92 +618,7 @@ class ScriptHandler_ extends TypedEventEmitter<ScriptHandlerEvents> {
         : profileIdOrKey
           ? this.enableProfile(profileIdOrKey)
           : this.bootstrapRuntime;
-    const existing = this.activeIpRefreshes.get(runtime.profileId);
-    if (existing) return existing;
-
-    const refresh = this.refreshActiveIps(runtime);
-    this.activeIpRefreshes.set(runtime.profileId, refresh);
-    try {
-      return await refresh;
-    } finally {
-      if (this.activeIpRefreshes.get(runtime.profileId) === refresh)
-        this.activeIpRefreshes.delete(runtime.profileId);
-    }
-  }
-
-  private async refreshActiveIps(runtime: ProfileRuntime): Promise<string[]> {
-    const ips = await this.getActiveIps(runtime.profileKey);
-    runtime.workingIps = ips;
-    return ips;
-  }
-
-  /**
-   * Ping every host configured on a profile (its `defaultIp` plus any proxy
-   * `ips`) and return the ones that respond. Hosts are pinged in parallel;
-   * a `host:port` entry overrides the profile's `defaultPort`. The original
-   * entry string is returned unchanged so downstream IP-rotation keeps any
-   * inline port.
-   */
-  async getActiveIps(serverId?: string): Promise<string[]> {
-    const id = serverId ?? this.settings.bootstrapProfileKey;
-    const section = id ? this.settings.JNdata?.data?.[id] : undefined;
-    if (!section) return [];
-
-    const hosts = this.collectProfileIps(section);
-    const defaultPort = section.defaultPort || 25565;
-
-    if (this.settings.getProfileAppSettings(id).auto_ping_servers === false) {
-      return hosts;
-    }
-
-    const results = await Promise.all(
-      hosts.map((entry) => this.pingHost(entry, defaultPort)),
-    );
-    const activeIps = results.filter((ip): ip is string => Boolean(ip));
-
-    // The default host is the profile's canonical join address. Keep it in
-    // the supported list even when the status endpoint does not respond;
-    // some servers accept bot connections without answering this probe.
-    const defaultIp = section.defaultIp?.trim();
-    if (defaultIp && !activeIps.includes(defaultIp)) activeIps.unshift(defaultIp);
-
-    return activeIps;
-  }
-
-  /** Trimmed, de-duplicated list of a profile's default + proxy IPs. */
-  private collectProfileIps(section: JNdataDataSection): string[] {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const raw of [section.defaultIp, ...(section.ips ?? [])]) {
-      const ip = raw?.trim();
-      if (!ip || seen.has(ip)) continue;
-      seen.add(ip);
-      out.push(ip);
-    }
-    return out;
-  }
-
-  /** Ping a single host; resolves to the entry string when reachable. */
-  private async pingHost(
-    entry: string,
-    defaultPort: number,
-  ): Promise<string | undefined> {
-    const bracketed = entry.match(/^\[([^\]]+)](?::(\d+))?$/);
-    const separator =
-      entry.indexOf(':') === entry.lastIndexOf(':')
-        ? entry.lastIndexOf(':')
-        : -1;
-    const host =
-      bracketed?.[1] ?? (separator > 0 ? entry.slice(0, separator) : entry);
-    const portPart =
-      bracketed?.[2] ?? (separator > 0 ? entry.slice(separator + 1) : '');
-    const port = portPart ? parseInt(portPart, 10) || defaultPort : defaultPort;
-    try {
-      await pingServer(host, port, PING_TIMEOUT);
-      return entry;
-    } catch {
-      return undefined;
-    }
+    return this.activeIps.refresh(runtime);
   }
 
   public getCloudStorage() {

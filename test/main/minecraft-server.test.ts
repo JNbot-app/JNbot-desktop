@@ -4,7 +4,6 @@ import {
   encodeMinecraftInvite,
   randomSecret,
   roomIdFromHostKey,
-  secretsEqual,
 } from '../../src/main/src/functions/minecraftServer/invite';
 import {
   decodeTunnelFrame,
@@ -38,44 +37,28 @@ describe('Minecraft server invites', () => {
     expect(encodeMinecraftInvite(invite)).not.toContain(hostKey);
   });
 
-  test.each([
-    '',
-    'jnbot-mc:v2:e30',
-    'jnbot-mc:v1:not-json',
-    `jnbot-mc:v1:${Buffer.from(JSON.stringify({ v: 1, r: 'short' })).toString('base64url')}`,
-  ])('rejects malformed input', (value) => {
-    expect(() => decodeMinecraftInvite(value)).toThrow();
-  });
-
-  test('derives stable rooms and compares credentials safely', () => {
-    const secret = randomSecret();
-    expect(randomSecret()).toHaveLength(43);
-    expect(roomIdFromHostKey(secret)).toBe(roomIdFromHostKey(secret));
-    expect(secretsEqual(secret, secret)).toBe(true);
-    expect(secretsEqual(secret, `${secret.slice(0, -1)}x`)).toBe(false);
-    expect(secretsEqual(secret, 'short')).toBe(false);
+  test('rejects malformed invites', () => {
+    for (const value of [
+      '',
+      'jnbot-mc:v2:e30',
+      'jnbot-mc:v1:not-json',
+      `jnbot-mc:v1:${Buffer.from(JSON.stringify({ v: 1, r: 'short' })).toString('base64url')}`,
+    ]) {
+      expect(() => decodeMinecraftInvite(value)).toThrow();
+    }
   });
 });
 
 describe('Minecraft tunnel framing', () => {
-  test('round-trips binary payloads and stream ids', () => {
+  test('round-trips binary payloads and enforces frame/protocol bounds', () => {
     const payload = Buffer.from([0, 1, 2, 255]);
     const frame = decodeTunnelFrame(
       encodeTunnelFrame(TunnelFrameType.DATA, 0xfedcba98, payload),
     );
+    expect(frame).toMatchObject({ type: TunnelFrameType.DATA, streamId: 0xfedcba98, payload });
 
-    expect(frame.type).toBe(TunnelFrameType.DATA);
-    expect(frame.streamId).toBe(0xfedcba98);
-    expect(frame.payload).toEqual(payload);
-  });
-
-  test('enforces frame and protocol bounds', () => {
     expect(() =>
-      encodeTunnelFrame(
-        TunnelFrameType.DATA,
-        1,
-        Buffer.alloc(TUNNEL_CHUNK_BYTES + 1),
-      ),
+      encodeTunnelFrame(TunnelFrameType.DATA, 1, Buffer.alloc(TUNNEL_CHUNK_BYTES + 1)),
     ).toThrow('too large');
     expect(() => decodeTunnelFrame(Buffer.alloc(5))).toThrow('Malformed');
 

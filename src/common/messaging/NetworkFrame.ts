@@ -1,5 +1,6 @@
-import { MessageEnvelope, validateEnvelope } from './Protocol';
-import { EndpointTransport, TransportFrame } from './Transport';
+import type { MessageEnvelope } from './Protocol';
+import { validateEnvelope } from './Protocol';
+import type { EndpointTransport, TransportFrame } from './Transport';
 
 const SEPARATOR = '\n';
 

@@ -5,91 +5,41 @@ import pingServer from '../../src/main/src/functions/minecraft/pingServer';
 import { normalizeModrinthError, ModrinthApiError } from '../../src/main/src/functions/minecraft/launcher/ModrinthApiClient';
 
 describe('Offline and Network Failure Resilience', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
+  afterEach(() => jest.restoreAllMocks());
 
-  describe('Mojang UUID fetcher (uuid.ts) when offline', () => {
-    it('returns null on DNS resolution failure (ENOTFOUND)', async () => {
-      jest.spyOn(https, 'get').mockImplementation((_options: any, _cb: any): any => {
-        const req: any = new EventEmitter();
-        setImmediate(() => {
-          const err: any = new Error('getaddrinfo ENOTFOUND api.mojang.com');
-          err.code = 'ENOTFOUND';
-          req.emit('error', err);
+  describe('Mojang UUID fetcher', () => {
+    it('returns null on DNS/connection errors, sync throws, HTML 503 pages, or empty bodies', async () => {
+      for (const code of ['ENOTFOUND', 'ECONNREFUSED']) {
+        jest.spyOn(https, 'get').mockImplementation((_options: any, _cb: any): any => {
+          const req: any = new EventEmitter();
+          setImmediate(() => req.emit('error', Object.assign(new Error(code), { code })));
+          return req;
         });
-        return req;
-      });
+        expect(await uuid('Steve')).toBeNull();
+      }
 
-      const result = await uuid('Steve');
-      expect(result).toBeNull();
-    });
+      jest.spyOn(https, 'get').mockImplementation(() => { throw new Error('Network is down'); });
+      expect(await uuid('Steve')).toBeNull();
 
-    it('returns null on connection refused or socket timeout (ECONNREFUSED / ETIMEDOUT)', async () => {
-      jest.spyOn(https, 'get').mockImplementation((_options: any, _cb: any): any => {
-        const req: any = new EventEmitter();
-        setImmediate(() => {
-          const err: any = new Error('connect ECONNREFUSED 127.0.0.1:443');
-          err.code = 'ECONNREFUSED';
-          req.emit('error', err);
+      for (const body of ['<html>503</html>', '']) {
+        jest.spyOn(https, 'get').mockImplementation((_options: any, cb: any): any => {
+          const req: any = new EventEmitter();
+          const res: any = Object.assign(new EventEmitter(), { setEncoding: jest.fn() });
+          setImmediate(() => {
+            cb(res);
+            if (body) res.emit('data', body);
+            res.emit('end');
+          });
+          return req;
         });
-        return req;
-      });
-
-      const result = await uuid('Alex');
-      expect(result).toBeNull();
+        expect(await uuid('Steve')).toBeNull();
+      }
     });
 
-    it('returns null if https.get throws synchronously (e.g. network interface down)', async () => {
-      jest.spyOn(https, 'get').mockImplementation(() => {
-        throw new Error('Network is down');
-      });
-
-      const result = await uuid('Steve');
-      expect(result).toBeNull();
-    });
-
-    it('returns null when receiving captive portal or HTML 502/503 error page', async () => {
-      jest.spyOn(https, 'get').mockImplementation((options: any, cb: any): any => {
+    it('returns id when response is valid JSON', async () => {
+      jest.spyOn(https, 'get').mockImplementation((_options: any, cb: any): any => {
         const req: any = new EventEmitter();
-        const res: any = new EventEmitter();
-        res.setEncoding = jest.fn();
-
-        setImmediate(() => {
-          cb(res);
-          res.emit('data', '<html><body>503 Service Unavailable / Offline</body></html>');
-          res.emit('end');
-        });
-        return req;
-      });
-
-      const result = await uuid('Steve');
-      expect(result).toBeNull();
-    });
-
-    it('returns null when response body is empty', async () => {
-      jest.spyOn(https, 'get').mockImplementation((options: any, cb: any): any => {
-        const req: any = new EventEmitter();
-        const res: any = new EventEmitter();
-        res.setEncoding = jest.fn();
-
-        setImmediate(() => {
-          cb(res);
-          res.emit('end');
-        });
-        return req;
-      });
-
-      const result = await uuid('NonExistentUser');
-      expect(result).toBeNull();
-    });
-
-    it('returns id when response is valid JSON from Mojang', async () => {
-      jest.spyOn(https, 'get').mockImplementation((options: any, cb: any): any => {
-        const req: any = new EventEmitter();
-        const res: any = new EventEmitter();
-        res.setEncoding = jest.fn();
-
+        const res: any = Object.assign(new EventEmitter(), { setEncoding: jest.fn() });
         setImmediate(() => {
           cb(res);
           res.emit('data', JSON.stringify({ id: '8667ba71b85a3004af544b3459c75342', name: 'Steve' }));
@@ -97,37 +47,23 @@ describe('Offline and Network Failure Resilience', () => {
         });
         return req;
       });
-
-      const result = await uuid('Steve');
-      expect(result).toBe('8667ba71b85a3004af544b3459c75342');
+      expect(await uuid('Steve')).toBe('8667ba71b85a3004af544b3459c75342');
     });
   });
 
-  describe('Modrinth client error normalization when offline', () => {
-    it('normalizes network disconnect / ENOTFOUND into user-friendly message', () => {
-      const axiosError: any = new Error('getaddrinfo ENOTFOUND api.modrinth.com');
-      axiosError.isAxiosError = true;
-      axiosError.code = 'ENOTFOUND';
+  it('normalizes Modrinth offline and timeout errors into ModrinthApiError', () => {
+    const netErr = Object.assign(new Error('ENOTFOUND'), { isAxiosError: true, code: 'ENOTFOUND' });
+    const normalizedNet = normalizeModrinthError(netErr);
+    expect(normalizedNet).toBeInstanceOf(ModrinthApiError);
+    expect(normalizedNet.message).toBe('Unable to reach Modrinth');
 
-      const normalized = normalizeModrinthError(axiosError);
-      expect(normalized).toBeInstanceOf(ModrinthApiError);
-      expect(normalized.message).toBe('Unable to reach Modrinth');
-    });
-
-    it('normalizes timeout into user-friendly message', () => {
-      const axiosError: any = new Error('timeout of 30000ms exceeded');
-      axiosError.isAxiosError = true;
-      axiosError.code = 'ECONNABORTED';
-
-      const normalized = normalizeModrinthError(axiosError);
-      expect(normalized).toBeInstanceOf(ModrinthApiError);
-      expect(normalized.message).toBe('The Modrinth request timed out');
-    });
+    const timeoutErr = Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED' });
+    const normalizedTimeout = normalizeModrinthError(timeoutErr);
+    expect(normalizedTimeout).toBeInstanceOf(ModrinthApiError);
+    expect(normalizedTimeout.message).toBe('The Modrinth request timed out');
   });
 
-  describe('Server Ping (pingServer) when offline / unreachable', () => {
-    it('rejects with error when server refuses connection', async () => {
-      await expect(pingServer('127.0.0.1', 59998, 300)).rejects.toThrow();
-    });
+  it('pingServer rejects when server refuses connection', async () => {
+    await expect(pingServer('127.0.0.1', 59998, 300)).rejects.toThrow();
   });
 });

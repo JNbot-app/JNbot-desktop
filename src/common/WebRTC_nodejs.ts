@@ -1,12 +1,14 @@
-import { ClientEventData, ClientEvents, ServerEvents } from './SocketEvents';
-import {
+import type { ClientEventData } from './SocketEvents';
+import { ClientEvents, ServerEvents } from './SocketEvents';
+import type {
   RTCPeerConnection as nodeJSRTCPeerConnection,
   RTCDataChannel as nodeJSRTCDataChannel,
-  RTCPeerConnection,
-  RTCIceCandidate as WeriftRTCIceCandidate,
 } from 'werift';
+
+let weriftMod: typeof import('werift') | undefined;
+const loadWerift = (): typeof import('werift') => (weriftMod ??= require('werift'));
 import WebRTC_base from './WebRTC_base';
-import { Device } from '../main/src/types';
+import type { Device } from '../main/src/types';
 import packageJSON from '../../release/app/package.json';
 import { REMOTE_PROTOCOL_VERSION } from './remoteProtocol';
 
@@ -228,6 +230,7 @@ class WebRTC_nodejs extends WebRTC_base {
   ): Promise<void> {
     if (!init.candidate) return;
     try {
+      const { RTCIceCandidate: WeriftRTCIceCandidate } = loadWerift();
       await session.pc.addIceCandidate(
         new WeriftRTCIceCandidate({
           candidate: init.candidate,
@@ -248,6 +251,7 @@ class WebRTC_nodejs extends WebRTC_base {
   // ── Per-peer session lifecycle ─────────────────────────────────────────────
 
   private createSession(peerId: string, device: Device): PeerSession {
+    const { RTCPeerConnection } = loadWerift();
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
 
     const session: PeerSession = {

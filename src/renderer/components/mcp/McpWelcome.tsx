@@ -1,5 +1,6 @@
 import React from 'react';
 import { Flex, theme } from 'antd';
+import McpVideo from './McpVideo';
 import FeatureWelcome, { ChatBubble, type ChatMessage } from '../other/FeatureWelcome';
 
 const CHAT: ChatMessage[] = [
@@ -22,6 +23,7 @@ const McpWelcome: React.FC<{ onStart: () => void }> = ({ onStart }) => {
       description="Connect an AI assistant and run JNbot in your own words. You decide what it may do."
       note="Free with Claude. Also works with ChatGPT and other AI apps."
       onStart={onStart}
+      extra={<McpVideo />}
     >
       <Flex vertical gap={token.marginLG}>
         {CHAT.map((message, index) => (

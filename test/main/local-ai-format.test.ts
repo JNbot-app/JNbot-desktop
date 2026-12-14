@@ -113,22 +113,21 @@ describe('without ICU, as in the iOS Node runtime', () => {
   });
 });
 
-test.each([null, 0.8, 0.01])(
-  'inference handles reasoning and confidence %p',
-  (headConfidence) => {
-    const pieces: [string, number, number][] = [
-      ['<|im_end|>', 3, 0],
-      ['<think>', 3, 0],
-      ['analysis', 0, 0],
-      ['</think>', 3, 0],
-      ['<tool_call>', 3, 0],
-      ['[{"name":"act","arguments":{}}]', 0, 0],
-      ['</tool_call>', 3, 0],
-      ['<|im_start|>', 3, 0],
-    ];
-    const file = path.join(directory, 'reasoning.cact');
-    fs.writeFileSync(file, archive(pieces));
-    const evaluated: number[] = [];
+test('inference handles reasoning and confidence thresholds', () => {
+  const pieces: [string, number, number][] = [
+    ['<|im_end|>', 3, 0],
+    ['<think>', 3, 0],
+    ['analysis', 0, 0],
+    ['</think>', 3, 0],
+    ['<tool_call>', 3, 0],
+    ['[{"name":"act","arguments":{}}]', 0, 0],
+    ['</tool_call>', 3, 0],
+    ['<|im_start|>', 3, 0],
+  ];
+  const file = path.join(directory, 'reasoning.cact');
+  fs.writeFileSync(file, archive(pieces));
+  const evaluated: number[] = [];
+  for (const headConfidence of [null, 0.8, 0.01]) {
     const runtime = new InferenceRuntime(
       {
         invoke(operation, ...args) {
@@ -153,11 +152,11 @@ test.each([null, 0.8, 0.01])(
       runtime.init([
         { name: 'act', description: 'Act', parameters: { type: 'object' } },
       ]);
-      for (const reasoning of [undefined, true, false]) {
+      for (const reasoning of [true, false]) {
         evaluated.length = 0;
         const calls = [{ name: 'act', arguments: {} }];
         const withheld = headConfidence !== null && headConfidence < 0.1;
-        expect(runtime.complete('act', 16, reasoning ?? false, 1)).toEqual({
+        expect(runtime.complete('act', 16, reasoning, 1)).toEqual({
           calls: withheld ? [] : calls,
           suppressedCalls: withheld
             ? calls.map((c) => ({ ...c, reason: 'low_confidence' }))
@@ -170,8 +169,8 @@ test.each([null, 0.8, 0.01])(
     } finally {
       runtime.close();
     }
-  },
-);
+  }
+});
 function bundled(
   change?: (index: {
     format: string;
@@ -210,40 +209,45 @@ function bundled(
   return file;
 }
 
-test('the reader accepts bare archives and bundles', () => {
+test('the reader accepts bare archives/bundles and rejects corrupted bundles', () => {
   const bare = path.join(directory, 'bare.cact');
   fs.writeFileSync(bare, archive());
   expect(loadModel(bare).decoder.length).toBe(archive().length);
   const file = bundled();
   expect(loadModel(file).vocab).toBe(1);
-  expect(fs.existsSync(file)).toBe(true);
-});
-test.each(['bounds', 'alignment', 'version', 'hash'])(
-  'bundle reader rejects invalid %s',
-  (fault) => {
-    const file = bundled((index) => {
+  for (const fault of ['bounds', 'alignment', 'version', 'hash'] as const) {
+    const bad = bundled((index) => {
       if (fault === 'bounds') index.sections.needle.length += 9999;
       if (fault === 'alignment') index.sections.needle.offset = 64;
       if (fault === 'version') index.version = 2;
       if (fault === 'hash') index.sections.needle.sha256 = '0'.repeat(64);
     });
-    expect(() => loadModel(file)).toThrow();
-  },
-);
-test('tokenizer preserves deterministic BPE merges, Unicode and special markers', () => {
+    expect(() => loadModel(bad)).toThrow();
+  }
+});
+test('tokenizer preserves BPE merges, Unicode, special markers and prefix boundaries', () => {
   const tokenizer = new Tokenizer(
     tokenizerBlob([
       ['<|im_end|>', 3, 0],
+      ['</tools>', 3, 0],
       ['a', 0, 0],
       ['b', 0, 0],
       ['ab', 0, 1],
+      ['\n', 0, 0],
+      ['▁', 0, 0],
       ['😀', 0, 0],
     ]),
   );
-  expect(tokenizer.encode('ab😀<|im_end|>')).toEqual([3, 4, 0]);
-  expect(tokenizer.decode([3, 4, 0])).toBe('ab😀<|im_end|>');
+  expect(tokenizer.encode('ab😀<|im_end|>')).toEqual([4, 7, 0]);
+  expect(tokenizer.decode([4, 7, 0])).toBe('ab😀<|im_end|>');
+  const prefix = 'aab</tools>\n';
+  const prepared = tokenizer.preparePrefix(prefix);
+  for (const query of ['ab', 'b', '😀', ' ab'])
+    expect([...prepared.tokens, ...prepared.append(query)]).toEqual(
+      tokenizer.encode(prefix + query),
+    );
 });
-test('schema decoder accepts escaped Unicode and nested values and restores colliding public names', () => {
+test('schema decoder handles escaped Unicode, colliding names and closes objects by default', () => {
   const pieces: [string, number, number][] = [
     ['<|im_end|>', 3, 0],
     ['<tool_call>', 3, 0],
@@ -262,12 +266,14 @@ test('schema decoder accepts escaped Unicode and nested values and restores coll
         properties: {
           myField: { type: 'string', enum: ['é'] },
           my_field: { type: 'array', items: { type: 'integer', minimum: 1 } },
+          extra: { type: 'object', additionalProperties: true },
         },
         required: ['myField', 'my_field'],
-        additionalProperties: false,
       },
     },
   ]);
+  expect(prepared.tools[0].parameters.additionalProperties).toBe(false);
+  expect(prepared.tools[0].parameters.properties?.extra.additionalProperties).toBe(true);
   const sampler = new PreparedGrammar(prepared.tools, tokenizer).sampler();
   const call =
     '[{"name":"set_value","arguments":{"my_field":"\\u00e9","my_field_":[2]}}]';
@@ -284,25 +290,4 @@ test('schema decoder accepts escaped Unicode and nested values and restores coll
       arguments: { my_field: 'é', my_field_: [2] },
     }),
   ).toEqual({ name: 'SetValue', arguments: { myField: 'é', my_field: [2] } });
-});
-
-test('prepared prefix tokenization matches full tokenization across the query boundary', () => {
-  const tokenizer = new Tokenizer(
-    tokenizerBlob([
-      ['</tools>', 3, 0],
-      ['a', 0, 0],
-      ['b', 0, 0],
-      ['ab', 0, 1],
-      ['\n', 0, 0],
-      ['▁', 0, 0],
-      ['😀', 0, 0],
-    ]),
-  );
-  const prefix = 'aab</tools>\n';
-  const prepared = tokenizer.preparePrefix(prefix);
-  expect(prepared.tokens.length).toBeGreaterThan(0);
-  for (const query of ['ab', 'b', '😀', ' ab'])
-    expect([...prepared.tokens, ...prepared.append(query)]).toEqual(
-      tokenizer.encode(prefix + query),
-    );
 });

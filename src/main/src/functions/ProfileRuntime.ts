@@ -14,8 +14,6 @@ export default class ProfileRuntime {
   readonly consoleHandler: ConsoleHandler;
   readonly scriptActionHandler: ScriptActionHandler;
   workingIps: string[] = [];
-  cooldownLastTickAt = Date.now();
-  cooldownTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     readonly profileId: number,

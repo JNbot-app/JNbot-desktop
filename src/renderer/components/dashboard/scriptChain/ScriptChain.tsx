@@ -1,4 +1,5 @@
-import { FC, useEffect, useState } from 'react';
+import type { FC } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Divider, Dropdown, Empty, Flex, Tooltip, Typography, theme } from 'antd';
 import {
   LinkOutlined,

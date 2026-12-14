@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Badge, Flex, Tooltip, Typography, theme } from 'antd';
 import { CheckOutlined, WarningFilled } from '@ant-design/icons';
 import {

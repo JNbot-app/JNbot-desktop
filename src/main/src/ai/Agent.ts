@@ -7,12 +7,12 @@ import type {
   AiRunOptions,
   AiRunResult,
 } from '../../../common/types/pluginApi';
+import type { RegisteredTool } from './schema';
 import {
   aiError,
   errorInfo,
   jsonValue,
-  registerTools,
-  RegisteredTool,
+  registerTools
 } from './schema';
 import type { AiModel } from './model';
 import { RequestScope, input, checkContext, inHandler } from './request';
@@ -73,6 +73,34 @@ export default class Agent implements AiAgent {
     this.tools.clear();
   }
 
+  private async predictWith(
+    text: string,
+    tools: Map<string, RegisteredTool>,
+    revision: number,
+    maxNewTokens: number,
+    options: AiPredictOptions,
+    scope: RequestScope,
+  ): Promise<AiPrediction> {
+    const response = await this.client.send(
+      {
+        kind: 'predict',
+        modelUrl: this.model.builtIn ? undefined : this.model.url,
+        windowSize: this.model.windowSize,
+        text,
+        tools: [...tools.values()].map((tool) => tool.definition),
+        revision,
+        maxNewTokens,
+        reasoning: options.reasoning ?? false,
+        requestId: scope.id,
+        deadline: scope.deadline,
+      },
+      scope,
+    );
+    if (response.kind !== 'prediction')
+      throw aiError('AI_INVALID_OUTPUT', 'Expected a prediction response.');
+    return response.prediction;
+  }
+
   async predict(
     text: string,
     options: AiPredictOptions = {},
@@ -86,24 +114,7 @@ export default class Agent implements AiAgent {
     try {
       scope.check();
       if (!tools.size) return empty(revision, this.model.id);
-      const response = await this.client.send(
-        {
-          kind: 'predict',
-          modelUrl: this.model.builtIn ? undefined : this.model.url,
-          windowSize: this.model.windowSize,
-          text,
-          tools: [...tools.values()].map((tool) => tool.definition),
-          revision,
-          maxNewTokens,
-          reasoning: options.reasoning ?? false,
-          requestId: scope.id,
-          deadline: scope.deadline,
-        },
-        scope,
-      );
-      if (response.kind !== 'prediction')
-        throw aiError('AI_INVALID_OUTPUT', 'Expected a prediction response.');
-      return response.prediction;
+      return await this.predictWith(text, tools, revision, maxNewTokens, options, scope);
     } finally {
       await this.client.finish(scope);
     }
@@ -128,32 +139,16 @@ export default class Agent implements AiAgent {
         result.prediction = empty(result.toolsetRevision, this.model.id);
         return result;
       }
-      const response = await this.client.send(
-        {
-          kind: 'predict',
-          modelUrl: this.model.builtIn ? undefined : this.model.url,
-          windowSize: this.model.windowSize,
-          text,
-          tools: [...tools.values()].map((tool) => tool.definition),
-          revision: result.toolsetRevision,
-          maxNewTokens,
-          reasoning: options.reasoning ?? false,
-          requestId: scope.id,
-          deadline: scope.deadline,
-        },
-        scope,
-      );
-      if (response.kind !== 'prediction')
-        throw aiError('AI_INVALID_OUTPUT', 'Expected a prediction response.');
+      const prediction = await this.predictWith(text, tools, result.toolsetRevision, maxNewTokens, options, scope);
       result.steps = 1;
-      result.prediction = response.prediction;
-      result.modelId = response.prediction.modelId;
-      if (!response.prediction.calls.length) {
+      result.prediction = prediction;
+      result.modelId = prediction.modelId;
+      if (!prediction.calls.length) {
         result.status =
-          response.prediction.status === 'withheld' ? 'withheld' : 'no_match';
+          prediction.status === 'withheld' ? 'withheld' : 'no_match';
         return result;
       }
-      for (const call of response.prediction.calls) {
+      for (const call of prediction.calls) {
         const tool = tools.get(call.name);
         if (!tool)
           throw aiError('AI_INVALID_OUTPUT', `Unknown tool: ${call.name}.`);
@@ -161,7 +156,7 @@ export default class Agent implements AiAgent {
         if (!tool.handler)
           throw aiError('AI_MISSING_HANDLER', `No handler for ${call.name}.`);
       }
-      for (const call of response.prediction.calls) {
+      for (const call of prediction.calls) {
         scope.check();
         const handler = tools.get(call.name)?.handler;
         if (!handler)

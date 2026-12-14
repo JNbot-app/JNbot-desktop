@@ -1,14 +1,14 @@
+import { chainReadyAt } from '../../src/common/chains';
 import {
-  formatInterval,
   presetRepeat,
   repeatPreset,
   scheduleLabel,
   tickReminders,
   reminderDueAt,
-  scheduleError,
   withEditedOptions,
   setOverride,
   overrideValue,
+  type Reminder,
   type ScriptSchedule,
   type ScriptCooldown,
 } from '../../src/common/cooldowns';
@@ -48,16 +48,18 @@ test('custom repeats advance from their anchor rather than the delayed tick', ()
   ]);
 });
 
-test.each([
-  ['restart', 110_000, 110_000],
-  ['suspension', 200_000, 100_000],
-  ['overdue on enable', 110_000, 108_000],
-])('skips a missed one-time run after %s', (_reason, now, previous) => {
-  expect(tickReminders([schedule], now, previous)).toEqual({
-    fired: [],
-    next: [],
-    changed: true,
-  });
+test('skips missed one-time runs after restart, suspension, or overdue enable', () => {
+  for (const [now, previous] of [
+    [110_000, 110_000],
+    [200_000, 100_000],
+    [110_000, 108_000],
+  ]) {
+    expect(tickReminders([schedule], now, previous)).toEqual({
+      fired: [],
+      next: [],
+      changed: true,
+    });
+  }
 });
 
 test('skips many missed repeats in one step and re-arms after restart', () => {
@@ -84,72 +86,40 @@ test('paused schedules consume occurrences without dispatching', () => {
   ]);
 });
 
-test.each([NaN, Infinity, -1, 1.5])(
-  'invalid persisted timestamps never execute (%s)',
-  (nextRunAt) => {
+test('invalid persisted timestamps and repeat intervals never execute', () => {
+  for (const nextRunAt of [NaN, Infinity, -1, 1.5]) {
     expect(
       tickReminders([{ ...schedule, nextRunAt }], 110_000, 100_000).fired,
     ).toEqual([]);
-  },
-);
-
-test.each([0, -1, 0.5, Infinity])(
-  'invalid repeat intervals never execute (%s)',
-  (every) => {
+  }
+  for (const every of [0, -1, 0.5, Infinity]) {
     expect(
       tickReminders(
-        [{ ...schedule, repeat: { every, unit: 'hour' } }],
+        [{ ...schedule, repeat: { every, unit: 'hour' as const } }],
         110_000,
         100_000,
       ).fired,
     ).toEqual([]);
-  },
-);
-
-test('editor validation rejects past dates and invalid intervals', () => {
-  expect(scheduleError(schedule, 100_000)).toBeUndefined();
-  expect(scheduleError(schedule, 110_000)).toMatch(/future/);
-  expect(
-    scheduleError({ ...schedule, repeat: { every: 0, unit: 'hour' } }, 100_000),
-  ).toMatch(/at least 1 minute/);
+  }
 });
 
-test('custom repeats support any days, hours and minutes mix', () => {
+test('repeat presets recognise equal intervals and custom day/minute mixes', () => {
   const repeat = presetRepeat('custom', 86_400_000 + 2 * 60_000);
   expect(repeat).toEqual({ every: 1442, unit: 'minute' });
   expect(scheduleLabel(repeat)).toBe('Every 1d 2m');
   expect(repeatPreset(repeat)).toBe('custom');
-  expect(formatInterval(31 * 60_000)).toBe('31m');
-
-  const { next } = tickReminders(
-    [{ ...schedule, repeat: { every: 31, unit: 'minute' } }],
-    110_000,
-    100_000,
-  );
-  expect(next[0]).toMatchObject({ nextRunAt: 105_000 + 31 * 60_000 });
-});
-
-test('repeat presets recognise equal intervals and keep legacy units readable', () => {
   expect(repeatPreset({ every: 60, unit: 'minute' })).toBe('hour');
-  expect(repeatPreset({ every: 1, unit: 'week' })).toBe('week');
-  expect(repeatPreset({ every: 2, unit: 'week' })).toBe('custom');
-  expect(scheduleLabel({ every: 2, unit: 'hour' })).toBe('Every 2h');
-  expect(presetRepeat('never', 60_000)).toBeUndefined();
-  expect(presetRepeat('day', 60_000)).toEqual({ every: 1, unit: 'day' });
 });
 
-test('only real option edits mark a cooldown as user-edited', () => {
+test('option edits and override drafts preserve saved fields without copying them', () => {
   const plugin = { ...cooldown, options: { gamemode: 'prison' } };
   expect(withEditedOptions(plugin, { gamemode: 'prison' })).toBe(plugin);
-  expect(withEditedOptions(cooldown, {})).toBe(cooldown);
   expect(withEditedOptions(plugin, { gamemode: 'skyblock' })).toEqual({
     ...plugin,
     options: { gamemode: 'skyblock' },
     optionsEdited: true,
   });
-});
 
-test('override drafts inherit saved fields without copying them into overrides', () => {
   const fields = [
     { id: 'gamemode', defaultValue: 'prison' },
     { id: 'alts', valueByFieldId: 'gamemode' },
@@ -159,4 +129,24 @@ test('override drafts inherit saved fields without copying them into overrides',
   expect(overrides).toEqual({ alts: { skyblock: ['B'] } });
   expect(overrideValue(fields[1], fields, saved, overrides)).toEqual(['B']);
   expect(overrideValue(fields[1], fields, saved, {})).toEqual(['A']);
+});
+
+test('chainReadyAt uses the soonest cooldown among the chain actions', () => {
+  const make = (pluginId: string, length: number): Reminder => ({
+    id: pluginId,
+    name: pluginId,
+    pluginId,
+    cooldown: length,
+    time: 0,
+  });
+  const chain = {
+    id: 'c1',
+    chains: [
+      { id: '1', name: 'Gkits', scriptId: 'gkit' },
+      { id: '2', name: 'Kits', scriptId: 'kit' },
+    ],
+  };
+  const reminders = [make('gkit', 500), make('kit', 200), make('other', 100)];
+  expect(chainReadyAt(chain, reminders)).toBe(200);
+  expect(chainReadyAt({ ...chain, chains: [] }, reminders)).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import {
+import type {
   ActiveProfileObj,
   Alt,
   AltWithData,
@@ -15,7 +15,8 @@ import {
   SharedSettingsUpdate,
   Stats,
 } from '../types';
-import { ipcMain, IpcMainEvent } from 'electron';
+import type { IpcMainEvent } from 'electron';
+import { ipcMain } from 'electron';
 import path from 'path';
 import clone from 'just-clone';
 import Statistics from './Stats';
@@ -25,15 +26,13 @@ import zlib from 'zlib';
 import fs from './storage/portableFs';
 import { promisify } from 'util';
 import EventEmitter from 'node:events';
-import {
-  MinecraftLauncherTypes,
-  Themes,
-} from '../../../common/CommonEnums';
+import { Themes } from '../../../common/CommonEnums';
 import { STATIC_JNDATA } from '../../../common/jndata';
 import { getServerMeta } from '../../../common/serverInfo';
 import { migrateLegacySettings } from './storage/migrateSettings';
 import Profiles_ from './Profiles';
-import { CustomProfile, mergeProfilesIntoJNdata } from '../../../common/profiles';
+import type { CustomProfile } from '../../../common/profiles';
+import { mergeProfilesIntoJNdata } from '../../../common/profiles';
 import {
   isProfileSpecificSetting,
   mergeProfileAppSettings,
@@ -44,6 +43,10 @@ import { normalizePermissions } from '../../../common/clientPermissions';
 import { removeMinecraftAuth } from './minecraft/MinecraftAccountService';
 import { devicePath, portablePath, portableRoot } from './storage/portablePaths';
 import { migrateLauncherOptions } from './storage/migrateLauncherOptions';
+import {
+  defaultLauncherSettings,
+  normalizeLauncherSettings,
+} from '../../../common/launcher';
 import { migrateLegacyTriggers } from '../../../common/triggers';
 import { sharedAltLookup, type AltRename } from '../../../common/sharedAlts';
 
@@ -130,7 +133,7 @@ class Settings_ extends EventEmitter {
       // Persist directly — setAppSettings would broadcast, but global.broadcast
       // isn't wired up until main() runs (after this constructor).
       const appSettings = this.appSettingsStorage.get();
-      appSettings.theme = Themes.BASALT;
+      appSettings.theme = Themes.GRAPHITE;
       this.appSettingsStorage.set(appSettings);
     }
 
@@ -146,7 +149,8 @@ class Settings_ extends EventEmitter {
     );
     this.launcherStorage = new StorageModule(
       devicePath('launcherOptions.json'),
-      generateLauncherOptions,
+      defaultLauncherSettings,
+      { afterRead: normalizeLauncherSettings },
     );
 
     // 4. Remember the bootstrap profile without opening its profile store.
@@ -286,10 +290,9 @@ class Settings_ extends EventEmitter {
   }
 
   setAppSetting(profileKey: string, key: string, value: unknown): AppSettings {
-    if (key === 'proxy') value = normalizeProxyConfig(value);
     if (isProfileSpecificSetting(key))
-      return this.setProfileAppSetting(profileKey, key, value);
-    return this.setSharedAppSetting(key, value);
+      return this.updateAppSettings(profileKey, [{ key, value }]);
+    return this.setSharedAppSetting(key, key === 'proxy' ? normalizeProxyConfig(value) : value);
   }
 
   updateAppSettings(
@@ -320,22 +323,6 @@ class Settings_ extends EventEmitter {
     const effective = this.getProfileAppSettings(profileKey);
     this.emit(`profile:appSettings:${profileKey}`, effective);
     if (sharedChanged) this.emit('sharedAppSettings', this.sharedAppSettings);
-    return effective;
-  }
-
-  setProfileAppSetting(
-    profileKey: string,
-    key: string,
-    value: unknown,
-  ): AppSettings {
-    this.profileStorage(profileKey);
-    const stored = this.appSettingsStorage.get();
-    stored.profileOverrides ??= {};
-    stored.profileOverrides[profileKey] ??= {};
-    stored.profileOverrides[profileKey][key] = value;
-    this.appSettingsStorage.set(stored);
-    const effective = this.getProfileAppSettings(profileKey);
-    this.emit(`profile:appSettings:${profileKey}`, effective);
     return effective;
   }
 
@@ -482,7 +469,9 @@ class Settings_ extends EventEmitter {
       normalizedShared.launcherOptions &&
       normalizedShared.launcherOptions !== this.launcherStorage.get()
     ) {
-      this.launcherStorage.set(normalizedShared.launcherOptions);
+      this.launcherStorage.set(
+        normalizeLauncherSettings(normalizedShared.launcherOptions),
+      );
     }
     delete normalizedShared.launcherOptions;
 
@@ -925,7 +914,7 @@ class Settings_ extends EventEmitter {
           this.setProfileAppSettings(profileKey, settings);
         }
         for (const [key, value] of Object.entries(profile)) {
-          this.setProfileAppSetting(this.bootstrapProfileKey, key, value);
+          this.setAppSetting(this.bootstrapProfileKey, key, value);
         }
       }
       if (data.stats) this.stats.setStats(data.stats, true);
@@ -1032,15 +1021,16 @@ function openServerStorage(
 }
 
 function serverBeforeSave(settings: SettingsObj): SettingsObj {
-  const next = clone(settings);
-  next.version ??= SETTINGS_VERSION;
-  const altData: { [u: string]: ServerAltInfo } = next.altData ?? {};
-  for (const username of Object.keys(altData)) {
-    const info = altData[username];
-    altData[username] = encodeAltDataPassword(info);
+  const srcAltData = settings.altData ?? {};
+  const altData: { [u: string]: ServerAltInfo } = {};
+  for (const username of Object.keys(srcAltData)) {
+    altData[username] = encodeAltDataPassword(srcAltData[username]);
   }
-  next.altData = altData;
-  return next;
+  return {
+    ...settings,
+    version: settings.version ?? SETTINGS_VERSION,
+    altData,
+  };
 }
 
 function writeServerFile(serverId: string, settings: SettingsObj) {
@@ -1104,18 +1094,6 @@ function generateShared(): SharedSettings {
   };
 }
 
-function generateLauncherOptions(): NonNullable<SharedSettings['launcherOptions']> {
-  return {
-    username: '',
-    version: '1.21.11',
-    launcherFlags: MinecraftLauncherTypes.JNBOT_CLIENT,
-    minMemoryMB: 512,
-    maxMemoryMB: 2048,
-    window: { fullscreen: false },
-    gamemode: 'SkyblockDream',
-  };
-}
-
 function generateAppSettings(): AppSettings {
   return {
     server: '',
@@ -1138,11 +1116,12 @@ function stripProfileOverrides(settings: StoredAppSettings): AppSettings {
 function sharedBeforeSave(__shared: SharedSettings): SharedSettings {
   // Strip per-server slots that may have leaked in (defensive — pre-split
   // shared.json sometimes carried them; we never want to write them out).
-  const shared = clone(__shared);
-  delete shared.launcherOptions;
-  shared.devices = (shared.devices ?? []).map(stripLegacyDevice);
-  shared.version = SHARED_VERSION;
-  return shared;
+  const { launcherOptions: _omit, ...rest } = __shared;
+  return {
+    ...rest,
+    devices: (__shared.devices ?? []).map(stripLegacyDevice),
+    version: SHARED_VERSION,
+  };
 }
 
 function sharedAfterRead(shared: SharedSettings): SharedSettings {

@@ -53,6 +53,8 @@ main();
 
 Actions run on one already-connected bot. They must define `async function main(bot, settings, args = [])`; never join another bot in an action. `settings` is the saved option object plus run-time overrides. `args` is transient positional input only.
 
+An action can also run on its own (Run Action, `run_plugin`, a schedule). JNbot then joins each selected alt itself and calls `main` once per alt. It picks and joins the alts with these built-in option ids, read from the action's own `config`: `alt` (`altSelect`, a single account) or `alts` (`altsSelect`), `gamemode` (`gamemodeSelect`, joined before `main`), `altRange`, `ignoreAlts`, `withTags`, `withoutTags`, `withRanks`, `withGkits` and `chunkLoadLimit`. Add the ones that fit so the action is usable on its own; `main` never needs to read them or join anything. In a chain or `script.startAction`, the bot is already given and these options are ignored.
+
 ```js
 async function main(bot, settings, args = []) {
   bot.chat(settings.message);
@@ -110,6 +112,16 @@ Add an option for any value a user may want to change without editing code. Read
 
 Set `"required": true` on every option the plugin cannot work without and that has no sensible default: the account to use (`altSelect`), a target player, a server command, an API key. When a required option is empty the plugin does not start; JNbot opens its settings with that field marked instead. Do not mark options required that have a working default or are optional extras, and do not also check for the missing value in code.
 
+When code finds an option value it cannot use (an unknown item, a duplicate entry, a bad format), report it with `script.optionError({ field: 'optionId', message: 'What is wrong' })` and stop (`return script.stop()` in plugins, `return false` in actions) instead of throwing. JNbot opens the settings with that field marked; a thrown error only shows up in the logs.
+
+```js
+const enchant = ENCHANTS.find((e) => e.name === script.settings.enchant);
+if (!enchant) {
+  script.optionError({ field: 'enchant', message: `Unknown enchantment "${script.settings.enchant}"` });
+  return script.stop();
+}
+```
+
 | Type | Stored value | Required configuration |
 | --- | --- | --- |
 | `input` | string or number | `inputType` may be `text`, `number`, or `password` |
@@ -162,6 +174,7 @@ Cloud AI (`script.llm`, check `await script.llm.isAvailable()` first) and local 
 - Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). Inside a `forEachBot` loop you can still hand the yielded bot to `new BotMachine(tasks, { bot })`.
 - Use `bot.findBlockGroups({ matching })` to find targets in the world (trees, ore veins, fields: blocks that touch), `await bot.goto(target)` to walk and `await bot.mine(block)` to break a block with the best tool and pick up the drops. They resolve to `false` instead of throwing, so a task can try the next target.
 - Use `await bot.openWindow(command)` rather than sending a command then waiting for a window event.
+- Servers on 1.21.6+ may draw menus as dialogs (often styled by a resource pack) instead of containers. An open dialog is also `bot.currentWindow`, with one paper item per clickable part named after the text on it, so `bot.openWindow`, `bot.items(name).click()` and `bot.getWindowTitle()` work for both. For dialog-only code use `await bot.openDialog(command)`, `bot.dialog.elements` and `await bot.dialog.click(label)`.
 - Use `bot.items(name)` before relying on slot numbers and `await bot.transfer(mode, target, { items, exclude, keys })` (or `bot.items(query).transfer(mode, target)`) to trade, gift, store or trash items.
 - Import JNbot helpers from `require('jnbot')`. Only these sandbox modules can be required: `axios`, `events`, selected Prismarine modules, `vec3`, and `assert`. AI-authored plugins cannot request account passwords, and without network permission they cannot use `axios`, `script.sendDiscordMessage`, `script.llm` or custom AI models.
 - [IMPORTANT] Use `BotMachine` for the entire bot task. Avoid creating long functions. Split the task up into smaller steps. This will allow the bot to recover from errors like if some action failed or the bot gets suddenly kicked to hub, BotMachine allows you to deal with these scenarios much easier. For the `when` condition, try to find when the bot should perform the action. For example, if the bot doesn\'t have a window opened -> do window action. Or if specific window must be opened, we can check it using bot.getWindowTitle(). Avoid doing stuff like state.step = "step1" and then checking for state.step === "step1" in the next task.
@@ -188,7 +201,8 @@ Check the plugin against this list before saving it.
 - **Hard-coded slot numbers.** Menus differ per server and update; look items up with `bot.items(name)` or `bot.items({ lore })` (case-insensitive substring, colors stripped). `bot.findWindowSlots` is deprecated.
 - **Hard-coded values the user may want to change.** Commands, item names, accounts, gamemodes, delays and amounts belong in options. Never give passwords, tokens or API keys a default value.
 - **Missing `required`.** An option the plugin cannot run without (an account, a target, an API key) that has no default needs `"required": true`; otherwise the plugin starts with an empty value and fails later.
-- **Joining a bot inside an action.** Actions receive an already-connected bot; only normal plugins join.
+- **Throwing on bad option values.** `throw new Error('Missing or duplicate enchantment: ' + name)` only reaches the logs; use `script.optionError({ field, message })` and stop so the user sees the field to fix.
+- **Joining a bot inside an action.** Actions receive an already-connected bot; only normal plugins join. To run an action on its own, give it the built-in `alt`/`gamemode`/`altRange` options instead.
 - **Deprecated globals.** Import everything from `require('jnbot')` (`script`, `Bot`, `BotMachine`, ...) instead of the global `script`, `join`, `BotMachine` or `BotStatemachine`; use `console.log` instead of `log`.
 - **Using `script.llm` without `await script.llm.isAvailable()`.** Most users have no AI provider; notify them and stop instead of throwing.
 - **Forgetting `main()`.** Normal plugins must call `main()` at the end of the file; actions must not.

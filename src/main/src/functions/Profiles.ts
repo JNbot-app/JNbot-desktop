@@ -4,11 +4,10 @@ import { getPlatform } from '../platform';
 import fs from './storage/portableFs';
 import { promisify } from 'util';
 import StorageModule from './storage/Storage';
+import type { CustomProfile, ProfilesFile } from '../../../common/profiles';
 import {
-  CustomProfile,
   mapProfileScripts,
   profileScriptRefs,
-  ProfilesFile,
   PROFILES_VERSION,
 } from '../../../common/profiles';
 import { handle } from './ipcHandle';
@@ -18,7 +17,8 @@ import type {
   ProfileScriptBundle,
 } from '../../../common/profileScripts';
 import { deobfuscateCodeFromBase64 } from './ProfileScripts';
-import { formatFingerprint, PluginVerification, pluginSecurity } from './signing';
+import type { PluginVerification } from './signing';
+import { formatFingerprint, pluginSecurity } from './signing';
 import showDialog from './actions/dialog';
 import { portablePath } from './storage/portablePaths';
 import { portableFileChanged } from './storage/PortableWrites';

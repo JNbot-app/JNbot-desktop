@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Flex, Form, Select, Typography } from 'antd';
 import type { ScriptActionInfo } from '../../../../main/src/types';
 import { CHAIN_NEXT_CHOICES, type ChainNext, type ChainStep } from '../../../../common/chains';

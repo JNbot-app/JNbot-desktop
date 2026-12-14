@@ -1,4 +1,4 @@
-import Ajv from 'ajv';
+import type Ajv from 'ajv';
 import type { AiSchema } from '../../../../common/types/pluginApi';
 import { aiError } from '../schema';
 
@@ -82,7 +82,7 @@ export default class JsonState {
 
   private mode: 'string' | 'number' | 'literal' | undefined;
 
-  private raw = Buffer.alloc(0);
+  private raw: number[] = [];
 
   private escape = false;
 
@@ -129,7 +129,7 @@ export default class JsonState {
           : { ...frame, value: structuredClone(frame.value) },
     );
     next.mode = this.mode;
-    next.raw = this.raw;
+    next.raw = this.raw.slice();
     next.escape = this.escape;
     next.unicode = this.unicode;
     next.utf8Remaining = this.utf8Remaining;
@@ -221,7 +221,7 @@ export default class JsonState {
 
   private startString(key: boolean, schema: Schema = {}): void {
     this.mode = 'string';
-    this.raw = Buffer.alloc(0);
+    this.raw = [];
     this.escape = false;
     this.unicode = 0;
     this.utf8Remaining = 0;
@@ -263,7 +263,7 @@ export default class JsonState {
       if (byte < 32) throw invalid();
       this.utf8Byte(byte);
       if (byte === 34 && !this.escape && !this.unicode) {
-        const encoded = this.raw.toString('utf8').replace(/^\uFEFF/, '');
+        const encoded = Buffer.from(this.raw).toString('utf8').replace(/^\uFEFF/, '');
         const value: unknown = JSON.parse(`"${encoded}"`);
         if (typeof value !== 'string') throw invalid();
         this.mode = undefined;
@@ -290,18 +290,18 @@ export default class JsonState {
         this.unicode = byte === 117 ? 4 : 0;
         this.escape = false;
       } else this.escape = byte === 92;
-      this.raw = Buffer.concat([this.raw, Buffer.from([byte])]);
+      this.raw.push(byte);
       if (this.stringKey) {
         const frame = this.stack[this.stack.length - 1];
         const keys = JsonState.keys(frame);
-        if (keys && !stringMatches(this.raw, keys)) throw invalid();
+        if (keys && !stringMatches(Buffer.from(this.raw), keys)) throw invalid();
       } else {
         const options = variants(this.scalar);
         if (options.every((s) => s.enum || s.const !== undefined)) {
           const values = options
             .flatMap((s) => s.enum ?? [s.const])
             .filter((s): s is string => typeof s === 'string');
-          if (!stringMatches(this.raw, values)) throw invalid();
+          if (!stringMatches(Buffer.from(this.raw), values)) throw invalid();
         }
       }
       return;
@@ -314,8 +314,8 @@ export default class JsonState {
           String.fromCharCode(byte),
         )
       ) {
-        this.raw = Buffer.concat([this.raw, Buffer.from([byte])]);
-        const value = this.raw.toString();
+        this.raw.push(byte);
+        const value = Buffer.from(this.raw).toString();
         if (
           value !== '-' &&
           !(
@@ -327,7 +327,7 @@ export default class JsonState {
           throw invalid();
         return;
       }
-      const value: unknown = JSON.parse(this.raw.toString());
+      const value: unknown = JSON.parse(Buffer.from(this.raw).toString());
       this.mode = undefined;
       this.emit(value, this.scalar);
       this.byte(byte);
@@ -335,8 +335,8 @@ export default class JsonState {
     }
     if (this.mode === 'literal') {
       this.space = false;
-      this.raw = Buffer.concat([this.raw, Buffer.from([byte])]);
-      const raw = this.raw.toString();
+      this.raw.push(byte);
+      const raw = Buffer.from(this.raw).toString();
       const targets = ['true', 'false', 'null'].filter((s) =>
         s.startsWith(raw),
       );
@@ -399,12 +399,12 @@ export default class JsonState {
     } else if ('-0123456789'.includes(String.fromCharCode(byte))) {
       if (!permits(schema, 'number')) throw invalid();
       this.mode = 'number';
-      this.raw = Buffer.from([byte]);
+      this.raw = [byte];
       this.scalar = schema;
     } else if ('tfn'.includes(String.fromCharCode(byte))) {
       if (!permits(schema, byte === 110 ? 'null' : 'boolean')) throw invalid();
       this.mode = 'literal';
-      this.raw = Buffer.from([byte]);
+      this.raw = [byte];
       this.scalar = schema;
     } else throw invalid();
   }

@@ -215,7 +215,6 @@ function makeSandboxRequire(
     if (allowedModules[name]) return allowedModules[name]();
 
     throw new Error(`Module "${name}" is not allowed in the plugins.`);
-    // return nativeRequire(name);
   };
 }
 

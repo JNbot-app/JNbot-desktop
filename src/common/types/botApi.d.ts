@@ -1,4 +1,4 @@
-import { BotInfo } from "../../main/src/types";
+import type { BotInfo } from "../../main/src/types";
 
 interface Vec3 {
   x: number;
@@ -121,6 +121,50 @@ interface Window {
   firstEmptyHotbarSlot(): number | null;
   firstEmptyContainerSlot(): number | null;
   firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;
+  /** Set when this window stands in for a server dialog (see `bot.dialog`). */
+  dialog?: Dialog;
+}
+
+/** Clickable part of a server dialog: a button, or clickable text such as a menu tile. */
+interface DialogElement {
+  /** Text drawn on it, without resource pack characters; its hover text when it has none */
+  label: string;
+  /** Hover text or tooltip lines */
+  lore: string[];
+  /** Slot of the dialog's window (`bot.currentWindow`) */
+  slot: number;
+  /** Index of the dialog button; missing for clickable text */
+  button?: number;
+}
+
+/**
+ * Server dialog (Minecraft 1.21.6+), such as a menu drawn with a resource pack. While one is
+ * open it is also `bot.currentWindow`: each element is a paper item named after its label, so
+ * `bot.items('Keys').click()` and other container code work on it.
+ */
+interface Dialog {
+  title: string;
+  /** Plain body text */
+  body: string;
+  elements: DialogElement[];
+  inputs: { key: string; type: string; label: string }[];
+  /** Whether this is still the open dialog */
+  readonly open: boolean;
+  /** Element by label (case-insensitive substring), regex (label or lore), predicate or slot. */
+  find(query: string | RegExp | number | ((element: DialogElement) => boolean)): DialogElement | undefined;
+  /**
+   * Clicks an element and waits for the server's answer (at most `timeout` ms, default 3000).
+   * Resolves with the dialog open afterwards, or null once it closed. `values` fill its inputs.
+   *
+   * @example
+   *   const next = await bot.dialog?.click('Keys');
+   */
+  click(
+    query: string | RegExp | number | DialogElement | ((element: DialogElement) => boolean),
+    options?: { values?: Record<string, string | number | boolean>; timeout?: number },
+  ): Promise<Dialog | null>;
+  /** Closes it like Escape does, when the server allows that. */
+  close(): void;
 }
 
 interface RecipeItem {
@@ -254,6 +298,8 @@ interface BotEvents {
   dismount: [vehicle: Entity];
   windowOpen: [window: Window];
   windowClose: [window: Window];
+  dialogOpen: [dialog: Dialog];
+  dialogClose: [];
   sleep: [];
   wake: [];
   experience: [];
@@ -512,6 +558,8 @@ interface MineflayerBot {
   quickBarSlot: number;
   inventory: Window;
   currentWindow: Window | null;
+  /** The open server dialog, or null. */
+  dialog: Dialog | null;
   targetDigBlock: Block | null;
   isSleeping: boolean;
   scoreboards: Record<string, ScoreBoard>;
@@ -812,6 +860,28 @@ type BotPluginExtensions = {
     timeoutInTicks: number,
   ): Promise<BotEvents[K]>;
   getWindowTitle(window?: Window): string | null;
+  /**
+   * Run a command and wait for the server dialog it opens (null after `timeout` ms, default 5000).
+   *
+   * @example
+   *   const menu = await bot.openDialog('/gkit');
+   *   await menu?.click('Keys');
+   */
+  openDialog(
+    command: string,
+    options?: { timeout?: number; check?: (dialog: Dialog) => boolean },
+  ): Promise<Dialog | null>;
+  /**
+   * Finds the world seed (Java 1.8+) from the structures and nether bedrock (1.18+) the bot sees,
+   * finished with the hashed seed the server sends (1.15+) or, when it hides it, overworld bedrock
+   * (1.18+). Resolves with the matching seeds, usually one; when neither can finish them, with the
+   * lower 48 bits instead. Waits until the bot has seen enough for a quick search unless `wait` is
+   * false (a longer search may then start); walk or fly around meanwhile. Uses the GPU when there is one.
+   *
+   * @example
+   *   const [seed] = await bot.findSeed();
+   */
+  findSeed(options?: { wait?: boolean }): Promise<string[]>;
   hasFullInventory(): boolean;
   countInventoryItems(): number;
   dumpChunk(chunk: unknown): number[];

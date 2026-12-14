@@ -154,7 +154,7 @@ export class McpPluginService {
     const now = Date.now();
     const names = new Map<string, string>();
     for (const id of new Set(reminders.map((r) => r.pluginId)))
-      names.set(id, (await this.scriptHandler.getPluginInfo(profileId, id))?.name ?? id);
+      names.set(id, (await this.scriptHandler.plugins.info(profileId, id))?.name ?? id);
     const due = (ms: number) => ({ at: localTime(ms), in: ms <= now ? 'now' : formatInterval(ms - now) });
     return {
       now: localTime(now),
@@ -269,7 +269,7 @@ export class McpPluginService {
       autoStart: input.enabled !== undefined ? Boolean(input.enabled) : current?.autoStart ?? true,
       options: input.options !== undefined ? (input.options as Record<string, unknown>) : current?.options,
     };
-    if (!(await this.scriptHandler.getPluginInfo(profileId, schedule.pluginId)))
+    if (!(await this.scriptHandler.plugins.info(profileId, schedule.pluginId)))
       throw new McpInputError(`Unknown plugin or chain: ${schedule.pluginId || '(none)'}`, {
         field: 'pluginId',
         correction: 'Use a pluginId from get_plugin mode "list", or chain:<id> from get_plugin mode "automations".',
@@ -316,7 +316,7 @@ export class McpPluginService {
       });
       return { deleted: id };
     }
-    const actions = new Set((await this.scriptHandler.getUiActions(profileId)).map((a) => a.pluginId));
+    const actions = new Set((await this.scriptHandler.plugins.uiActions(profileId)).map((a) => a.pluginId));
     const steps = (input.steps as ChainStep[] | undefined) ?? [];
     if (!steps.length) throw new McpInputError('A chain needs at least one step.', { field: 'steps' });
     const stepIds = new Set(steps.map((step, index) => String(step.id ?? index + 1)));
@@ -396,7 +396,6 @@ export class McpPluginService {
     const info = this.plugin(pluginId);
     const validated = validatePluginOptionSchema(schema);
     this.scriptHandler.macros.saveInfo({ ...info, config: validated });
-    this.scriptHandler.macros.invalidateLocalCache();
     return validated;
   }
 

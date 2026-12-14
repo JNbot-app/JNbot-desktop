@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const progress = require('esbuild-plugin-progress');
 const copyNeedle = require('./copyNeedle');
+const copyWasmParser = require('./copyWasmParser');
 const buildSecrets = require('./buildSecrets');
 
 // Create a plugin to handle electron imports
@@ -25,6 +26,16 @@ const electronMockPlugin = {
       };
     });
   }
+};
+
+// Ink only loads react-devtools-core when DEV=true; stub it so the CLI bundle
+// neither needs nor imports it.
+const inkDevtoolsStubPlugin = {
+  name: 'ink-devtools-stub',
+  setup(build) {
+    build.onResolve({ filter: /^react-devtools-core$/ }, () => ({ path: 'stub', namespace: 'ink-devtools-stub' }));
+    build.onLoad({ filter: /.*/, namespace: 'ink-devtools-stub' }, () => ({ contents: 'export default {};', loader: 'js' }));
+  },
 };
 
 async function build() {
@@ -99,10 +110,11 @@ async function build() {
       'process.env.CLI_MODE': "'true'",
       ...buildSecrets,
     },
-    plugins: [electronMockPlugin, progress()],
+    plugins: [electronMockPlugin, inkDevtoolsStubPlugin, progress()],
   });
   await cliCtx.rebuild();
   copyNeedle(path.join(__dirname, '../release/app/dist/cli/cli'));
+  copyWasmParser(path.join(__dirname, '../release/app/dist/cli'));
 
   // Ink's Yoga runtime resolves this file next to the bundled ESM entry.
   const yogaSource = path.join(__dirname, '../node_modules/yoga-wasm-web/dist/yoga.wasm');

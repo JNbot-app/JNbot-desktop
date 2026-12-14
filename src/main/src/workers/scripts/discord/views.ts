@@ -10,8 +10,8 @@ import type { InventoryItemSlot } from '../../workerTypes';
 type ComponentRow =
   | ActionRowBuilder<ButtonBuilder>
   | ActionRowBuilder<StringSelectMenuBuilder>;
+import type { BotSession } from './botSession';
 import {
-  BotSession,
   LOG_CATEGORIES,
   LOG_CATEGORY_INFO,
 } from './botSession';

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Badge, Button, Flex, Popover, Tooltip, Typography, theme } from 'antd';
+import { LuBell } from 'react-icons/lu';
 import {
-  BellOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   ExclamationCircleOutlined,
@@ -214,7 +214,7 @@ function Notifications(): React.JSX.Element {
           </Tooltip>
         </Flex>
       }
-      placement="bottomLeft"
+      placement="bottomRight"
       trigger="click"
       open={open}
       onOpenChange={openChange}
@@ -222,9 +222,8 @@ function Notifications(): React.JSX.Element {
       <Badge size="small" count={unread} overflowCount={99} offset={[-2, 2]}>
         <Button
           type="text"
-          shape="circle"
           size="small"
-          icon={<BellOutlined />}
+          icon={<LuBell />}
           onClick={openNotifications}
           id="notifications"
           aria-label="Open notifications"

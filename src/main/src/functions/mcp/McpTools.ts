@@ -807,31 +807,26 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     {
       name: 'minecraft_launcher',
       title: 'Minecraft launcher & mods',
-      description: 'Configure/launch the JNbot Minecraft client, manage Fabric mods/modpacks, and read crash_report to diagnose launch crashes.',
+      description: 'Launch Minecraft installations (version + loader + mods), pick the alt and installation (configure), manage an installation\'s Modrinth mods/modpacks, and read crash_report to diagnose launch crashes. status lists installations.',
       packs: ['observe', 'control'],
       openWorld: true,
       schema: z.object({
         mode: z.enum(['status', 'versions', 'mods', 'search_mods', 'install_mod', 'remove_mod', 'configure', 'launch', 'stop', 'crash_report']),
         profileKey: profileKeyInput.optional().describe('launch/stop: profile to associate with.'),
-        version: z.string().min(1).max(40).optional().describe('Minecraft version, e.g. "1.21.4".'),
+        installationId: z.string().min(1).max(64).optional().describe('Installation id from status; defaults to the selected one.'),
+        version: z.string().min(1).max(40).optional().describe('configure: new Minecraft version for the installation, e.g. "1.21.4". search_mods: filter.'),
         username: z.string().min(1).max(64).optional().describe('configure/launch: alt username.'),
-        gamemode: z.string().max(64).nullable().optional(),
-        ram: z.number().int().min(512).max(65536).optional().describe('Memory in MB.'),
-        autoJoin: z.boolean().optional(),
+        ram: z.number().int().min(512).max(65536).optional().describe('configure: memory in MB.'),
         query: z.string().min(1).max(120).optional().describe('search_mods: Modrinth query.'),
         modId: z.string().min(1).max(120).optional().describe('install_mod/remove_mod: Modrinth projectId or version id.'),
         type: z.enum(['mod', 'modpack']).optional(),
         isProject: z.boolean().optional().describe('Defaults to true (Modrinth projectId).'),
-        loader: z.string().max(32).optional().describe('Defaults to "fabric".'),
         instanceId: z.string().min(1).max(120).optional().describe('stop/crash_report: instance id from status.'),
         limit: z.number().int().min(1).max(200).optional(),
         requestKey,
       }).strict().superRefine((v, ctx) => {
         if (v.mode === 'search_mods' && !v.query) missingForMode(ctx, v.mode, 'query');
-        if (['install_mod', 'remove_mod'].includes(v.mode)) {
-          if (!v.modId) missingForMode(ctx, v.mode, 'modId');
-          if (!v.version) missingForMode(ctx, v.mode, 'version');
-        }
+        if (['install_mod', 'remove_mod'].includes(v.mode) && !v.modId) missingForMode(ctx, v.mode, 'modId');
         if (v.mode === 'stop' && !v.instanceId) missingForMode(ctx, v.mode, 'instanceId');
       }),
       handler: (args, requestClient) => manager.minecraftLauncherTool(requestClient, args),

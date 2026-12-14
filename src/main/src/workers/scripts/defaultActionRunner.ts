@@ -1,14 +1,14 @@
-import { MacroCode, MacroInfo } from 'main/src/types';
+import type { MacroInfo } from 'main/src/types';
 import workerScript from '../lib/workerScript';
-import runner from '../bot/plugin/runner';
 import { iterateBots } from './iterateAlts';
-import { AltWithData } from 'common/types/pluginApi';
+import type { AltWithData } from 'common/types/pluginApi';
+import type { Bot } from '../workerTypes';
 
+/** Joins every selected alt in turn and runs the action on it with `runOnBot`. */
 async function defaultActionRunner(
   actionInfo: MacroInfo,
-  code: MacroCode,
   scriptOptions: Record<string, any>,
-  args?: any[],
+  runOnBot: (bot: Bot) => Promise<unknown>,
 ) {
   if (actionInfo?.scriptType !== 'action' && actionInfo?.language !== 'recording') {
     throw new Error('No action provided');
@@ -54,20 +54,9 @@ async function defaultActionRunner(
   for await (const bot of iterateBots(alts, optionsWithAccount, {
     filter: true,
     showProgress: true,
-    join: {chunkLoadLimit: scriptOptions.chunkLoadLimit, login: true}
+    join: { gamemode: scriptOptions.gamemode, chunkLoadLimit: scriptOptions.chunkLoadLimit, login: true },
   })) {
-    await runner(
-      {
-        macroInfo: actionInfo,
-        components: code,
-        devMode: false,
-        isMacro: false,
-      },
-      {
-        runAsAction: true,
-        args: [bot, scriptOptions, args ?? []],
-      },
-    );
+    await runOnBot(bot);
   }
 
   global.log('Finished running ' + actionInfo.name, 'success');

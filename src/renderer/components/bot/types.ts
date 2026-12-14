@@ -25,6 +25,12 @@ export interface InfoData {
   xpProgress?: number;
   uuid?: string;
   ping?: number;
+  /** Item in the bot's hand. */
+  held?: string;
+  /** Helmet, chestplate, leggings and boots, or null where empty. */
+  armor?: (string | null)[];
+  /** The bot's world: Minecraft time of day, weather and dimension. */
+  world?: { time: number; cycle: boolean; raining: boolean; thunder: boolean; dimension?: string };
 }
 
 export interface ChatClick {
@@ -82,15 +88,6 @@ export type ChunkUpdate = {
   x: number;
   z: number;
 };
-
-export interface TabData {
-  info?: InfoData;
-  chat?: ChatData;
-  movement?: MovementData;
-  inventory?: InventoryData;
-  actions?: ActionsData;
-  map?: MapData;
-}
 
 export interface TabRef {
   update: (data: any) => void;

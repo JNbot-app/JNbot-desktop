@@ -3,7 +3,7 @@ import { Row, Col, Typography } from 'antd';
 import { MdArrowForward } from 'react-icons/md';
 import { playerSkinUrl } from 'common/uiExtension';
 import ItemSlot from './ItemSlot';
-import { WindowItem } from './Inventory';
+import type { WindowItem } from './Inventory';
 
 interface PlayerInventoryProps {
   items: WindowItem[];

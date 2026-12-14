@@ -1,5 +1,5 @@
 import { Input, type InputProps,  } from 'antd';
-import { TextAreaProps } from 'antd/lib/input';
+import type { TextAreaProps } from 'antd/lib/input';
 import React, { useEffect, useRef, useState } from 'react';
 
 /** Keeps keystrokes local and commits after a pause or when focus leaves. */

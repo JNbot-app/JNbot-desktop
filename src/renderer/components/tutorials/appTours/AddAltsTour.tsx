@@ -1,5 +1,7 @@
-import { Tour, TourStepProps } from 'antd';
-import { FC, useState } from 'react';
+import type { TourStepProps } from 'antd';
+import { Tour } from 'antd';
+import type { FC } from 'react';
+import { useState } from 'react';
 
 const AddAltsTour: FC<{
   active: boolean;

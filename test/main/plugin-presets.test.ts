@@ -37,6 +37,7 @@ jest.mock('../../src/main/src/functions/Script', () => ({
 }));
 
 import ScriptHandler from '../../src/main/src/functions/ScriptHandler';
+import CooldownScheduler from '../../src/main/src/functions/CooldownScheduler';
 import runner from '../../src/main/src/workers/bot/plugin/runner';
 import scriptActionRunner from '../../src/main/src/workers/compiler/scriptActions';
 import { resolvePluginOptions } from '../../src/main/src/workers/bot/plugin/resolvePluginOptions';
@@ -87,7 +88,7 @@ beforeEach(() => {
 });
 
 describe('resolvePluginOptions', () => {
-  test('uses the flat settings when no preset is selected', () => {
+  test('resolves flat settings, selected preset, explicit overrides, and strips preset bookkeeping', () => {
     useStored(stored());
     expect(resolvePluginOptions(plugin)).toEqual({
       receiver: 'default-receiver',
@@ -95,82 +96,44 @@ describe('resolvePluginOptions', () => {
       gamemode: 'skyblock',
       warp: 'default-warp',
     });
-  });
 
-  test('uses the selected preset by default', () => {
     useStored(stored('second'));
-    expect(resolvePluginOptions(plugin)).toMatchObject({
-      receiver: 'me',
-      amount: 5,
-      warp: 'second-warp',
-    });
+    const selected = resolvePluginOptions(plugin);
+    expect(selected).toMatchObject({ receiver: 'me', amount: 5, warp: 'second-warp' });
+    expect(selected).not.toHaveProperty('$preset');
+    expect(selected).not.toHaveProperty('$presets');
+
+    expect(resolvePluginOptions(plugin, { $preset: 'default' }).receiver).toBe('default-receiver');
+    expect(resolvePluginOptions(plugin, { $preset: 'second', amount: 9 })).toMatchObject({ receiver: 'me', amount: 9 });
   });
 
-  test('a preset override beats the selected preset', () => {
-    useStored(stored('empty'));
-    expect(resolvePluginOptions(plugin, { $preset: 'second' }).receiver).toBe('me');
-    useStored(stored('second'));
-    expect(resolvePluginOptions(plugin, { $preset: 'default' }).receiver).toBe(
-      'default-receiver',
-    );
-  });
-
-  test('option overrides still win over the preset', () => {
-    useStored(stored());
-    expect(
-      resolvePluginOptions(plugin, { $preset: 'second', amount: 9 }),
-    ).toMatchObject({ receiver: 'me', amount: 9 });
-  });
-
-  test('never exposes preset bookkeeping to the plugin', () => {
-    useStored(stored('second'));
-    const options = resolvePluginOptions(plugin, { $preset: 'second' });
-    expect(options).not.toHaveProperty('$preset');
-    expect(options).not.toHaveProperty('$presets');
-  });
-
-  test('a preset does not fall back to the Default values', () => {
+  test('an empty preset does not fall back to Default and stops the worker on missing required field', () => {
     useStored(stored());
     resolvePluginOptions(plugin, { $preset: 'empty' });
-    expect(optionError).toHaveBeenCalledWith(
-      expect.objectContaining({ field: 'receiver' }),
-      plugin,
-    );
+    expect(optionError).toHaveBeenCalledWith(expect.objectContaining({ field: 'receiver' }), plugin);
     expect(stopWorker).toHaveBeenCalled();
   });
 
-  test('a deleted preset warns and uses Default', () => {
+  test('a deleted preset warns and falls back to Default', () => {
     useStored(stored());
-    const options = resolvePluginOptions(plugin, { $preset: 'deleted' });
-    expect(options.receiver).toBe('default-receiver');
-    expect(global.log).toHaveBeenCalledWith(
-      expect.stringContaining('no longer exists'),
-      'warning',
-    );
-  });
-});
-
-describe('options that depend on another option', () => {
-  test('a dependent override is resolved to the value for the run', async () => {
-    useStored({ receiver: 'me', warp: { skyblock: 'saved-warp' } });
-    const optionOverrides = { gamemode: 'prison', warp: { prison: 'prison-warp' } };
-    expect(resolvePluginOptions(plugin, optionOverrides).warp).toBe('prison-warp');
-    // A script action gets the resolved value, not the stored per-gamemode object.
-    await scriptActionRunner({ id: 'gifter', optionOverrides });
-    expect(runJS.mock.calls[0][0].scriptOptions.warp).toBe('prison-warp');
+    expect(resolvePluginOptions(plugin, { $preset: 'deleted' }).receiver).toBe('default-receiver');
+    expect(global.log).toHaveBeenCalledWith(expect.stringContaining('no longer exists'), 'warning');
   });
 
-  test('overriding the controlling option uses the saved value for that value', () => {
+  test('resolves dependent overrides, controlling overrides, and scalar fallbacks', async () => {
     useStored({ receiver: 'me', warp: { skyblock: 'saved-warp', prison: 'prison-warp' } });
     expect(resolvePluginOptions(plugin, { gamemode: 'prison' }).warp).toBe('prison-warp');
-  });
 
-  test('a value stored without a controlling value applies to every value', () => {
     useStored({ receiver: 'me', warp: 'any-warp' });
     expect(resolvePluginOptions(plugin, { gamemode: 'prison' }).warp).toBe('any-warp');
+
+    useStored({ receiver: 'me', warp: { skyblock: 'saved-warp' } });
+    const optionOverrides = { gamemode: 'prison', warp: { prison: 'override-warp' } };
+    await scriptActionRunner({ id: 'gifter', optionOverrides });
+    expect(runJS.mock.calls[0][0].scriptOptions.warp).toBe('override-warp');
   });
 
-  test('a missing value caused by a chain step override is reported to that step', () => {
+  test('missing dependent value reports to chain step when caused by override, else to plugin', () => {
     const required = {
       ...plugin,
       config: [{ name: 'General', options: [
@@ -183,179 +146,102 @@ describe('options that depend on another option', () => {
     resolvePluginOptions(required, { gamemode: 'prison' }, report);
     expect(report).toHaveBeenCalledWith('warp', expect.any(String));
     expect(optionError).not.toHaveBeenCalled();
-    // Without overrides the plugin's own settings can fix it.
+
     useStored({ gamemode: 'prison' });
     resolvePluginOptions(required, {}, report);
     expect(optionError).toHaveBeenCalledWith(expect.objectContaining({ field: 'warp' }), required);
   });
 });
 
-describe('what a plugin receives', () => {
-  const runWith = (optionOverrides?: Record<string, unknown>) =>
-    runner({
-      components: { code: 'script' },
-      macroInfo: plugin,
-      devMode: false,
-      isMacro: true,
-      optionOverrides,
-    });
-
-  test('parallel instances each get the settings of their own preset', async () => {
+describe('plugin execution and API', () => {
+  test('parallel instances and script actions each receive their own preset settings', async () => {
     useStored(stored());
-    await runWith({ $preset: 'default' });
-    await runWith({ $preset: 'second' });
-    expect(runJS.mock.calls.map(([run]) => run.scriptOptions.receiver)).toEqual([
-      'default-receiver',
-      'me',
-    ]);
+    await runner({ components: { code: 'script' }, macroInfo: plugin, devMode: false, isMacro: true, optionOverrides: { $preset: 'default' } });
+    await runner({ components: { code: 'script' }, macroInfo: plugin, devMode: false, isMacro: true, optionOverrides: { $preset: 'second' } });
+    expect(runJS.mock.calls.map(([run]) => run.scriptOptions.receiver)).toEqual(['default-receiver', 'me']);
+
+    runJS.mockClear();
+    await scriptActionRunner({ id: 'gifter', bot: {} as any, args: [], optionOverrides: { $preset: 'second', amount: 7 } });
+    expect(runJS.mock.calls[0][0].args[1]).toEqual({ receiver: 'me', amount: 7, gamemode: 'skyblock', warp: 'second-warp' });
   });
 
-  test('a script action gets its preset, without the $preset key', async () => {
+  test('startPlugin resolves preset by name, preserves overrides, and rejects unknown presets', () => {
+    const started = () => (global.send as jest.Mock).mock.calls.find(([event]) => event === 'SIMULATE')[1][1];
     useStored(stored());
-    await scriptActionRunner({
-      id: 'gifter',
-      bot: {} as any,
-      args: [],
-      optionOverrides: { $preset: 'second', amount: 7 },
-    });
-    expect(runJS.mock.calls[0][0].args[1]).toEqual({
-      receiver: 'me',
-      amount: 7,
-      gamemode: 'skyblock',
-      warp: 'second-warp',
-    });
-  });
-});
-
-describe('plugin API', () => {
-  const started = () =>
-    (global.send as jest.Mock).mock.calls.find(([event]) => event === 'SIMULATE')[1][1];
-
-  test('startPlugin picks a preset by name and keeps overrides on top', () => {
-    useStored(stored());
-    startPlugin({
-      name: 'Gifter',
-      pluginId: 'gifter',
-      preset: 'alts 11-20',
-      optionOverrides: { amount: 9 },
-    });
-    const { optionOverrides } = started().arguments;
-    expect(optionOverrides).toEqual({ $preset: 'second', amount: 9 });
-    expect(resolvePluginOptions(plugin, optionOverrides)).toMatchObject({
-      receiver: 'me',
-      amount: 9,
-    });
+    startPlugin({ name: 'Gifter', pluginId: 'gifter', preset: 'alts 11-20', optionOverrides: { amount: 9 } });
+    expect(started().arguments.optionOverrides).toEqual({ $preset: 'second', amount: 9 });
+    expect(() => startPlugin({ name: 'Gifter', pluginId: 'gifter', preset: 'nope' })).toThrow('gifter has no preset "nope"');
   });
 
-  test('startPlugin leaves overrides alone without a preset', () => {
-    useStored(stored());
-    startPlugin({ name: 'Gifter', pluginId: 'gifter', optionOverrides: { amount: 9 } });
-    expect(started().arguments.optionOverrides).toEqual({ amount: 9 });
-  });
-
-  test('startPlugin refuses a preset that does not exist', () => {
-    useStored(stored());
-    expect(() =>
-      startPlugin({ name: 'Gifter', pluginId: 'gifter', preset: 'nope' }),
-    ).toThrow('gifter has no preset "nope"');
-  });
-
-  test('startAction hands the action the settings of the picked preset', async () => {
-    useStored(stored());
-    await startAction({
-      actionId: 'gifter',
-      bot: {} as any,
-      preset: 'second',
-      optionOverrides: { amount: 7 },
-      args: [],
-    });
-    expect(runJS.mock.calls[0][0].args[1]).toMatchObject({ receiver: 'me', amount: 7 });
-  });
-
-  test('"default" picks Default even when another preset is selected', async () => {
+  test('startAction passes picked preset or explicit "default"', async () => {
     useStored(stored('second'));
+    await startAction({ actionId: 'gifter', bot: {} as any, preset: 'second', optionOverrides: { amount: 7 }, args: [] });
+    expect(runJS.mock.calls[0][0].args[1]).toMatchObject({ receiver: 'me', amount: 7 });
+
+    runJS.mockClear();
     await startAction({ actionId: 'gifter', bot: {} as any, preset: 'default', args: [] });
     expect(runJS.mock.calls[0][0].args[1].receiver).toBe('default-receiver');
   });
 });
 
-describe('ScriptHandler', () => {
+describe('ScriptHandler and CooldownScheduler', () => {
   const setup = (scripts: Record<string, unknown>, running: unknown[] = []) => {
     const runtime = {
       profileId: 1,
       profileKey: 'profile',
-      activeScripts: {
-        getScriptsByScriptId: jest.fn(() => running),
-        prepare: jest.fn(),
-      },
+      activeScripts: { getScriptsByScriptId: jest.fn(() => running), prepare: jest.fn() },
     };
     const handler = Object.create(ScriptHandler.prototype) as any;
     handler.getRuntime = () => runtime;
     handler.settings = { getProfileSettings: () => ({ scripts }) };
-    handler.macros = {
-      getMacro: () => ({ status: 'success', info: plugin, code: { code: '' } }),
-    };
+    handler.macros = { getMacro: () => ({ status: 'success', info: plugin, code: { code: '' } }) };
     handler.scriptIds = { allocate: () => 1 };
-    handler.isPluginDisallowed = () => false;
-    handler.profileScriptByPluginId = () => undefined;
+    handler.plugins = { isDisallowed: () => false, profileScript: () => undefined };
     return handler;
   };
   const run = (handler: any, optionOverrides?: Record<string, unknown>) =>
-    handler.runScript(1, {
-      script: 'macro',
-      arguments: { macroInfo: plugin, optionOverrides },
-    });
+    handler.runScript(1, { script: 'macro', arguments: { macroInfo: plugin, optionOverrides } });
 
-  test('pins the selected preset, so changing it later leaves the run alone', async () => {
-    const [script] = await run(setup({ gifter: stored('second') }));
-    expect(script.data.arguments.optionOverrides).toEqual({ $preset: 'second' });
-    expect(script.scriptOptions).toMatchObject({
-      presetId: 'second',
-      presetName: 'Alts 11-20',
-    });
+  test('pins selected or overridden preset and enforces parallel instance limit', async () => {
+    const [pinned] = await run(setup({ gifter: stored('second') }));
+    expect(pinned.data.arguments.optionOverrides).toEqual({ $preset: 'second' });
+    expect(pinned.scriptOptions).toMatchObject({ presetId: 'second', presetName: 'Alts 11-20' });
+
+    const [overridden] = await run(setup({ gifter: stored('second') }), { $preset: 'empty', amount: 3 });
+    expect(overridden.data.arguments.optionOverrides).toEqual({ $preset: 'empty', amount: 3 });
+    expect(overridden.scriptOptions.presetName).toBe('Empty');
+
+    expect(await run(setup({}, Array(7).fill({})))).toHaveLength(1);
+    expect(await run(setup({}, Array(8).fill({})))).toEqual([]);
   });
 
-  test('keeps the preset and overrides a run asked for', async () => {
-    const [script] = await run(setup({ gifter: stored('second') }), {
-      $preset: 'empty',
-      amount: 3,
-    });
-    expect(script.data.arguments.optionOverrides).toEqual({
-      $preset: 'empty',
-      amount: 3,
-    });
-    expect(script.scriptOptions.presetName).toBe('Empty');
-  });
-
-  test('allows parallel instances up to the limit', async () => {
-    const seven = setup({}, Array(7).fill({}));
-    expect(await run(seven)).toHaveLength(1);
-    const eight = setup({}, Array(8).fill({}));
-    expect(await run(eight)).toEqual([]);
-  });
-
-  test('a due schedule only replaces the instance on its own preset', () => {
+  test('a due schedule only replaces the instance running its own preset', () => {
     const stops = { default: jest.fn(), second: jest.fn() };
-    const handler = setup({ gifter: stored() }, [
-      { stop: stops.default, presetId: 'default' },
-      { stop: stops.second, presetId: 'second' },
-    ]);
     const options = { $preset: 'second' };
     const profile = {
       scripts: { gifter: stored() },
-      reminders: [
-        { kind: 'schedule', id: 's', name: 'S', pluginId: 'gifter', nextRunAt: Date.now() - 1, autoStart: true, options },
-      ],
+      reminders: [{ kind: 'schedule', id: 's', name: 'S', pluginId: 'gifter', nextRunAt: Date.now() - 1, autoStart: true, options }],
     };
-    handler.settings = {
-      getProfileSettings: () => profile,
-      updateProfileSettings: jest.fn(),
+    const runFn = jest.fn(async () => true);
+    const scheduler = new CooldownScheduler({
+      settings: { getProfileSettings: () => profile, updateProfileSettings: jest.fn() } as any,
+      isDisallowed: () => false,
+      run: runFn,
+    });
+    const runtime = {
+      profileId: 1,
+      profileKey: 'profile',
+      activeScripts: {
+        getScriptsByScriptId: () => [
+          { stop: stops.default, presetId: 'default' },
+          { stop: stops.second, presetId: 'second' },
+        ],
+      },
     };
-    handler.getRuntime().cooldownLastTickAt = Date.now() - 1_000;
-    handler.runByPluginId = jest.fn(async () => true);
-    handler.tickCooldowns(1);
+    scheduler.tick(runtime, Date.now() - 1_000);
+    scheduler.tick(runtime);
     expect(stops.second).toHaveBeenCalled();
     expect(stops.default).not.toHaveBeenCalled();
-    expect(handler.runByPluginId).toHaveBeenCalledWith(1, 'gifter', options);
+    expect(runFn).toHaveBeenCalledWith(1, 'gifter', options);
   });
 });

@@ -1,6 +1,20 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital@1&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./assets/Geist-LatinExt.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./assets/Geist-Latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 @font-face {
   font-family: 'Menlo Regular';
@@ -48,31 +62,9 @@ html {
   padding-top: env(titlebar-area-height, 8px);
 }
 
-.mac-traffic-lights-space {
-  padding-left: 72px !important;
-}
 
 .windows-controls-space {
   padding-right: 100px;
-}
-
-.floating-panel {
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.floating-header {
-  background: transparent !important;
-}
-
-.dark-theme .app-header.scrolled {
-  backdrop-filter: blur(10px) brightness(0.6);
-}
-
-.app-header.scrolled {
-  backdrop-filter: blur(10px) brightness(1.4);
 }
 
 .announcement-banner {
@@ -148,7 +140,7 @@ html {
 .ant-modal-root .ant-modal.ant-zoom-appear,
 .ant-modal-root .ant-modal.ant-zoom-leave {
   transform-origin: 50% 50% !important; /* overrides rc-dialog's inline mouse origin */
-  animation-duration: 0.18s;
+  animation-duration: 0.14s;
   animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
   will-change: transform, opacity;
 }
@@ -160,7 +152,7 @@ html {
 
 .ant-modal-root .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
   animation-name: modalRiseOut;
-  animation-duration: 0.12s;
+  animation-duration: 0.1s;
   animation-timing-function: ease-in;
 }
 
@@ -615,6 +607,10 @@ input[type='number']::-webkit-outer-spin-button {
   background: #121314;
 }
 
+.graphite-theme {
+  background: #070708;
+}
+
 .item-slot {
   width: 55px;
   height: 55px;
@@ -764,6 +760,8 @@ input[type='number']::-webkit-outer-spin-button {
   align-items: center;
   gap: 12px;
   overflow-y: auto;
+  /* Resource pack UIs park unused parts far off screen */
+  overflow-x: hidden;
   color: #fff;
   background: rgba(16, 16, 16, 0.9);
   border: 2px solid #000;
@@ -797,13 +795,25 @@ input[type='number']::-webkit-outer-spin-button {
 }
 
 .mc-dialog-buttons {
-  width: 100%;
-  max-width: 500px;
+  width: auto;
   display: grid;
+  justify-content: center;
 }
 
 .mc-dialog .mc-button {
-  width: 100%;
+  position: relative;
+  padding: 0;
+}
+
+/* Text laid out in GUI pixels (McText) */
+.mc-text {
+  position: relative;
+  flex: none;
+}
+
+.mc-text-piece {
+  position: absolute;
+  white-space: pre;
 }
 
 .mc-dialog-field {
@@ -922,7 +932,7 @@ textarea.mc-field {
 /* Script card styles */
 .script-card {
   position: relative;
-  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+  transition: box-shadow 0.16s cubic-bezier(0.165, 0.84, 0.44, 1);
   overflow: hidden;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
   cursor: pointer;
@@ -933,8 +943,7 @@ textarea.mc-field {
 }
 
 .script-card:hover .script-card-image {
-  transform: scale(1.05);
-  filter: brightness(0.85) contrast(1.1);
+  transform: scale(1.04);
 }
 
 .script-card-image {
@@ -945,7 +954,7 @@ textarea.mc-field {
   bottom: 0;
   background-size: cover;
   background-position: center;
-  transition: all 0.5s ease;
+  transition: transform 0.2s ease-out;
   z-index: 1;
 }
 
@@ -960,7 +969,6 @@ textarea.mc-field {
       rgba(0, 0, 0, 0.7) 60%,
       rgba(0, 0, 0, 0) 100%);
   padding: 1.5rem 1rem 1rem;
-  transition: all 0.3s ease;
 }
 
 .script-card:hover .script-card-overlay {
@@ -972,7 +980,7 @@ textarea.mc-field {
 
 .script-card-title {
   margin-bottom: 0.75rem !important;
-  transition: transform 0.3s ease;
+  transition: transform 0.16s ease-out;
 }
 
 .script-card:hover .script-card-title {
@@ -995,7 +1003,7 @@ textarea.mc-field {
   border-radius: 50%;
   z-index: 3;
   color: white;
-  transition: all 0.3s ease;
+  transition: transform 0.15s ease-out, background-color 0.15s ease-out;
 }
 
 .script-info-icon:hover {
@@ -1009,8 +1017,7 @@ textarea.mc-field {
   align-items: center;
   justify-content: center;
   color: rgba(255, 255, 255, 0.85);
-  background-color: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(6px);
+  background-color: rgba(20, 20, 20, 0.55);
   border-radius: 8px;
 }
 
@@ -1030,9 +1037,8 @@ textarea.mc-field {
 /* Secondary (add-instance) button of the running controls, on the dark overlay */
 .script-card-buttons .script-run-btn.ant-btn-default {
   color: #fff;
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(20, 20, 20, 0.6);
   border-color: transparent;
-  backdrop-filter: blur(6px);
 }
 
 .script-card-buttons .script-run-btn.ant-btn-default:hover:not(:disabled) {
@@ -1142,7 +1148,7 @@ textarea.mc-field {
   width: 100%;
   max-width: 350px;
   position: relative;
-  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+  transition: transform 0.16s cubic-bezier(0.165, 0.84, 0.44, 1), box-shadow 0.16s cubic-bezier(0.165, 0.84, 0.44, 1);
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
@@ -1174,13 +1180,12 @@ textarea.mc-field {
   color: #fff;
   border-bottom: 2px solid rgba(var(--accent-color), 0.5);
   background: linear-gradient(135deg,
-      rgba(22, 22, 22, 0.9) 0%,
-      rgba(33, 33, 33, 0.9) 100%),
+      rgba(22, 22, 22, 0.94) 0%,
+      rgba(33, 33, 33, 0.94) 100%),
     linear-gradient(135deg,
       rgba(var(--gradient-start), 0.2) 0%,
       rgba(var(--gradient-end), 0.2) 100%);
-  backdrop-filter: blur(5px);
-  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+  transition: border-color 0.16s ease-out;
 }
 
 .plugin-card:hover .plugin-card-header {
@@ -1219,7 +1224,7 @@ textarea.mc-field {
   justify-content: center;
   margin-right: 10px;
   font-size: 18px;
-  transition: all 0.3s ease;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
   color: rgba(255, 255, 255, 0.7);
 }
 
@@ -1284,18 +1289,6 @@ textarea.mc-field {
   from {
     opacity: 0;
     transform: translateX(-30px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes slideInRight {
-  from {
-    opacity: 0;
-    transform: translateX(30px);
   }
 
   to {
@@ -1391,5 +1384,23 @@ textarea.mc-field {
   video,
   canvas {
     max-width: 100%;
+  }
+}
+
+body.reduce-motion *,
+body.reduce-motion *::before,
+body.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

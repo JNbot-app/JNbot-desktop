@@ -13,7 +13,7 @@ import {
 } from '@ant-design/icons';
 import InventoryWindow from '../../other/botSideBar/panelTabs/inventory/Inventory';
 import botActionHandler from '../botActionHandler';
-import { BotInfo, InventoryData } from '../types';
+import type { BotInfo, InventoryData } from '../types';
 import botEvents from '../../../utils/botEvents';
 import ChatBar from '../ChatBar';
 

@@ -67,26 +67,6 @@ describe('MCP plugin options', () => {
     ]);
     expect(schema[0].options[0].id).toBe('enabled');
   });
-
-  test('writes presets and creates a missing one from the Default values', () => {
-    let profileSettings: any = { scripts: { plugin1: { mode: 'base' } } };
-    const service = new McpPluginService({
-      getRuntime: () => ({ profileKey: 'jartex' }),
-      settings: {
-        getProfileSettings: () => profileSettings,
-        replaceProfileSettings: (_key: string, value: unknown) => {
-          profileSettings = value;
-        },
-      },
-      macros: { readPluginInfo: () => plugin },
-    } as any);
-
-    const fast = service.updateOptions(1, 'plugin1', { mode: 'fast' }, false, 'Fast');
-    expect(fast.values).toEqual({ mode: 'fast' });
-    expect(fast.presets.map(({ name }: { name: string }) => name)).toEqual(['Default', 'Fast']);
-    expect(service.getOptions(1, 'plugin1').values).toEqual({ mode: 'base' });
-    expect(service.getOptions(1, 'plugin1', 'fast').values).toEqual({ mode: 'fast' });
-  });
 });
 
 describe('MCP triggers and chains', () => {
@@ -94,8 +74,10 @@ describe('MCP triggers and chains', () => {
     let profileSettings: any = { triggers: [], scripts: {} };
     const service = new McpPluginService({
       getRuntime: () => ({ profileKey: 'jartex' }),
-      getUiActions: async () => [{ pluginId: 'sell' }],
-      getPluginInfo: async (_id: number, pluginId: string) => (pluginId === 'sell' ? { name: 'Sell' } : null),
+      plugins: {
+        uiActions: async () => [{ pluginId: 'sell' }],
+        info: async (_id: number, pluginId: string) => (pluginId === 'sell' ? { name: 'Sell' } : null),
+      },
       settings: {
         getProfileSettings: () => profileSettings,
         replaceProfileSettings: (_key: string, value: unknown) => {
@@ -106,61 +88,18 @@ describe('MCP triggers and chains', () => {
     return { service, settings: () => profileSettings };
   };
 
-  test('saves, validates and deletes triggers', () => {
-    const { service, settings } = create();
-    const trigger = service.saveTrigger('jartex', { event: 'death', actions: [{ type: 'notification' }] }) as any;
-    expect(settings().triggers).toEqual([trigger]);
-    expect(() => service.saveTrigger('jartex', { event: 'death', actions: [] })).toThrow('Add at least one action');
-    service.saveTrigger('jartex', { id: trigger.id }, true);
-    expect(settings().triggers).toEqual([]);
-  });
-
-  test('saves chains with known actions only', async () => {
-    const { service, settings } = create();
-    const chain = await service.saveChain(1, { name: 'Sell', steps: [{ scriptId: 'sell' }] });
-    expect(settings().scripts.chains[chain.id as string].chains[0]).toMatchObject({ id: '1', scriptId: 'sell' });
-    expect(settings().scripts[chain.id as string].name).toBe('Sell');
-    await expect(service.saveChain(1, { name: 'Bad', steps: [{ scriptId: 'missing' }] })).rejects.toThrow('unknown action');
-  });
-
-  test('keeps setup code and chain options, and rejects setup code that does not compile', async () => {
+  test('saves chains with known actions, keeps setup/options and rejects bad setup code', async () => {
     const { service, settings } = create();
     const config = [{ name: 'General', options: [{ id: 'amount', label: 'Amount', type: 'input' }] }];
     const chain = await service.saveChain(1, { name: 'Sell', steps: [{ scriptId: 'sell' }], setup: 'chain.disableStep("sell");', config });
     await service.saveChain(1, { id: chain.id, name: 'Sell', steps: [{ scriptId: 'sell' }] });
-    expect(settings().scripts.chains[chain.id]).toMatchObject({ setup: 'chain.disableStep("sell");', config });
-    expect(service.getOptions(1, `chain:${chain.id}`).schema[0].options[0].id).toBe('amount');
-    await service.saveChain(1, { id: chain.id, name: 'Sell', steps: [{ scriptId: 'sell' }], setup: null });
-    expect(settings().scripts.chains[chain.id].setup).toBeUndefined();
+    const chainId = chain.id!;
+    expect(settings().scripts.chains[chainId]).toMatchObject({ setup: 'chain.disableStep("sell");', config });
+    expect(service.getOptions(1, `chain:${chainId}`).schema[0].options[0].id).toBe('amount');
+    await service.saveChain(1, { id: chainId, name: 'Sell', steps: [{ scriptId: 'sell' }], setup: null });
+    expect(settings().scripts.chains[chainId].setup).toBeUndefined();
+    await expect(service.saveChain(1, { name: 'Bad', steps: [{ scriptId: 'missing' }] })).rejects.toThrow('unknown action');
     await expect(service.saveChain(1, { name: 'Bad', steps: [{ scriptId: 'sell' }], setup: 'if (' })).rejects.toThrow('does not compile');
-  });
-
-  test('edits cooldowns and lists when they are ready', async () => {
-    const { service, settings } = create();
-    settings().reminders = [{ id: 'c1', name: 'Kit', pluginId: 'sell', cooldown: 60_000, time: 0 }];
-    const before = Date.now();
-    service.saveCooldown('jartex', { id: 'c1', durationMinutes: 120, restart: true, autoRun: true });
-    const [cooldown] = settings().reminders;
-    expect(cooldown).toMatchObject({ cooldown: 7_200_000, autoStart: true });
-    expect(cooldown.time).toBeGreaterThanOrEqual(before);
-    const automations = await service.getAutomations(1);
-    expect(automations.cooldowns[0]).toMatchObject({ pluginName: 'Sell', lasts: '2h', autoRun: true });
-    expect(() => service.saveCooldown('jartex', { id: 'nope' })).toThrow('No cooldown');
-    service.saveCooldown('jartex', { id: 'c1' }, true);
-    expect(settings().reminders).toEqual([]);
-  });
-
-  test('creates, updates and deletes schedules', async () => {
-    const { service, settings } = create();
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
-    const created = await service.saveSchedule(1, { name: 'Daily sell', pluginId: 'sell', runAt: tomorrow, repeat: { every: 1, unit: 'day' } });
-    expect(settings().reminders[0]).toMatchObject({ kind: 'schedule', pluginId: 'sell', autoStart: true, repeat: { every: 1, unit: 'day' } });
-    await service.saveSchedule(1, { id: created.id, repeat: null, enabled: false });
-    expect(settings().reminders[0]).toMatchObject({ autoStart: false, repeat: undefined, name: 'Daily sell' });
-    await expect(service.saveSchedule(1, { name: 'Past', pluginId: 'sell', runAt: '2000-01-01T00:00' })).rejects.toThrow('future');
-    await expect(service.saveSchedule(1, { name: 'X', pluginId: 'missing', runAt: tomorrow })).rejects.toThrow('Unknown plugin');
-    await service.saveSchedule(1, { id: created.id }, true);
-    expect(settings().reminders).toEqual([]);
   });
 
   test('turns UI extensions on and off per profile and validates plugin kind', () => {

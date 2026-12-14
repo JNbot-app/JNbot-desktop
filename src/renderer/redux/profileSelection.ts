@@ -1,3 +1,5 @@
+import { clearStartupSnapshot } from './startupSnapshot';
+
 const STORAGE_KEY = 'selectedProfileKey';
 const CLEARED_STORAGE_KEY = 'selectedProfileKeyCleared';
 
@@ -56,5 +58,6 @@ export const persistSelectedProfileKey = (profileKey: string): void => {
 export const clearSelectedProfileKey = (): void => {
   removeStorage(window.sessionStorage, STORAGE_KEY);
   removeStorage(window.localStorage, STORAGE_KEY);
+  clearStartupSnapshot();
   writeStorage(window.sessionStorage, 'true', CLEARED_STORAGE_KEY);
 };

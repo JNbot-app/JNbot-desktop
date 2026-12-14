@@ -1,5 +1,5 @@
-import { ErrorHandler } from '../types';
-import ScriptHandler_ from './ScriptHandler';
+import type { ErrorHandler } from '../types';
+import type ScriptHandler_ from './ScriptHandler';
 import { backendMessaging } from '../messaging';
 import { getPlatform } from '../platform';
 import { logText } from '../../../common/logText';

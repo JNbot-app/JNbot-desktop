@@ -1,6 +1,5 @@
 import type {
   MinecraftCrashInfo,
-  MinecraftInstallProgressPayload,
   MinecraftLaunchStatusPayload,
 } from '../../main/src/types';
 import {
@@ -39,7 +38,7 @@ describe('launcherStateReducer', () => {
     expect(state).toEqual({ kind: 'starting', bridgeInstanceId: 'launch-a' });
   });
 
-  test('shows validated and clamped task progress', () => {
+  test('clamps task progress at 100%', () => {
     const preparing = launcherStateReducer(
       { kind: 'preparing', bridgeInstanceId: 'launch-a' },
       {
@@ -60,6 +59,27 @@ describe('launcherStateReducer', () => {
       taskName: 'client.jar',
       percent: 100,
     });
+  });
+
+  test('never moves the download bar backwards', () => {
+    const progress = (value: number) => ({
+      type: 'progress' as const,
+      payload: {
+        bridgeInstanceId: 'launch-a',
+        name: 'installDependencies',
+        progress: value,
+        total: 100,
+        state: 'running',
+      },
+    });
+    let state = launcherStateReducer(
+      { kind: 'starting', bridgeInstanceId: 'launch-a' },
+      progress(50),
+    );
+    state = launcherStateReducer(state, progress(30));
+    expect(state).toMatchObject({ kind: 'downloading', percent: 50 });
+    state = launcherStateReducer(state, progress(70));
+    expect(state).toMatchObject({ kind: 'downloading', percent: 70 });
   });
 
   test('ignores status and progress from older processes', () => {
@@ -109,25 +129,24 @@ describe('launcherStateReducer', () => {
   });
 });
 
-describe('isMinecraftInstallProgressPayload', () => {
-  test.each([
-    null,
-    {},
-    { bridgeInstanceId: 'a', progress: -1, total: 2, name: 'x', state: 'x' },
-    { bridgeInstanceId: 'a', progress: 1, total: 0, name: 'x', state: 'x' },
-    { bridgeInstanceId: 'a', progress: NaN, total: 2, name: 'x', state: 'x' },
-  ])('rejects invalid progress %#', (payload) => {
-    expect(isMinecraftInstallProgressPayload(payload)).toBe(false);
-  });
-
-  test('accepts measurable progress', () => {
-    const payload: MinecraftInstallProgressPayload = {
+test('isMinecraftInstallProgressPayload accepts measurable progress and rejects invalid payloads', () => {
+  expect(
+    isMinecraftInstallProgressPayload({
       bridgeInstanceId: 'a',
       progress: 0,
       total: 2,
       name: 'client.jar',
       state: 'running',
-    };
-    expect(isMinecraftInstallProgressPayload(payload)).toBe(true);
-  });
+    }),
+  ).toBe(true);
+
+  for (const invalid of [
+    null,
+    {},
+    { bridgeInstanceId: 'a', progress: -1, total: 2, name: 'x', state: 'x' },
+    { bridgeInstanceId: 'a', progress: 1, total: 0, name: 'x', state: 'x' },
+    { bridgeInstanceId: 'a', progress: NaN, total: 2, name: 'x', state: 'x' },
+  ]) {
+    expect(isMinecraftInstallProgressPayload(invalid)).toBe(false);
+  }
 });

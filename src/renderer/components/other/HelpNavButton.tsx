@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Badge, Button, Flex, Popover, Typography, theme } from 'antd';
-import { QuestionCircleOutlined } from '@ant-design/icons';
 import { FaDiscord } from 'react-icons/fa';
-import { LuSparkles } from 'react-icons/lu';
+import { LuCircleHelp, LuSparkles } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
 import useMcp from '../../hooks/useMcp';
 import { useSettingsStore, selectCanManageAccess } from '../../redux/settings';
@@ -50,7 +49,7 @@ const AssistantHelp: React.FC<{ onOpenPage: () => void }> = ({ onOpenPage }) => 
 };
 
 /** Top bar help: the AI assistant (MCP) first, Discord as the fallback. Badges pending AI approvals. */
-const HelpNavButton: React.FC<{ style: React.CSSProperties }> = ({ style }) => {
+const HelpNavButton: React.FC = () => {
   const { token } = theme.useToken();
   const navigate = useNavigate();
   const { snapshot } = useMcp();
@@ -82,8 +81,8 @@ const HelpNavButton: React.FC<{ style: React.CSSProperties }> = ({ style }) => {
 
   return (
     <Popover open={open} onOpenChange={setOpen} trigger="click" placement="bottomRight" content={content}>
-      <Badge count={pending} size="small" offset={[-4, 4]}>
-        <Button shape="circle" variant="text" icon={<QuestionCircleOutlined />} style={style} aria-label="Help" />
+      <Badge count={pending} size="small" offset={[-2, 2]}>
+        <Button type="text" size="small" icon={<LuCircleHelp />} aria-label="Help" />
       </Badge>
     </Popover>
   );

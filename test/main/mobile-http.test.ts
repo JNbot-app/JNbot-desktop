@@ -31,30 +31,26 @@ describe('mobile HTTP adapter', () => {
 
   afterEach(() => requestSpy.mockRestore());
 
-  it('implements the response methods prismarine-auth uses and follows redirects', async () => {
+  it('follows redirects, preserves raw Axios transforms, and passes form bodies', async () => {
     const response = await mobileFetch('http://mobile.test/redirect');
     expect(response.ok).toBe(true);
     expect(response.headers.get('x-test')).toBe('yes');
     await expect(response.json()).resolves.toEqual({ ok: true });
     expect(requestSpy).toHaveBeenCalledTimes(2);
-  });
 
-  it('preserves raw Axios transformResponse semantics', async () => {
-    const response = await axios.get('http://mobile.test/json', {
+    const raw = await axios.get('http://mobile.test/json', {
       transformResponse: [(value: string) => value],
     });
-    expect(response.data).toBe('{"ok":true}');
-  });
+    expect(raw.data).toBe('{"ok":true}');
 
-  it('passes form bodies through unchanged', async () => {
-    const response = await mobileFetch('http://mobile.test/echo', {
+    const form = await mobileFetch('http://mobile.test/echo', {
       method: 'POST',
       body: new URLSearchParams({ code: 'ABC' }).toString(),
     });
-    await expect(response.text()).resolves.toBe('code=ABC');
+    await expect(form.text()).resolves.toBe('code=ABC');
   });
 
-  it('encodes object bodies as JSON with the matching content type', async () => {
+  it('encodes object bodies as JSON with matching content headers', async () => {
     const response = await axios.post('http://mobile.test/echo', { username: 'Steve' });
     expect(written).toBe('{"username":"Steve"}');
     expect(requestSpy.mock.calls[0]?.[1]?.headers).toMatchObject({

@@ -1,16 +1,18 @@
 import type { IpcMainEvent, WebContents } from 'electron';
 import { ipcMain } from 'electron';
-import {
+import type {
   Address,
-  BACKEND,
   BroadcastTarget,
   EndpointTransport,
-  MessageRouter,
-  Messenger,
   NetworkSocket,
   RegisteredRoute,
-  RunIdAllocator,
   TransportFrame,
+} from '../../../common/messaging';
+import {
+  BACKEND,
+  MessageRouter,
+  Messenger,
+  RunIdAllocator,
   clientAddress,
   decodeNetworkFrame,
   encodeNetworkFrame,

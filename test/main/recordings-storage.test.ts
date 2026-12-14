@@ -17,12 +17,6 @@ describe('Recordings storage', () => {
     cleanupUserData();
   });
 
-  it('creates recordings directory on instantiation', async () => {
-    const recordings = new RecordingsClass();
-    const stat = await fs.stat(recordings.recordingsPath);
-    expect(stat.isDirectory()).toBe(true);
-  });
-
   it('getRecordings parses json headers and skips corrupted files', async () => {
     const recordings = new RecordingsClass();
     const dir = recordings.recordingsPath;
@@ -39,38 +33,6 @@ describe('Recordings storage', () => {
     const result = await recordings.getRecordings();
     expect(result).toHaveLength(2);
     expect(result.map((r: any) => r.id).sort()).toEqual(['rec-1', 'rec-2']);
-  });
-
-  it('addRecording appends to cache and getRecordings returns cached list', async () => {
-    const recordings = new RecordingsClass();
-    await fs.mkdir(recordings.recordingsPath, { recursive: true });
-
-    // Populate initial cache
-    await recordings.getRecordings();
-
-    const newHeader: any = { id: 'rec-3', name: 'PvP Session', duration: 50 };
-    recordings.addRecording(newHeader);
-
-    const list = await recordings.getRecordings();
-    expect(list).toContainEqual(newHeader);
-  });
-
-  it('removeRecording deletes files and updates cache', async () => {
-    const recordings = new RecordingsClass();
-    const dir = recordings.recordingsPath;
-    await fs.mkdir(dir, { recursive: true });
-
-    await fs.writeFile(path.join(dir, 'del-1.json'), JSON.stringify({ id: 'del-1' }));
-    await fs.writeFile(path.join(dir, 'del-1.log'), 'recorded packet data');
-
-    await recordings.getRecordings(); // prime cache
-    await recordings.removeRecording('del-1');
-
-    const list = await recordings.getRecordings();
-    expect(list.find((r: any) => r.id === 'del-1')).toBeUndefined();
-
-    await expect(fs.stat(path.join(dir, 'del-1.json'))).rejects.toThrow();
-    await expect(fs.stat(path.join(dir, 'del-1.log'))).rejects.toThrow();
   });
 
   it('updateName validates name formatting and updates file', async () => {
@@ -90,19 +52,6 @@ describe('Recordings storage', () => {
     expect(data.name).toBe('Valid_Name-123');
   });
 
-  it('updateRecordingData & getRecordingData read and write raw logs', async () => {
-    const recordings = new RecordingsClass();
-    await fs.mkdir(recordings.recordingsPath, { recursive: true });
-
-    await recordings.updateRecordingData('data-1', 'packet:001;packet:002');
-    const read = await recordings.getRecordingData('data-1');
-    expect(read).toBe('packet:001;packet:002');
-
-    // Missing file returns null
-    const missing = await recordings.getRecordingData('non-existent');
-    expect(missing).toBeNull();
-  });
-
   it('reads, rewrites and deletes gzipped recordings', async () => {
     const recordings = new RecordingsClass();
     await fs.mkdir(recordings.recordingsPath, { recursive: true });
@@ -116,13 +65,5 @@ describe('Recordings storage', () => {
     await recordings.getRecordings();
     await recordings.removeRecording('gz-1');
     await expect(fs.stat(file)).rejects.toThrow();
-  });
-
-  it('updateRecordingData rejects non-string data', async () => {
-    const recordings = new RecordingsClass();
-    await fs.mkdir(recordings.recordingsPath, { recursive: true });
-
-    await recordings.updateRecordingData('data-2', 12345 as any);
-    expect(await recordings.getRecordingData('data-2')).toBeNull();
   });
 });

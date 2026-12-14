@@ -1,5 +1,5 @@
 import { theme } from 'antd';
-import { ThemeConfig } from 'antd/es/config-provider';
+import type { ThemeConfig } from 'antd/es/config-provider';
 
 /**
  * Theme mirroring the main website's palette (websitev3):

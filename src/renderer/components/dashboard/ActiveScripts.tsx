@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useScriptProgress, type ScriptProgress } from '../../hooks/useScriptProgress';
 import {
   useSettingsStore,
   selectScripts,
@@ -28,12 +29,12 @@ import {
   ClockCircleOutlined,
 } from '@ant-design/icons';
 import Card from '../Card';
-import { ActiveScriptsType } from '../../../main/src/types';
+import type { ActiveScriptsType } from '../../../main/src/types';
 import { ScriptControl } from '../../../common/CommonEnums';
 
 const { Text } = Typography;
 
-type ProgressInfo = { current: number; total: number; eta?: number };
+type ProgressInfo = ScriptProgress;
 
 const CONTROL_BUTTONS: { bit: ScriptControl; icon: React.ReactNode; title: string }[] = [
   { bit: ScriptControl.RESTART, icon: <RedoOutlined />, title: 'Restart' },
@@ -223,27 +224,9 @@ const ScriptRow: React.FC<RowProps> = ({
 const ActiveScripts: React.FC = () => {
   const scriptsService = useSettingsStore(selectScripts);
   const activeScriptActions = useSettingsStore(selectActiveScriptsActions);
-  const [progress, setProgress] = useState<Record<string, ProgressInfo>>({});
+  const progress = useScriptProgress();
   // Optimistic pause/resume state — flipped when the user toggles.
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    const removeListener = window.ipcRenderer.on('PROGRESS_UPDATE', (p: any) => {
-      if (!p) return;
-      if (typeof p.total === 'number' && typeof p.current === 'number') {
-        if (!p.instanceId) return;
-        setProgress((pr) => ({
-          ...pr,
-          [p.instanceId]: { current: p.current, total: p.total, eta: p.eta },
-        }));
-      } else {
-        setProgress(p);
-      }
-    });
-
-    window.ipcRenderer.action('SCRIPT_PROGRESS');
-    return () => removeListener();
-  }, []);
 
   const scripts = Object.values(scriptsService.raw);
 

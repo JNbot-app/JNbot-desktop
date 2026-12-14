@@ -23,7 +23,7 @@ import {
   selectSettings,
   updateScriptSettings,
 } from '../../redux/settings';
-import { SettingsObj } from '../../../main/src/types';
+import type { SettingsObj } from '../../../main/src/types';
 import type { ProxyInfo } from '../../../common/types/proxyApi';
 import ProxySessionCard from './ProxySessionCard';
 

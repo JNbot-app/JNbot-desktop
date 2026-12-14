@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type {
   LlmCallOptions,
   LlmMessage,
@@ -21,9 +21,20 @@ const CACHE_MIN_CHARS = 4_000;
 export const STOPPED = 'Stopped.';
 const BUSY = 'The AI provider did not answer in time. It may be busy: try again, or pick another model in Settings.';
 
-export const claudeClient = (apiKey: string, baseURL: string) =>
+let anthropicCtor: typeof Anthropic | undefined;
+const loadAnthropic = (): typeof Anthropic => {
+  if (!anthropicCtor) {
+    const mod = require('@anthropic-ai/sdk');
+    anthropicCtor = (mod.default ?? mod) as typeof Anthropic;
+  }
+  return anthropicCtor;
+};
+
+export const claudeClient = (apiKey: string, baseURL: string) => {
   // The SDK retries overloaded/rate-limited requests itself.
-  new Anthropic({ apiKey, baseURL, timeout: 600_000, maxRetries: 2 });
+  const AnthropicCtor = loadAnthropic();
+  return new AnthropicCtor({ apiKey, baseURL, timeout: 600_000, maxRetries: 2 });
+};
 
 export const bearer = (apiKey?: string): Record<string, string> =>
   apiKey ? { authorization: `Bearer ${apiKey}` } : {};

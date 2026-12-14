@@ -1,6 +1,6 @@
 import type { ScriptCooldown } from '../../../common/cooldowns';
 import type { LlmRequest } from '../../../common/llm';
-import {
+import type {
   BotInfo,
   LogMessage,
   Reminder,
@@ -10,71 +10,57 @@ import {
   WorkerSettingsUpdate,
   WorkerLogEntry,
 } from '../types';
-import { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { logText } from '../../../common/logText';
+import { runSeedGpu } from './SeedGpu';
+import { pluginUiDataStore } from './uiExtensions/PluginUiDataStore';
 
 /** Hard cap on stored cooldowns to stop a script from spamming new ones. */
 const MAX_COOLDOWNS = 10;
-import Script_ from './Script';
-import ActiveBots_ from './ActiveBots';
+import type Script_ from './Script';
 import { LogStatus } from '../../../common/CommonEnums';
-import MinecraftBridgeManager from './minecraft/MinecraftBridgeManager';
 import { scriptCaptureHolder } from './AutomationService';
 import type { McServerEventName } from '../../../common/minecraftServers';
 import { backendMessaging } from '../messaging';
-import { CooldownData } from '../workers/compiler/scriptApi';
+import type { CooldownData } from '../workers/compiler/scriptApi';
 import type {
   AutomationReplayOptions,
   AutomationSessionStatus,
 } from '../../../common/automation';
 import { toRunnableJs } from './transpile';
-import { McClientEventName } from './minecraft/bridge/McClientEventSubscriptions';
+import type { McClientEventName } from '../../../common/mcClientEvents';
 import { setProxyServer } from './minecraft/bridge/proxyServers';
 import {
   accountAuthenticationError,
   isOnlineMode,
 } from '../../../common/serverAuthentication';
 
-const MC_SERVER_METHODS = new Set([
-  'request',
-  'getStatus',
-  'executeCommand',
-  'broadcast',
-  'getPlayers',
-  'getPlayer',
-  'sendMessage',
-  'kickPlayer',
-  'getWorlds',
-  'getWorldInfo',
-  'apiList',
-  'apiVersion',
-  'apiCapabilities',
-]);
-
+/** The main-process handlers a script's worker can call, one per uppercase method. */
 class BotEvents_ {
   private static readonly proxyControlTokens = new Map<number, string>();
-  activeBots: ActiveBots_;
-  script: Script_ | null = null;
-  mainWindow: BrowserWindow;
-  minecraftBridgeManager: MinecraftBridgeManager;
 
-  constructor(
-    activeBots: ActiveBots_,
-    mainWindow: BrowserWindow,
-    minecraftBridgeManager: MinecraftBridgeManager,
-  ) {
-    this.activeBots = activeBots;
-    this.mainWindow = mainWindow;
-    this.minecraftBridgeManager = minecraftBridgeManager;
+  constructor(readonly script: Script_) {}
+
+  private get activeBots() {
+    return this.script.profile.activeBots;
   }
 
-  setScript(script: Script_) {
-    this.script = script;
+  private get minecraftBridgeManager() {
+    return this.script.scriptHandler.minecraftBridgeManager;
+  }
+
+  /** Runs the handler a worker asked for; nothing else on the script is reachable. */
+  handle(event: string, data: unknown): unknown {
+    const handler =
+      /^[A-Z][A-Z_:]*$/.test(event) &&
+      Object.prototype.hasOwnProperty.call(BotEvents_.prototype, event)
+        ? (this as unknown as Record<string, (data: unknown) => unknown>)[event]
+        : undefined;
+    if (typeof handler !== 'function') throw new Error(`Unknown worker event: ${event}`);
+    return handler.call(this, data);
   }
 
   private publish(event: string, data?: unknown): void {
-    if (!this.script) return;
     backendMessaging.messenger.publishToProfile(
       this.script.profile.profileId,
       event,
@@ -83,7 +69,6 @@ class BotEvents_ {
   }
 
   BOT_JOINED(bot: BotInfo) {
-    if (!this.script) return;
     if (this.activeBots.isBotActive(bot.botId))
       return console.info(bot.username + ' is already online.');
 
@@ -100,9 +85,8 @@ class BotEvents_ {
     BotEvents_.proxyControlTokens.delete(bot.botId);
     const activeBot =
       this.activeBots.getBot(bot.botId) ??
-      this.script?.scriptHandler.findBot(bot.botId);
+      this.script.scriptHandler.findBot(bot.botId);
     if (activeBot) activeBot.proxyControlToken = undefined;
-    if (!this.script) return console.error('Script not found');
     // Check if bot is online with the same scriptId as the bot that left
     // (to fix the issue where bot is already only with another script)
 
@@ -132,7 +116,6 @@ class BotEvents_ {
     botId: number;
     status: BotInfo['status'];
   }) {
-    if (!this.script) return;
     this.activeBots.updateBotStatus(botId, status, this.script);
   }
 
@@ -145,7 +128,6 @@ class BotEvents_ {
     hasProxyOverride?: boolean;
     isPremium?: boolean;
   }) {
-    if (!this.script) return { granted: false };
     const bot = this.activeBots.getBot(botId);
     const onlineMode = isOnlineMode(this.getProfileData());
     const alt = bot
@@ -182,11 +164,11 @@ class BotEvents_ {
     // upstream (appSettings.ip:port) itself, so server-ip rotation is bypassed
     // while proxying — acceptable for a debug tool.
     const proxyActive =
-      (this.script?.profile.activeScripts.getScriptsByName('jnbotproxy')
+      (this.script.profile.activeScripts.getScriptsByName('jnbotproxy')
         ?.length ?? 0) > 0;
     const targetBot =
       this.activeBots.getBot(botId) ??
-      this.script?.scriptHandler.findBot(botId);
+      this.script.scriptHandler.findBot(botId);
     if (targetBot) targetBot.proxyControlToken = undefined;
     BotEvents_.proxyControlTokens.delete(botId);
 
@@ -238,7 +220,6 @@ class BotEvents_ {
 
   /** The proxy is listening: list it in JNbot client mods' server list. */
   'PROXY:LISTENING'({ port }: { port: number }) {
-    if (!this.script) return;
     const { profileId } = this.script.profile;
     setProxyServer(`${profileId}:${this.script.instanceId}`, { profileId, port });
   }
@@ -246,7 +227,7 @@ class BotEvents_ {
   async 'PROXY:REQUEST_BOT_STATE'({ botId }: { botId: number }) {
     const bot =
       this.activeBots.getBot(botId) ??
-      this.script?.scriptHandler.findBot(botId);
+      this.script.scriptHandler.findBot(botId);
     if (!bot) {
       throw new Error(`Bot ${botId} was not found in active bots`);
     }
@@ -263,14 +244,12 @@ class BotEvents_ {
     if (typeof token !== 'string' || token.length === 0) return false;
     const bot =
       this.activeBots.getBot(botId) ??
-      this.script?.scriptHandler.findBot(botId);
+      this.script.scriptHandler.findBot(botId);
     if (bot?.proxyControlToken === token) return true;
     return BotEvents_.proxyControlTokens.get(botId) === token;
   }
 
-  READY() {}
   ERROR(err: any) {
-    if (!this.script) return console.error('Script not found');
 
     const macroInfo = this.script.scriptSettings.arguments?.macroInfo;
     let line: number | undefined;
@@ -294,7 +273,7 @@ class BotEvents_ {
     });
 
     const isProfileScript =
-      !!this.script?.scriptHandler.profileScriptByPluginId(
+      !!this.script.scriptHandler.plugins.profileScript(
         this.script.profile.profileId,
         this.script.scriptId,
       );
@@ -324,7 +303,7 @@ class BotEvents_ {
   }
 
   LOG(messages: LogMessage[]) {
-    this.script?.profile.consoleHandler.log(
+    this.script.profile.consoleHandler.log(
       messages,
       this.script.scriptId,
       this.script.name,
@@ -338,15 +317,14 @@ class BotEvents_ {
   }
 
   PROGRESS_UPDATE(progress: Progress) {
-    this.script?.updateProgress(progress);
+    this.script.updateProgress(progress);
   }
 
   SET_SCRIPT_CONTROLS(controls: number) {
-    this.script?.setControls(controls);
+    this.script.setControls(controls);
   }
 
   REQUEST_ACCOUNT_PASSWORD({ username }: { username: string }): string | null {
-    if (!this.script) throw new Error('Script not found');
     if (typeof username !== 'string' || !username.trim())
       throw new Error('Account username is required');
 
@@ -368,10 +346,10 @@ class BotEvents_ {
   }
 
   RESTART() {
-    this.script?.restart();
+    this.script.restart();
   }
   UPDATE_SCRIPT_OPTIONS(options: object) {
-    if (!options || !this.script) return;
+    if (!options) return;
     this.script.options = { ...this.script.options, ...options };
   }
 
@@ -384,7 +362,6 @@ class BotEvents_ {
   }
 
   SIMULATE([event, data]: [string, any]) {
-    if (!this.script) return;
     void this.script.scriptHandler.clientEvents.profileAction(
       this.script.profile.profileId,
       event,
@@ -393,7 +370,6 @@ class BotEvents_ {
   }
 
   async SIMULATE_INVOKE([event, data]: [string, any]) {
-    if (!this.script) return console.error('Script not found');
     this.script.send(
       event,
       await this.script.scriptHandler.clientEvents.profileAction(
@@ -405,30 +381,17 @@ class BotEvents_ {
   }
 
   ACTIVE_BOTS() {
-    this.script?.send('ACTIVE_BOTS', this.activeBots.toArray());
+    this.script.send('ACTIVE_BOTS', this.activeBots.toArray());
   }
   ACTIVE_SCRIPTS() {
-    if (!this.script) return console.error('Script not found');
     this.script.send('ACTIVE_SCRIPTS', this.script.activeScripts.toObject());
   }
 
   /** Runnable library plugins (scriptType 'script'), trimmed for a picker. */
   GET_PLUGINS(): PluginSummary[] {
-    const script = this.script;
-    if (!script) {
-      console.error('Script not found');
-      return [];
-    }
-    return script.scriptHandler.macros
-      .toList()
-      .filter(
-        (m) =>
-          m.scriptType === 'script' &&
-          !script.scriptHandler.isPluginDisallowed(
-            script.profile.profileId,
-            m.pluginId,
-          ),
-      )
+    const { script } = this;
+    return script.scriptHandler.plugins
+      .libraryScripts(script.profile.profileId)
       .map((m) => ({
         name: m.name,
         pluginId: m.pluginId,
@@ -438,21 +401,13 @@ class BotEvents_ {
 
   /** The active server profile's runnable dashboard scripts. */
   GET_PROFILE_SCRIPTS(): Promise<ProfileScriptSummary[]> {
-    if (!this.script) {
-      console.error('Script not found');
-      return Promise.resolve([]);
-    }
-    return this.script.scriptHandler.getDashboardScriptInfos(
+    return this.script.scriptHandler.plugins.dashboardScriptInfos(
       this.script.profile.profileId,
     );
   }
 
   /** Recent console logs, optionally filtered by script name. */
   GET_LOGS(filter?: { scriptName?: string; limit?: number }): WorkerLogEntry[] {
-    if (!this.script) {
-      console.error('Script not found');
-      return [];
-    }
     const consoleHandler = this.script.profile.consoleHandler;
     let logs = consoleHandler.getAllLogs();
     if (filter?.scriptName)
@@ -467,14 +422,13 @@ class BotEvents_ {
   }
 
   MICROSOFT_AUTH_CODE(data: { url: string; code: string }) {
-    this.script?.scriptHandler.windowHandler.openExternal(data.url, {
+    this.script.scriptHandler.windowHandler.openExternal(data.url, {
       target: 'electron',
       name: 'Minecraft Authentication',
     });
   }
 
   ADD_ACTIVITY(activity: { username: string; server: string }) {
-    if (!this.script) return;
     this.script.scriptHandler.macros.db.addActivity({
       server: activity.server,
       scriptId: this.script.scriptId,
@@ -491,12 +445,11 @@ class BotEvents_ {
     actionName: string;
     isName: boolean;
   }) {
-    if (!this.script) return console.error('Script not found');
     const scriptHandler = this.script.scriptHandler;
 
     if (
       !isName &&
-      scriptHandler.isPluginDisallowed(
+      scriptHandler.plugins.isDisallowed(
         this.script.profile.profileId,
         actionName,
       )
@@ -517,7 +470,7 @@ class BotEvents_ {
     // with this pluginId (freshly resolved code) so profile
     // actions run from triggers / reminders / "Run a script action".
     if ('error' in data && !isName) {
-      const profileScript = scriptHandler.findProfileScript(
+      const profileScript = scriptHandler.plugins.ownProfileScript(
         this.script.profile.profileId,
         actionName,
       );
@@ -536,7 +489,7 @@ class BotEvents_ {
 
     if (
       'info' in data &&
-      scriptHandler.isPluginDisallowed(
+      scriptHandler.plugins.isDisallowed(
         this.script.profile.profileId,
         data.info?.pluginId,
       )
@@ -563,7 +516,6 @@ class BotEvents_ {
     this.script.send('SCRIPT_ACTION_DATA', { ...data, id, actionName });
   }
   SCRIPT_ACTION_START({ name, actionId }: { name: string; actionId: string }) {
-    if (!this.script) return console.error('Script not found');
     this.script.profile.scriptActionHandler.startAction(name, {
       actionId,
       instanceId: this.script.instanceId,
@@ -571,7 +523,6 @@ class BotEvents_ {
   }
 
   SCRIPT_ACTION_DONE({ actionId }: { actionId: string }) {
-    if (!this.script) return console.error('Script not found');
     this.script.profile.scriptActionHandler.removeAction(
       actionId,
       this.script.instanceId,
@@ -579,21 +530,20 @@ class BotEvents_ {
   }
 
   V4GUARD_VERIFY(data: { url: string; username: string }) {
-    this.script?.scriptHandler.windowHandler.handleV4Guard(data);
+    this.script.scriptHandler.windowHandler.handleV4Guard(data);
   }
 
   async PROXY_RECORDINGS_UPDATE() {
-    if (!this.script) return console.error('Script not found');
-    const recordings = await this.script?.scriptHandler.recordings.update();
+    const recordings = await this.script.scriptHandler.recordings.update();
     this.publish('RECORDINGS', recordings);
   }
 
   GET_AUTOMATIONS() {
-    return this.script?.scriptHandler.automationService.list();
+    return this.script.scriptHandler.automationService.list();
   }
 
   GET_AUTOMATION(id: string) {
-    return this.script?.scriptHandler.automationService.get(id);
+    return this.script.scriptHandler.automationService.get(id);
   }
 
   START_AUTOMATION_RECORDING({
@@ -605,7 +555,7 @@ class BotEvents_ {
     pluginId?: string;
     name?: string;
   }) {
-    return this.script?.scriptHandler.automationService.startRecording(
+    return this.script.scriptHandler.automationService.startRecording(
       clientId,
       pluginId,
       name,
@@ -614,7 +564,7 @@ class BotEvents_ {
 
   /** a bot's "Play with AI" run needs an up-to-date model; trains in its own worker */
   TRAIN_BRAIN(pluginId: string) {
-    return this.script?.scriptHandler.automationService.brains.train(pluginId);
+    return this.script.scriptHandler.automationService.brains.train(pluginId);
   }
 
   START_AUTOMATION_CLIENT_REPLAY({
@@ -628,7 +578,7 @@ class BotEvents_ {
       | import('../../../common/automation').AutomationDocument;
     options: AutomationReplayOptions;
   }) {
-    return this.script?.scriptHandler.automationService.startClientReplay(
+    return this.script.scriptHandler.automationService.startClientReplay(
       clientId,
       automation,
       options,
@@ -642,20 +592,19 @@ class BotEvents_ {
     sessionId: string;
     action: 'pause' | 'resume' | 'stop';
   }) {
-    return this.script?.scriptHandler.automationService.controlSession(
+    return this.script.scriptHandler.automationService.controlSession(
       sessionId,
       action,
     );
   }
 
   GET_AUTOMATION_SESSION(sessionId: string) {
-    return this.script?.scriptHandler.automationService.sessionStatus(
+    return this.script.scriptHandler.automationService.sessionStatus(
       sessionId,
     );
   }
 
   AUTOMATION_STATUS(status: AutomationSessionStatus) {
-    if (!this.script) return;
     this.script.scriptHandler.automationService.receiveWorkerStatus({
       ...status,
       target: {
@@ -677,9 +626,8 @@ class BotEvents_ {
     // capture is shared with the app's recordings, so it goes through its single owner
     const capture = method === 'request' ? params?.method : undefined;
     if (
-      this.script &&
-      (capture === 'mc.automation.capture.start' ||
-        capture === 'mc.automation.capture.stop')
+      capture === 'mc.automation.capture.start' ||
+      capture === 'mc.automation.capture.stop'
     ) {
       const automation = this.script.scriptHandler.automationService;
       const holder = scriptCaptureHolder(
@@ -691,8 +639,7 @@ class BotEvents_ {
         : automation.releaseCapture(clientId, holder);
     }
     const client = this.minecraftBridgeManager.getClient(clientId);
-    // @ts-ignore - dynamic method call
-    return client[method](params);
+    return method === 'request' ? client.request(params) : client.call(method, params);
   }
 
   SUBSCRIBE_MC_EVENT({
@@ -702,7 +649,6 @@ class BotEvents_ {
     clientId: string;
     event: McClientEventName;
   }) {
-    if (!this.script) return { ok: false, error: 'Script not found' };
     this.minecraftBridgeManager.subscribeClientEvent(
       this.script,
       clientId,
@@ -718,7 +664,6 @@ class BotEvents_ {
     clientId: string;
     event: McClientEventName;
   }) {
-    if (!this.script) return { ok: false, error: 'Script not found' };
     this.minecraftBridgeManager.unsubscribeClientEvent(
       this.script,
       clientId,
@@ -728,13 +673,11 @@ class BotEvents_ {
   }
 
   async GET_ACTIVE_SCRIPTS() {
-    if (!this.script) return console.error('Script not found');
     return this.script.activeScripts.toObject();
   }
 
   async GET_PLUGIN_INFO({ pluginId }: { pluginId: string }) {
-    if (!this.script) throw new Error('Script not found');
-    return this.script.scriptHandler.getPluginInfo(
+    return this.script.scriptHandler.plugins.info(
       this.script.profile.profileId,
       pluginId,
     );
@@ -744,30 +687,21 @@ class BotEvents_ {
     return this.minecraftBridgeManager.getClients();
   }
 
-  async MC_SERVER_METHOD({
+  MC_SERVER_REQUEST({
     serverId,
     method,
-    args,
+    params,
   }: {
     serverId: string;
     method: string;
-    args: unknown[];
+    params?: unknown;
   }) {
-    if (!this.script) throw new Error('Script not found');
-    if (!MC_SERVER_METHODS.has(method))
-      throw new Error(`Unknown Minecraft server method: ${method}`);
-    const server =
-      this.script.scriptHandler.minecraftServerManager.managedBridge.get(
-        serverId,
-      );
-    const handler = (server as unknown as Record<string, unknown>)[method];
-    if (typeof handler !== 'function')
-      throw new Error(`Unknown Minecraft server method: ${method}`);
-    return (handler as (...values: unknown[]) => unknown).apply(server, args);
+    return this.script.scriptHandler.minecraftServerManager.managedBridge
+      .get(serverId)
+      .request(method, params);
   }
 
   GET_MINECRAFT_SERVERS() {
-    if (!this.script) throw new Error('Script not found');
     return this.script.scriptHandler.minecraftServerManager
       .list()
       .filter(
@@ -789,7 +723,6 @@ class BotEvents_ {
     serverId: string;
     event: McServerEventName;
   }) {
-    if (!this.script) return { ok: false, error: 'Script not found' };
     this.script.scriptHandler.minecraftServerManager.managedBridge.subscribe(
       this.script,
       serverId,
@@ -805,7 +738,6 @@ class BotEvents_ {
     serverId: string;
     event: McServerEventName;
   }) {
-    if (!this.script) return { ok: false, error: 'Script not found' };
     this.script.scriptHandler.minecraftServerManager.managedBridge.unsubscribe(
       this.script,
       serverId,
@@ -815,35 +747,61 @@ class BotEvents_ {
   }
 
   GET_JNDATA() {
-    return this.script?.scriptHandler.settings.JNdata;
+    return this.script.scriptHandler.settings.JNdata;
+  }
+
+  /** A range of the seed finder's GPU search (null: is there a GPU). */
+  SEED_GPU(job: Parameters<typeof runSeedGpu>[0]) {
+    return runSeedGpu(job);
   }
 
   /* ---------- AI (script.ai and the Discord /ask command) ---------- */
 
   LLM_STATUS() {
-    return this.script?.scriptHandler.llm?.status() ?? { configured: false };
+    return this.script.scriptHandler.llm?.status() ?? { configured: false };
   }
 
   LLM_COMPLETE(request: LlmRequest) {
-    const ai = this.script?.scriptHandler.llm;
+    const ai = this.script.scriptHandler.llm;
     if (!ai) throw new Error('AI is not available.');
     return ai.complete(request);
   }
 
   LLM_AGENT(input: { prompt: string; caller: string; via: string }) {
     const script = this.script;
-    if (!script?.scriptHandler.llm) throw new Error('AI is not available.');
+    if (!script.scriptHandler.llm) throw new Error('AI is not available.');
     return script.scriptHandler.llm.agent({ ...input, profileKey: script.profile.profileKey });
+  }
+
+  UI_DATA_SET(data: { key?: string; value?: unknown }) {
+    return pluginUiDataStore.set(
+      this.script.profile.profileKey,
+      this.script.pluginId,
+      String(data?.key ?? ''),
+      data?.value,
+    );
+  }
+
+  UI_DATA_GET(data: { key?: string }) {
+    return pluginUiDataStore.get(
+      this.script.profile.profileKey,
+      this.script.pluginId,
+      String(data?.key ?? ''),
+    );
+  }
+
+  UI_DATA_CLEAR() {
+    pluginUiDataStore.clear(this.script.profile.profileKey, this.script.pluginId);
+    return true;
   }
 
   /* ---------- Cooldowns (script API) ---------- */
 
   COOLDOWN_GET(pluginId: string) {
-    const cooldowns = this.script
-      ? this.script.scriptHandler.settings.getProfileSettings(
-          this.script.profile.profileKey,
-        ).reminders ?? []
-      : [];
+    const cooldowns =
+      this.script.scriptHandler.settings.getProfileSettings(
+        this.script.profile.profileKey,
+      ).reminders ?? [];
     return cooldowns.filter(
       (c): c is ScriptCooldown =>
         c.kind !== 'schedule' && c.pluginId === pluginId,
@@ -863,7 +821,7 @@ class BotEvents_ {
     const { reminder, pluginId } = data;
     if (!reminder.name || !reminder.cooldown)
       return { ok: false, error: 'Name and cooldown are required' };
-    const settings = this.script?.scriptHandler.settings;
+    const settings = this.script.scriptHandler.settings;
     if (!settings || !pluginId)
       return { ok: false, error: 'Settings not available' };
 
@@ -934,7 +892,7 @@ class BotEvents_ {
     reminderId?: string;
     pluginId: string;
   }): { ok: boolean; error?: string; reminders?: CooldownData[] } {
-    const settings = this.script?.scriptHandler.settings;
+    const settings = this.script.scriptHandler.settings;
     if (!settings || !pluginId)
       return { ok: false, error: 'Settings not available' };
 
@@ -977,7 +935,7 @@ class BotEvents_ {
     ok: boolean;
     error?: string;
   } {
-    const settings = this.script?.scriptHandler.settings;
+    const settings = this.script.scriptHandler.settings;
     if (!settings || !pluginId)
       return { ok: false, error: 'Settings not available' };
     if (!id) return { ok: false, error: 'An id is required' };
@@ -1004,11 +962,9 @@ class BotEvents_ {
 
 
   private getProfileData() {
-    const script = this.script;
-    return script
-      ? script.scriptHandler.settings.getProfile(script.profile.profileKey)
-          ?.data
-      : undefined;
+    return this.script.scriptHandler.settings.getProfile(
+      this.script.profile.profileKey,
+    )?.data;
   }
 }
 

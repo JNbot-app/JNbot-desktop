@@ -130,7 +130,13 @@ function displayTag(tag: Item['nbt']) {
   return tag?.type === 'compound' ? tag.value.display : undefined;
 }
 
+const itemTextCache = new WeakMap<Item, { name: string; lore: string }>();
+
 function getItemText(item: Item): { name: string; lore: string } {
+  if (!item || typeof item !== 'object') return { name: '', lore: '' };
+  const cached = itemTextCache.get(item);
+  if (cached) return cached;
+
   const result = { name: '', lore: '' };
   const components = (item as ComponentItem)?.componentMap;
   if (components) {
@@ -138,14 +144,19 @@ function getItemText(item: Item): { name: string; lore: string } {
     const lore = components.get('lore')?.data || [];
     result.name = typeof name === 'object' ? parseItemText2(nbt.simplify(name)) || '' : name;
     result.lore = Array.isArray(lore) ? parseItemText2(lore.map(nbt.simplify)) : lore;
+    itemTextCache.set(item, result);
     return result;
   }
   const display = displayTag(item?.nbt);
-  if (!display) return result;
+  if (!display) {
+    itemTextCache.set(item, result);
+    return result;
+  }
 
   const simplified = nbt.simplify(display);
   if (simplified.Name) result.name = parseItemText(simplified.Name);
   if (simplified.Lore) result.lore = parseItemText(simplified.Lore);
+  itemTextCache.set(item, result);
   return result;
 }
 

@@ -1,4 +1,4 @@
-import { Alt, AltWithData } from "main/src/types";
+import type { Alt, AltWithData } from "main/src/types";
 
 /**
  * Apply the standard alt filtering pipeline shared by every script.

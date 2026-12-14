@@ -1,4 +1,5 @@
-import { Address, assertAddress } from './Address';
+import type { Address } from './Address';
+import { assertAddress } from './Address';
 
 export const MESSAGING_PROTOCOL_VERSION = 1 as const;
 

@@ -12,7 +12,6 @@ import type {
   ServerAltInfo,
   SettingsObj,
   SettingsPatch,
-  LaunchMinecraftOptions,
   SharedSettingsUpdate,
 } from '../../main/src/types';
 import { set, useSettingsStore, type SettingsState } from './store';
@@ -20,6 +19,7 @@ import type { ServerTypes } from '../../main/src/types';
 import type { AltUpdates } from '../components/other/AltUpdateRequests';
 import { persistSelectedProfileKey } from './profileSelection';
 import { isProfileSpecificSetting } from '../../common/appSettingsSchema';
+import type { LauncherSettings } from '../../common/launcher';
 import { sharedAltLookup, type AltRename } from '../../common/sharedAlts';
 import {
   DEFAULT_PRESET,
@@ -535,26 +535,6 @@ export const setAltTags = (tags: AltTag[]) =>
     pushSettings(state, [{ path: ['altTags'] }]);
   });
 
-export const upsertAltTag = (tag: AltTag) =>
-  set((state) => {
-    if (!tag?.id || !tag.name) return;
-    const tags = (state.settings.altTags ??= []);
-    const index = tags.findIndex((t) => t.id === tag.id);
-    const next: AltTag = { ...tag, alts: Array.from(new Set(tag.alts ?? [])) };
-    if (index === -1) tags.push(next);
-    else tags[index] = next;
-    pushSettings(state, [{ path: ['altTags'] }]);
-  });
-
-export const deleteAltTag = (tagId: string) =>
-  set((state) => {
-    if (!tagId || !state.settings.altTags) return;
-    const index = state.settings.altTags.findIndex((tag) => tag.id === tagId);
-    if (index === -1) return;
-    state.settings.altTags.splice(index, 1);
-    pushSettings(state, [{ path: ['altTags'] }]);
-  });
-
 export const addAltsToTag = ({
   tagId,
   usernames,
@@ -607,9 +587,8 @@ export const setTagAlts = ({
     pushSettings(state, [{ path: ['altTags'] }]);
   });
 
-export const setLauncherOptions = (data: LaunchMinecraftOptions) =>
+export const setLauncherOptions = (data: LauncherSettings) =>
   set((state) => {
-    if (!data) return console.error('No launcher options provided');
     state.launcherOptions = data;
     pushShared({ launcherOptions: data });
   });

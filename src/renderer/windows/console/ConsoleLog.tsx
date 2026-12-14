@@ -1,4 +1,5 @@
 import React, {
+  memo,
   useState,
   useEffect,
   useLayoutEffect,
@@ -11,7 +12,7 @@ import { nanoid } from 'nanoid';
 import VirtualList from 'rc-virtual-list';
 import { Typography } from 'antd';
 import { LogStatus } from '../../../common/CommonEnums';
-import { FullLogMessage } from '../../../main/src/types';
+import type { FullLogMessage } from '../../../main/src/types';
 import AnsiText from '../../components/common/AnsiText';
 import { logText } from '../../../common/logText';
 import ExplainErrorButton from '../../components/llm/ExplainErrorButton';
@@ -42,6 +43,25 @@ const MESSAGE_TYPES = {
   [LogStatus.SUCCESS]: '#39DA8A',
   [LogStatus.WARN]: '#FDAC41',
 };
+const INSPECTOR_THEMES: Record<number, any> = Object.fromEntries(
+  Object.entries(MESSAGE_TYPES).map(([status, color]) => [
+    status,
+    {
+      ...chromeDark,
+      OBJECT_VALUE_STRING_COLOR: color,
+      BASE_BACKGROUND_COLOR: 'transparent',
+      BASE_FONT_SIZE: '14px',
+      TREENODE_FONT_SIZE: '14px',
+    },
+  ]),
+);
+const DEFAULT_INSPECTOR_THEME: any = {
+  ...chromeDark,
+  OBJECT_VALUE_STRING_COLOR: '#eee',
+  BASE_BACKGROUND_COLOR: 'transparent',
+  BASE_FONT_SIZE: '14px',
+  TREENODE_FONT_SIZE: '14px',
+};
 const scrollThreshold = 16;
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -62,6 +82,75 @@ export const formatMessageString = (messageData: FullLogMessage | string) => {
 
   return logText(messageData[0]);
 };
+
+const ConsoleLogRow = memo(
+  forwardRef<HTMLDivElement, { item: LogItem; textStyles?: React.CSSProperties }>(
+    ({ item, textStyles }, ref) => {
+      if (item.kind === 'str') {
+        return (
+          <div ref={ref} style={{ padding: 0, background: 'transparent' }}>
+            <AnsiText style={textStyles}>{item.data}</AnsiText>
+          </div>
+        );
+      }
+      const messageData = item.data;
+      const [message, type] = messageData;
+      const timeStr = formatTime(new Date(messageData[4]));
+
+      return (
+        <div
+          ref={ref}
+          style={{
+            padding: 0,
+            background: 'transparent',
+            color: MESSAGE_TYPES[type],
+            width: '100%',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              minWidth: 0,
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
+              overflowX: 'visible',
+            }}
+          >
+            <span style={{ whiteSpace: 'nowrap' }}>
+              [{timeStr}] [{messageData[2]}]:{' '}
+              {type === LogStatus.ERROR && (
+                <ExplainErrorButton error={logText(message)} scriptName={messageData[2]} />
+              )}
+            </span>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                width: 0,
+                boxSizing: 'border-box',
+                whiteSpace: 'pre',
+                overflowWrap: 'normal',
+              }}
+            >
+              <Inspector
+                table={false}
+                theme={INSPECTOR_THEMES[type] ?? DEFAULT_INSPECTOR_THEME}
+                data={message}
+              />
+            </div>
+          </div>
+          {(type === LogStatus.ERROR || type === LogStatus.WARN) && (
+            <ConnectionErrorHint message={logText(message)} />
+          )}
+        </div>
+      );
+    },
+  ),
+);
 
 const ConsoleLog = forwardRef<
   ConsoleLogRef,
@@ -94,83 +183,6 @@ const ConsoleLog = forwardRef<
 
     return () => resizeObserver.disconnect();
   }, []);
-
-  const messageFormatter = (messageData: FullLogMessage, key: string) => {
-    const [message, type] = messageData;
-
-    const timeStr = formatTime(new Date(messageData[4]));
-
-    return (
-      <div
-        key={key}
-        style={{
-          padding: 0,
-          background: 'transparent',
-          color: MESSAGE_TYPES[type],
-          width: '100%',
-          maxWidth: '100%',
-          boxSizing: 'border-box',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            gap: 8,
-            minWidth: 0,
-            width: '100%',
-            maxWidth: '100%',
-            boxSizing: 'border-box',
-            overflowX: 'visible',
-          }}
-        >
-          <span style={{ whiteSpace: 'nowrap' }}>
-            [{timeStr}] [{messageData[2]}]:{' '}
-            {type === LogStatus.ERROR && <ExplainErrorButton error={logText(message)} scriptName={messageData[2]} />}
-          </span>
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-              width: 0,
-              boxSizing: 'border-box',
-              whiteSpace: 'pre',
-              overflowWrap: 'normal',
-            }}
-          >
-            <Inspector
-              table={false}
-              theme={
-                {
-                  ...chromeDark,
-                  OBJECT_VALUE_STRING_COLOR: MESSAGE_TYPES[type] ?? '#eee',
-                  BASE_BACKGROUND_COLOR: 'transparent',
-                  BASE_FONT_SIZE: '14px',
-                  TREENODE_FONT_SIZE: '14px',
-                } as any
-              }
-              data={message}
-            />
-          </div>
-        </div>
-        {(type === LogStatus.ERROR || type === LogStatus.WARN) && (
-          <ConnectionErrorHint message={logText(message)} />
-        )}
-      </div>
-    );
-  };
-
-  const messageStrFormatter = (msg: string, key: string) => {
-    return (
-      <div key={key} style={{ padding: 0, background: 'transparent' }}>
-        <AnsiText style={textStyles}>{msg}</AnsiText>
-      </div>
-    );
-  };
-
-  const renderItem = (item: LogItem) =>
-    item.kind === 'str'
-      ? messageStrFormatter(item.data, item.id)
-      : messageFormatter(item.data, item.id);
 
   useImperativeHandle(ref, () => ({
     clearConsole: () => {
@@ -275,10 +287,11 @@ const ConsoleLog = forwardRef<
       <VirtualList
         itemKey="id"
         height={listHeight}
+        itemHeight={22}
         data={visibleItems}
         onScroll={handleScroll}
       >
-        {(item) => renderItem(item)}
+        {(item) => <ConsoleLogRow item={item} textStyles={textStyles} />}
       </VirtualList>
     </div>
   );

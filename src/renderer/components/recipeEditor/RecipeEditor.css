@@ -1,46 +1,7 @@
 .recipe-editor {
-  position: fixed;
-  inset: 0;
-  z-index: 131;
-  display: grid;
-  grid-template-rows: 54px minmax(0, 1fr);
+  height: 100%;
   color: var(--recipe-text);
   background: var(--recipe-bg);
-}
-
-.recipe-topbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--recipe-border);
-  background: var(--recipe-panel);
-  -webkit-app-region: drag;
-}
-
-.recipe-topbar button,
-.recipe-topbar input {
-  -webkit-app-region: no-drag;
-}
-
-.recipe-title {
-  min-width: 120px;
-  flex: 1;
-  line-height: 1.2;
-}
-
-.recipe-title strong,
-.recipe-title span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recipe-title span {
-  margin-top: 2px;
-  font-size: 11px;
 }
 
 .recipe-editor-body,

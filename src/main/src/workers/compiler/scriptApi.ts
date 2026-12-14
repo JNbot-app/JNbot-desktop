@@ -3,8 +3,8 @@ import axios from 'axios';
 import type { AltWithData, MacroInfo } from '../../types';
 import workerScript from '../lib/workerScript';
 import { iterateBots, iterateAlts } from '../scripts/iterateAlts';
-import { Bot } from '../workerTypes';
-import {
+import type { Bot } from '../workerTypes';
+import type {
   AltUpdateData,
   AltUpdateRequest,
   AppVersion,

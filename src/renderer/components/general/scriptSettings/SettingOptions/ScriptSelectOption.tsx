@@ -1,8 +1,9 @@
-import { FC, memo } from 'react';
+import type { FC } from 'react';
+import { memo } from 'react';
 import { Form } from 'antd';
 import { useRunnableScripts } from '../../../../hooks/useRunnableScripts';
 import ScriptSelect from '../ScriptSelect';
-import {
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_ScriptSelect,
 } from '../ScriptSettingsProps.d';

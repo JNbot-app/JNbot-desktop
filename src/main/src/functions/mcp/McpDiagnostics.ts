@@ -241,7 +241,7 @@ function recentlyEdited(scriptHandler: ScriptHandler) {
 
 function describePlugin(scriptHandler: ScriptHandler, profileId: number, pluginId: string) {
   if (!pluginId) return { pluginId: null, kind: 'unknown', editable: false };
-  if (scriptHandler.profileScriptByPluginId(profileId, pluginId))
+  if (scriptHandler.plugins.profileScript(profileId, pluginId))
     return { pluginId, kind: 'profile script', editable: false };
   const info = scriptHandler.macros.readPluginInfo(pluginId);
   if (!info) return { pluginId, kind: 'built-in', editable: false };

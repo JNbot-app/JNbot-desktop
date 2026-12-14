@@ -49,15 +49,17 @@ export class McpBotBridge {
     });
   }
 
-  listBots(profileId?: number) {
-    const profiles = profileId
+  /** The given profile's runtime, or every open one. */
+  private runtimes(profileId?: number) {
+    return profileId
       ? [this.scriptHandler.getRuntime(profileId)]
       : this.scriptHandler
           .getRuntimeSummaries()
-          .map(
-            ({ profileKey }) => this.scriptHandler.getRuntimeByKey(profileKey)!,
-          );
-    return profiles.flatMap((runtime) =>
+          .map(({ profileKey }) => this.scriptHandler.getRuntimeByKey(profileKey)!);
+  }
+
+  listBots(profileId?: number) {
+    return this.runtimes(profileId).flatMap((runtime) =>
       runtime.activeBots
         .toArray()
         .filter((bot) => bot.botId >= 0 && bot.origin !== 'minecraft')
@@ -70,14 +72,7 @@ export class McpBotBridge {
   }
 
   listActiveRuns(profileId?: number) {
-    const profiles = profileId
-      ? [this.scriptHandler.getRuntime(profileId)]
-      : this.scriptHandler
-          .getRuntimeSummaries()
-          .map(
-            ({ profileKey }) => this.scriptHandler.getRuntimeByKey(profileKey)!,
-          );
-    return profiles.flatMap((runtime) =>
+    return this.runtimes(profileId).flatMap((runtime) =>
       Object.values(runtime.activeScripts.toObject()).map((run) => ({
         profileId: runtime.profileId,
         profileKey: runtime.profileKey,

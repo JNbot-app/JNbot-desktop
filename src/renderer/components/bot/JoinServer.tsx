@@ -9,7 +9,7 @@ import {
 } from '../../redux/settings';
 import { Card, Select, Form, Button, AutoComplete } from 'antd';
 import { PlayCircleOutlined } from '@ant-design/icons';
-import { SelectProps } from 'antd/lib';
+import type { SelectProps } from 'antd/lib';
 import type { Alt } from '../../../../src/main/src/types.d.ts';
 
 const JoinServer: React.FC = () => {

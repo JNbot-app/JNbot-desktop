@@ -1,5 +1,5 @@
-import { Address } from './Address';
-import { MessageEnvelope } from './Protocol';
+import type { Address } from './Address';
+import type { MessageEnvelope } from './Protocol';
 
 export interface TransportCapabilities {
   readonly structuredClone: boolean;

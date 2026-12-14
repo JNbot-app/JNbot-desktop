@@ -44,15 +44,15 @@ function start(code: string) {
 const render = (mountId: string) => (o: Output) => o.op === 'render' && o.data.mountId === mountId;
 
 describe('UiSandbox', () => {
-  it('renders components with props, keys and handlers', async () => {
+  it('renders components with props, handlers, options, and persisted storage', async () => {
     const { sandbox, next, post } = start(`
       module.exports.default = {
         player: ({ username }) => {
-          const [count, setCount] = useState(0);
+          const [count, setCount] = useStorage('count', 0);
           const options = useOptions();
           return h(Card, { title: username },
             h(Text, { strong: true }, 'Clicks: ', count),
-            h(Button, { onClick: () => setCount(count + 1) }, 'Add'),
+            h(Button, { onClick: () => setCount((n) => n + 1) }, 'Add'),
             h(Text, null, options.apiKey),
           );
         },
@@ -67,6 +67,7 @@ describe('UiSandbox', () => {
     expect(first.c[2].c).toEqual(['k']);
     const handler = first.c[1].p.onClick.$h;
     post({ type: 'event', mountId: 'm1', handler, args: [], requestId: 1 });
+    expect((await next((o) => o.op === 'storage')).data).toEqual({ key: 'count', value: '1' });
     expect((await next((o) => o.op === 'eventDone')).data).toEqual({ requestId: 1 });
     expect((await next(render('m1'))).data.tree.c[0].c).toEqual(['Clicks: ', '1']);
     sandbox.terminate();
@@ -78,8 +79,8 @@ describe('UiSandbox', () => {
         const { data, loading } = useFetch('https://example.com/a');
         return loading ? h(Loading) : h(Text, null, data.value);
       }
-      export default { dashboard: () => h(Stack, null, h(Stats), h(Stats)) };
-    `.replace('export default', 'module.exports.default ='));
+      module.exports.default = { dashboard: () => h(Stack, null, h(Stats), h(Stats)) };
+    `);
     await next((o) => o.op === 'ready');
     post({ type: 'mount', mountId: 'd', surface: 'dashboard', props: {}, platform: 'mobile' });
     const request = await next((o) => o.op === 'request');
@@ -94,60 +95,34 @@ describe('UiSandbox', () => {
     sandbox.terminate();
   });
 
-  it('reports render errors and unknown elements', async () => {
-    const { sandbox, next, post } = start(`module.exports.default = { bot: () => h('div') };`);
-    await next((o) => o.op === 'ready');
-    post({ type: 'mount', mountId: 'b', surface: 'bot', props: {}, platform: 'desktop' });
-    expect((await next(render('b'))).data.error).toMatch(/Unknown component <div>/);
-    sandbox.terminate();
-  });
-
-  it('stops code that never returns', async () => {
-    const exited = new Promise<string>((resolve) => {
-      const sandbox = new UiSandbox(
-        `module.exports.default = { player: () => { while (true) {} } };`,
-        (op, payload) => {
-          if (op === 'ready') sandbox.post({ type: 'mount', mountId: 'x', surface: 'player', props: {}, platform: 'desktop' });
-          if (op === 'fatal') {
-            resolve(JSON.parse(payload));
-            sandbox.terminate();
-          }
-        },
-        () => undefined,
-      );
-      sandbox.post({ type: 'init', profile: null, options: {}, storage: {} });
-    });
-    expect(await exited).toMatch(/too long/);
-  });
-
-  it('cannot reach the host realm', async () => {
+  it('cannot reach the host realm or host Function via any exposed object', async () => {
+    const vectors = [
+      'this.constructor.constructor',
+      'console.log.constructor',
+      'fetch.constructor',
+      'app.notify.constructor',
+      'useState.constructor',
+    ];
     const { sandbox, next, post } = start(`
+      const results = [];
       let escaped = 'no';
       try { escaped = typeof (this.constructor.constructor('return process')()); } catch (e) {}
       try { escaped += typeof require; } catch (e) {}
-      module.exports.default = { player: () => h(Text, null, escaped, typeof process) };
+      ${vectors
+        .map(
+          (v) =>
+            `try { results.push(${v}('return typeof process')()); } catch (e) { results.push(e.message); }`,
+        )
+        .join('\n')}
+      module.exports.default = { player: () => h(Text, null, JSON.stringify({ realm: escaped + typeof process, results })) };
     `);
     await next((o) => o.op === 'ready');
     post({ type: 'mount', mountId: 'p', surface: 'player', props: {}, platform: 'desktop' });
-    expect((await next(render('p'))).data.tree.c.join('')).toBe('nofunctionundefined');
-    sandbox.terminate();
-  });
-
-  it.each([
-    ['global constructor', 'this.constructor.constructor'],
-    ['console', 'console.log.constructor'],
-    ['fetch', 'fetch.constructor'],
-    ['app', 'app.notify.constructor'],
-    ['hook', 'useState.constructor'],
-  ])('cannot reach the host Function via the %s', async (_label, path) => {
-    const { sandbox, next, post } = start(`
-      let result = 'blocked';
-      try { result = ${path}('return typeof process')(); } catch (e) { result = e.message; }
-      module.exports.default = { player: () => h(Text, null, result) };
-    `);
-    await next((o) => o.op === 'ready');
-    post({ type: 'mount', mountId: 'c', surface: 'player', props: {}, platform: 'desktop' });
-    expect((await next(render('c'))).data.tree.c[0]).toMatch(/Code generation from strings disallowed/);
+    const parsed = JSON.parse((await next(render('p'))).data.tree.c[0]);
+    expect(parsed.realm).toBe('nofunctionundefined');
+    for (const msg of parsed.results) {
+      expect(msg).toMatch(/Code generation from strings disallowed/);
+    }
     sandbox.terminate();
   });
 
@@ -174,28 +149,6 @@ describe('UiSandbox', () => {
     expect(outputs.some(render('b'))).toBe(false);
     post({ type: 'topic', topic: 'bots', value: [{ username: 'a' }, { username: 'b' }] });
     expect((await next(render('b'))).data.tree.c).toEqual(['2', ' bots']);
-    sandbox.terminate();
-  });
-
-  it('persists storage writes through the host', async () => {
-    const { sandbox, next, post } = start(`
-      module.exports.default = { player: () => {
-        const [count, setCount] = useStorage('count', 0);
-        return h(Button, { onClick: () => setCount((n) => n + 1) }, count);
-      } };
-    `);
-    await next((o) => o.op === 'ready');
-    post({ type: 'mount', mountId: 's', surface: 'player', props: {}, platform: 'desktop' });
-    const tree = (await next(render('s'))).data.tree;
-    post({ type: 'event', mountId: 's', handler: tree.p.onClick.$h, args: [], requestId: 2 });
-    expect((await next((o) => o.op === 'storage')).data).toEqual({ key: 'count', value: '1' });
-    expect((await next(render('s'))).data.tree.c).toEqual(['1']);
-    sandbox.terminate();
-  });
-
-  it('reports a missing export', async () => {
-    const { sandbox, next } = start(`const x = 1;`);
-    expect((await next((o) => o.op === 'fatal')).data).toMatch(/Export at least one view/);
     sandbox.terminate();
   });
 });

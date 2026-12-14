@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../storage/PortableWrites';
 
 export type McpNote = { key: string; text: string; updatedAt: number };
 
@@ -38,8 +39,7 @@ export class McpNotes {
       notes.push({ key, text: text.trim(), updatedAt: Date.now() });
     }
     this.notes[profileKey] = notes;
-    fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.notes), { mode: 0o600 });
-    fs.renameSync(`${this.file}.tmp`, this.file);
+    writeFileAtomic(this.file, JSON.stringify(this.notes), 0o600);
     return { key, saved: Boolean(text.trim()), notes: notes.length };
   }
 }

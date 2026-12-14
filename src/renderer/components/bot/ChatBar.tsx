@@ -1,5 +1,6 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import { AutoComplete, Button, Input, InputRef, Space } from 'antd';
+import type { InputRef } from 'antd';
+import { AutoComplete, Button, Input, Space } from 'antd';
 import { SendOutlined } from '@ant-design/icons';
 import botActionHandler from './botActionHandler';
 

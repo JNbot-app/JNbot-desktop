@@ -1,34 +1,35 @@
+import type { Platform, ResolvedVersion } from '@xmcl/core';
 import {
   getPlatform,
   MinecraftFolder,
-  Platform,
-  ResolvedVersion,
   Version,
 } from '@xmcl/core';
-import {
+import type {
   FabricLoaderArtifact,
+  QuiltLoaderArtifact,
+  JavaRuntimeManifest,
+  JavaRuntimes,
+  AnyEntry,
+} from '@xmcl/installer';
+import {
   installDependencies,
   installDependenciesTask,
   installFabric,
   installJavaRuntimeTask,
   installQuiltVersion,
-  QuiltLoaderArtifact,
   installForge,
   installLaby4Mod,
   generateOptifineVersion,
-  JavaRuntimeManifest,
-  JavaRuntimes,
-  AnyEntry,
   DEFAULT_RUNTIME_ALL_URL,
 } from '@xmcl/installer';
+import { getDefaultAgent } from '@xmcl/file-transfer';
 import axios from 'axios';
-import { ForgeLoaderArtifact, LabyModArtifact, OptifineLoaderArtifact, VersionData } from './MinecraftLauncherTypes';
+import type { ForgeLoaderArtifact, LabyModArtifact, OptifineLoaderArtifact, VersionData } from './MinecraftLauncherTypes';
 import fs from 'node:fs/promises';
-import { TaskRunner } from '../TaskRunner';
-import { unpackLZMA } from './util/lzmaUnpack';
+import type { TaskRunner } from '../TaskRunner';
 import { installJnbotMod } from './JnbotMods';
 import path from 'node:path';
-import { Dirent } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import crypto from 'crypto';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
@@ -36,6 +37,15 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const RUNTIME_MARKER = '.jnbot-installed';
+
+/**
+ * One connection pool for every game download. Without it xmcl gives each file
+ * its own pool, so a fresh install opens thousands of connections at once and
+ * many of them time out or stall. Created on first use so loading this module
+ * stays side-effect free (the mobile backend stubs @xmcl out).
+ */
+let downloadOptions: { dispatcher: ReturnType<typeof getDefaultAgent> } | undefined;
+const downloads = () => (downloadOptions ??= { dispatcher: getDefaultAgent() });
 
 export interface JavaRuntime {
   javaPath: string;
@@ -66,10 +76,10 @@ class MinecraftInstaller {
     taskRunner?: TaskRunner,
   ): Promise<ResolvedVersion> {
     if (taskRunner) {
-      const task = installDependenciesTask(version, { prevalidSizeOnly: true });
+      const task = installDependenciesTask(version, { ...downloads(), prevalidSizeOnly: true });
       return await taskRunner.run(task, 'MC_INSTALL_PROGRESS');
     }
-    return await installDependencies(version, { prevalidSizeOnly: true });
+    return await installDependencies(version, { ...downloads(), prevalidSizeOnly: true });
   }
 
   static async installLabyModVersion(
@@ -86,7 +96,7 @@ class MinecraftInstaller {
       );
     }
 
-    const versionId = await installLaby4Mod(data, tag.tag, minecraftRoot);
+    const versionId = await installLaby4Mod(data, tag.tag, minecraftRoot, downloads());
     const parsedVersion = await Version.parse(minecraftRoot, versionId);
     await this.runInstallDependencies(parsedVersion, taskRunner);
     return versionId;
@@ -202,7 +212,7 @@ class MinecraftInstaller {
         version: data.version,
       },
       minecraftRoot,
-      { side: 'client' },
+      { ...downloads(), side: 'client' },
     );
     const parsedVersion = await Version.parse(minecraftRoot, versionId);
     await this.runInstallDependencies(parsedVersion, taskRunner);
@@ -375,7 +385,7 @@ class MinecraftInstaller {
     const destination = path.join(dir, component);
 
     for (let attempt = 1; ; attempt++) {
-      const task = installJavaRuntimeTask({ destination, manifest, lzma: unpackLZMA });
+      const task = installJavaRuntimeTask({ ...downloads(), destination, manifest });
       try {
         if (taskRunner) await taskRunner.run(task, 'MC_INSTALL_PROGRESS');
         else await task.startAndWait();

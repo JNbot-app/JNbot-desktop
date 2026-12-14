@@ -1,27 +1,20 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { MinecraftLauncherTypes } from '../../common/CommonEnums';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  Gamemode,
   LaunchMinecraftOptions,
   MinecraftLaunchLogSnapshot,
 } from '../../main/src/types';
 import {
   initialLauncherState,
-  isMinecraftCrashInfo,
-  isMinecraftInstallProgressPayload,
   isMinecraftLaunchLogBatch,
   isMinecraftLaunchLogSnapshot,
-  isMinecraftLaunchStatusPayload,
-  launcherStateReducer,
   mergeSnapshots,
   type LauncherState,
 } from './launcherState';
+import { dispatchLaunch, listenToLaunches, useLaunchStore } from './launchStore';
 
 interface UseMinecraftLauncherProps {
-  selectedAccount: string;
-  selectedVersion: { id: string; launcherFlags: number } | null;
-  selectedGamemode: Gamemode | null;
-  minecraftDirectory: string;
+  installationId: string;
+  username: string;
   message: {
     warning: (_content: string) => void;
     info: (_content: string) => void;
@@ -33,15 +26,13 @@ const currentBridgeInstanceId = (state: LauncherState): string | null =>
   state.kind === 'idle' ? null : state.bridgeInstanceId;
 
 export const useMinecraftLauncher = ({
-  selectedAccount,
-  selectedVersion,
-  selectedGamemode,
-  minecraftDirectory,
+  installationId,
+  username,
   message,
 }: UseMinecraftLauncherProps) => {
-  const [launchState, dispatch] = useReducer(
-    launcherStateReducer,
-    initialLauncherState,
+  // The last launch shows on its own installation only.
+  const launchState = useLaunchStore((s) =>
+    s.installationId === installationId ? s.state : initialLauncherState,
   );
   const launchStateRef = useRef(launchState);
   const [logsSnapshot, setLogsSnapshot] =
@@ -55,23 +46,7 @@ export const useMinecraftLauncher = ({
   }, [launchState]);
 
   useEffect(() => {
-    const removeProgressListener = window.ipcRenderer.on(
-      'MC_INSTALL_PROGRESS',
-      (data: unknown) => {
-        if (isMinecraftInstallProgressPayload(data)) {
-          dispatch({ type: 'progress', payload: data });
-        }
-      },
-    );
-
-    const removeStatusListener = window.ipcRenderer.on(
-      'MC_LAUNCH_STATUS',
-      (data: unknown) => {
-        if (isMinecraftLaunchStatusPayload(data)) {
-          dispatch({ type: 'status', payload: data });
-        }
-      },
-    );
+    listenToLaunches();
 
     const removeLogListener = window.ipcRenderer.on(
       'MC_LAUNCH_LOGS',
@@ -86,67 +61,35 @@ export const useMinecraftLauncher = ({
       },
     );
 
-    const removeCrashListener = window.ipcRenderer.on(
-      'MC_LAUNCH_CRASH_INFO',
-      (data: unknown) => {
-        if (isMinecraftCrashInfo(data)) {
-          dispatch({ type: 'crash', payload: data });
-        }
-      },
-    );
-
-    return () => {
-      removeProgressListener?.();
-      removeStatusListener?.();
-      removeLogListener?.();
-      removeCrashListener?.();
-    };
+    return () => removeLogListener?.();
   }, []);
 
   const handlePlay = useCallback(async () => {
-    if (!selectedAccount) {
-      message.warning('Please select an account first');
+    if (!username) {
+      message.warning('Pick an account first');
       return;
     }
-    if (!selectedVersion) return;
 
     const bridgeInstanceId = crypto.randomUUID();
-    dispatch({ type: 'request', bridgeInstanceId });
+    dispatchLaunch({ type: 'request', bridgeInstanceId }, installationId);
     setLogsSnapshot(null);
     setIsCrashReportOpen(false);
 
     try {
-      message.info(
-        `Launching Minecraft ${selectedVersion.id} with ${selectedAccount}...`,
-      );
-
-      const options: LaunchMinecraftOptions = {
-        username: selectedAccount,
-        version: selectedVersion.id,
+      // The main process fills version, loader, mods and settings from the installation.
+      const options: Partial<LaunchMinecraftOptions> = {
+        installationId,
+        username,
         bridgeInstanceId,
-        launcherFlags:
-          selectedVersion.launcherFlags ?? MinecraftLauncherTypes.VANILLA,
-        gamemode: selectedGamemode,
-        minecraftDirectory: minecraftDirectory || undefined,
-        minMemoryMB: 512,
-        maxMemoryMB: 2048,
-        window: { fullscreen: false },
       };
-
       await window.ipcRenderer.get('LAUNCH_MINECRAFT', options);
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : 'Failed to launch Minecraft';
-      dispatch({ type: 'request-failed', message: errorMessage });
+      dispatchLaunch({ type: 'request-failed', message: errorMessage });
       message.error(errorMessage);
     }
-  }, [
-    selectedAccount,
-    selectedVersion,
-    selectedGamemode,
-    minecraftDirectory,
-    message,
-  ]);
+  }, [installationId, username, message]);
 
   const openLogs = useCallback(async () => {
     logsOpenRef.current = true;

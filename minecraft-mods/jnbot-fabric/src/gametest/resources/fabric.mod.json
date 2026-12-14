@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "jnbot-gametest",
+  "version": "1.0.0",
+  "name": "JNbot game tests",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["com.jnbot.gametest.RotationCaptureTest", "com.jnbot.gametest.SeedCaptureTest", "com.jnbot.gametest.StructureCaptureTest", "com.jnbot.gametest.RareStructureCaptureTest"]
+  },
+  "depends": {
+    "fabric-api": "*"
+  }
+}

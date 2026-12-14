@@ -1,11 +1,13 @@
 import type { AiPrediction } from '../../../common/types/pluginApi';
-import { AiEngine, EnginePrediction, loadNeedle } from './NeedleEngine';
-import { resolveModel, AiModel } from './model';
+import type { AiEngine, EnginePrediction } from './NeedleEngine';
+import { loadNeedle } from './NeedleEngine';
+import type { AiModel } from './model';
+import { resolveModel } from './model';
+import type { RegisteredTool } from './schema';
 import {
   aiError,
   compileSchema,
   isObject,
-  RegisteredTool,
   registerTools,
 } from './schema';
 import type { AiRequest, AiResponse } from './protocol';

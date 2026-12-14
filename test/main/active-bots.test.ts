@@ -57,130 +57,56 @@ describe('ActiveBots_', () => {
     );
   });
 
-  describe('resolveJoinHost', () => {
-    it('uses configured ip and port when ip rotation is disabled', () => {
-      const result = activeBots.resolveJoinHost();
-      expect(result).toEqual({ host: 'custom.server.net', port: 25577 });
-    });
+  describe('host & proxy resolution', () => {
+    it('round-robins workingIps when rotation is enabled and falls back to defaultIp or 0.0.0.0', () => {
+      mockAppSettings.serverIpRotation = true;
+      expect(activeBots.resolveJoinHost()).toEqual({ host: '192.168.1.1', port: 25565 });
+      expect(activeBots.resolveJoinHost()).toEqual({ host: '192.168.1.2', port: 25565 });
+      expect(activeBots.resolveJoinHost()).toEqual({ host: '192.168.1.1', port: 25565 });
 
-    it('falls back to section defaultIp and defaultPort when appSettings ip is empty', () => {
+      mockAppSettings.serverIpRotation = false;
       mockAppSettings.ip = '';
       delete mockAppSettings.port;
+      expect(activeBots.resolveJoinHost()).toEqual({ host: 'play.jartex.fun', port: 25565 });
 
-      const result = activeBots.resolveJoinHost();
-      expect(result).toEqual({ host: 'play.jartex.fun', port: 25565 });
-    });
-
-    it('round-robins over workingIps when serverIpRotation is true', () => {
-      mockAppSettings.serverIpRotation = true;
-
-      const first = activeBots.resolveJoinHost();
-      const second = activeBots.resolveJoinHost();
-      const third = activeBots.resolveJoinHost();
-
-      expect(first).toEqual({ host: '192.168.1.1', port: 25565 });
-      expect(second).toEqual({ host: '192.168.1.2', port: 25565 });
-      expect(third).toEqual({ host: '192.168.1.1', port: 25565 });
-    });
-
-    it('handles empty host strings by returning 0.0.0.0', () => {
-      mockAppSettings.ip = '';
       mockSettings.JNdata.data.jartexnetwork.defaultIp = '';
-      const result = activeBots.resolveJoinHost();
-      expect(result.host).toBe('0.0.0.0');
-    });
-  });
-
-  describe('resolveJoinProxy', () => {
-    it('returns empty object when proxy is disabled', () => {
-      mockAppSettings.proxy = { enabled: false, urls: [] };
-      expect(activeBots.resolveJoinProxy()).toEqual({});
+      expect(activeBots.resolveJoinHost().host).toBe('0.0.0.0');
     });
 
-    it('returns error when proxy is enabled but has no URLs', () => {
+    it('round-robins proxy URLs and returns an error when enabled with no URLs', () => {
       mockAppSettings.proxy = { enabled: true, urls: [] };
       expect(activeBots.resolveJoinProxy()).toEqual({
         error: 'Proxy rotation is enabled but no proxies are configured.',
       });
-    });
 
-    it('round-robins through proxy URLs when enabled', () => {
       mockAppSettings.proxy = {
         enabled: true,
         urls: ['socks5://proxy1:1080', 'socks5://proxy2:1080'],
       };
-
-      const first = activeBots.resolveJoinProxy();
-      const second = activeBots.resolveJoinProxy();
-      const third = activeBots.resolveJoinProxy();
-
-      expect(first).toEqual({ proxyUrl: 'socks5://proxy1:1080' });
-      expect(second).toEqual({ proxyUrl: 'socks5://proxy2:1080' });
-      expect(third).toEqual({ proxyUrl: 'socks5://proxy1:1080' });
+      expect(activeBots.resolveJoinProxy()).toEqual({ proxyUrl: 'socks5://proxy1:1080' });
+      expect(activeBots.resolveJoinProxy()).toEqual({ proxyUrl: 'socks5://proxy2:1080' });
+      expect(activeBots.resolveJoinProxy()).toEqual({ proxyUrl: 'socks5://proxy1:1080' });
     });
   });
 
-  describe('bot management and state updates', () => {
-    const mockScript: any = {
-      id: 'script-1',
-      runtimeProfileId: 1,
-      runtimeScriptId: 1,
-    };
+  describe('cross-script isolation', () => {
+    const scriptA: any = { id: 's-A', runtimeProfileId: 1, runtimeScriptId: 10 };
+    const scriptB: any = { id: 's-B', runtimeProfileId: 1, runtimeScriptId: 11 };
 
-    it('addBot stores bot and updates status', () => {
-      const botInfo: any = {
-        botId: 1,
-        username: 'Bot1',
-        status: 'online',
-      };
+    it('updateBotStatus ignores updates from a mismatched script', () => {
+      activeBots.addBot({ botId: 3, username: 'Bot3', status: 'online' } as any, scriptA);
 
-      activeBots.addBot(botInfo, mockScript);
-      expect(activeBots.getBot(1)).toBeDefined();
-      expect(activeBots.isBotActive(1)).toBe(true);
-      expect(activeBots.getBotByUsername('Bot1')).toBeDefined();
-      expect(activeBots.getInstanceIdFromBot(1)).toBe(1);
-    });
-
-    it('updateBotStatus pauses and resumes bot', () => {
-      const botInfo: any = { botId: 2, username: 'Bot2', status: 'online' };
-      activeBots.addBot(botInfo, mockScript);
-
-      activeBots.updateBotStatus(2, 'paused', mockScript);
-      expect(activeBots.getBot(2)?.botInfo.paused).toBe(true);
-
-      activeBots.updateBotStatus(2, 'resumed', mockScript);
-      expect(activeBots.getBot(2)?.botInfo.paused).toBe(false);
-    });
-
-    it('updateBotStatus ignores updates from mismatched script', () => {
-      const botInfo: any = { botId: 3, username: 'Bot3', status: 'online' };
-      activeBots.addBot(botInfo, mockScript);
-
-      const wrongScript: any = {
-        id: 'wrong-script',
-        runtimeProfileId: 1,
-        runtimeScriptId: 2,
-      };
-      activeBots.updateBotStatus(3, 'paused', wrongScript);
+      activeBots.updateBotStatus(3, 'paused', scriptB);
       expect(activeBots.getBot(3)?.botInfo.paused).toBeFalsy();
+
+      activeBots.updateBotStatus(3, 'paused', scriptA);
+      expect(activeBots.getBot(3)?.botInfo.paused).toBe(true);
+
+      activeBots.updateBotStatus(3, 'resumed', scriptB);
+      expect(activeBots.getBot(3)?.botInfo.paused).toBe(true);
     });
 
-    it('removeBot removes bot and emits bot-ended', () => {
-      const botEndedSpy = jest.fn();
-      activeBots.on('bot-ended', botEndedSpy);
-
-      const botInfo: any = { botId: 4, username: 'Bot4', status: 'online' };
-      activeBots.addBot(botInfo, mockScript);
-      activeBots.removeBot({ botId: 4 });
-
-      expect(activeBots.getBot(4)).toBeNull();
-      expect(botEndedSpy).toHaveBeenCalled();
-    });
-
-    it('removeBotByScript removes all bots owned by that script', () => {
-      const scriptA: any = { id: 's-A', runtimeProfileId: 1, runtimeScriptId: 10 };
-      const scriptB: any = { id: 's-B', runtimeProfileId: 1, runtimeScriptId: 11 };
-
+    it('removeBotByScript removes only bots owned by that script', () => {
       activeBots.addBot({ botId: 10, username: 'A1', status: 'online' } as any, scriptA);
       activeBots.addBot({ botId: 11, username: 'A2', status: 'online' } as any, scriptA);
       activeBots.addBot({ botId: 12, username: 'B1', status: 'online' } as any, scriptB);
@@ -191,59 +117,26 @@ describe('ActiveBots_', () => {
       expect(activeBots.getBot(11)).toBeNull();
       expect(activeBots.getBot(12)).toBeDefined();
     });
-  });
 
-  describe('minecraft bot integration', () => {
-    it('upserts and removes Minecraft bots with negative IDs', () => {
-      activeBots.upsertMinecraftBot({
-        clientId: 'client-abc',
-        username: 'SteveMC',
-        status: 'online',
-      });
+    it('cancelBotJoinRequestsByScript cancels only requests for the targeted script', async () => {
+      // First bot granted immediately; subsequent bots queued.
+      activeBots.waitForBotJoinRequest(100, scriptA, false);
+      const reqA1 = activeBots.waitForBotJoinRequest(101, scriptA, false);
+      const reqB1 = activeBots.waitForBotJoinRequest(102, scriptB, false);
+      const reqA2 = activeBots.waitForBotJoinRequest(103, scriptA, false);
 
-      const bots = activeBots.toArray();
-      const mcBot = bots.find((b: any) => b.username === 'SteveMC');
-      expect(mcBot).toBeDefined();
-      expect(mcBot.botId).toBeLessThan(0);
-      expect(mcBot.origin).toBe('minecraft');
+      activeBots.cancelBotJoinRequestsByScript(scriptA);
 
-      activeBots.removeMinecraftBot('client-abc');
-      const updated = activeBots.toArray();
-      expect(updated.find((b: any) => b.username === 'SteveMC')).toBeUndefined();
+      await expect(reqA1).resolves.toEqual({ cancelled: true });
+      await expect(reqA2).resolves.toEqual({ cancelled: true });
+
+      // Script B's request remains queued until explicitly cancelled.
+      activeBots.cancelBotJoinRequest(102);
+      await expect(reqB1).resolves.toEqual({ cancelled: true });
     });
   });
 
   describe('join queue scheduling', () => {
-    it('cancels join requests cleanly', async () => {
-      const script: any = { id: 's-queue', runtimeProfileId: 1, runtimeScriptId: 1 };
-      // First bot is granted immediately
-      const firstJoin = activeBots.waitForBotJoinRequest(98, script, false);
-      // Second bot waits for join delay
-      const secondJoin = activeBots.waitForBotJoinRequest(99, script, false);
-
-      activeBots.cancelBotJoinRequest(99);
-      const resFirst = await firstJoin;
-      const resSecond = await secondJoin;
-      expect(resFirst).toEqual({ cancelled: false });
-      expect(resSecond).toEqual({ cancelled: true });
-    });
-
-    it('cancels join requests by script', async () => {
-      const script: any = { id: 's-cancel-all', runtimeProfileId: 1, runtimeScriptId: 1 };
-      // First bot granted immediately
-      activeBots.waitForBotJoinRequest(100, script, false);
-      // Next bots queued
-      const join1 = activeBots.waitForBotJoinRequest(101, script, false);
-      const join2 = activeBots.waitForBotJoinRequest(102, script, false);
-
-      activeBots.cancelBotJoinRequestsByScript(script);
-
-      const res1 = await join1;
-      const res2 = await join2;
-      expect(res1.cancelled).toBe(true);
-      expect(res2.cancelled).toBe(true);
-    });
-
     it('joinBotNow grants a queued join immediately and re-times the rest', async () => {
       jest.useFakeTimers();
       try {

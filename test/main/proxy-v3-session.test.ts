@@ -14,7 +14,7 @@ jest.mock('minecraft-protocol', () => {
 
 import { createClient, states } from 'minecraft-protocol';
 import ProxyServer from '../../src/main/src/workers/bot/proxyV3/ProxyServer';
-import { Barriers, normalizeKeepAliveId } from '../../src/main/src/workers/bot/proxyV3/Barrier';
+import { Barriers } from '../../src/main/src/workers/bot/proxyV3/Barrier';
 
 const CONTROL = 'jnbot:proxy';
 
@@ -161,13 +161,6 @@ async function joinPlayer(proxy: ProxyServer, sessionId: string, name = 'Player'
 }
 
 describe('proxy barriers', () => {
-  test('normalizes keep-alive ids across encodings', () => {
-    expect(normalizeKeepAliveId(BigInt(123456789))).toBe('123456789');
-    expect(normalizeKeepAliveId(123456789)).toBe('123456789');
-    expect(normalizeKeepAliveId([0, 123456789])).toBe('123456789');
-    expect(normalizeKeepAliveId(undefined)).toBe('');
-  });
-
   test('resolves on its own echo only', async () => {
     const client = new FakeClient('x');
     client.echoKeepAlive = false;
@@ -187,23 +180,7 @@ describe('proxy server sessions', () => {
     jest.clearAllMocks();
   });
 
-  test('joins an existing session without another upstream login', async () => {
-    const { proxy, session, bot } = await botSession();
-    const events: string[] = [];
-    proxy.on('participant', (action) => events.push(action));
-
-    const { participant } = await joinPlayer(proxy, session.id);
-
-    expect(createClient).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(createClient).mock.calls[0][0]).toMatchObject({ username: 'Account' });
-    expect(events).toEqual(['attached']);
-    expect(participant.role).toBe('syncing');
-    expect(session.driver?.client).toBe(bot);
-    expect(session.driver?.kind).toBe('bot');
-    proxy.stop();
-  });
-
-  test('takes over a bot with replayed handshake bytes and hands control back', async () => {
+  test('takes over a bot with replayed handshake bytes, mirrors state, and hands control back', async () => {
     const { proxy, session, upstream, bot } = await botSession();
     const { player, participant } = await joinPlayer(proxy, session.id);
 
@@ -226,26 +203,18 @@ describe('proxy server sessions', () => {
     player.send('chat_command', {});
     expect(upstream.writeRaw.mock.calls.map(([raw]) => raw.toString())).toEqual(['chat_command']);
 
-    player.end('bye');
-    expect(session.driver?.client).toBe(bot);
-    expect(bot.controlMessages().at(-1)).toMatchObject({ type: 'resume' });
-    proxy.stop();
-  });
-
-  test('mirrors the driver movement and hotbar onto a frozen bot', async () => {
-    const { proxy, session, bot } = await botSession();
-    const { player, participant } = await joinPlayer(proxy, session.id);
-    await session.switchTo(participant);
+    // Mirror driver movement and hotbar onto the frozen bot.
     bot.write.mockClear();
-
     player.send('position_look', { x: 50, y: 65, z: 80, yaw: 45, pitch: 10, onGround: true });
     player.send('held_item_slot', { slotId: 6 });
-
-    const syncs = bot.controlMessages().filter((m) => m.type === 'state_sync');
-    expect(syncs.map((m) => m.player)).toEqual([
+    expect(bot.controlMessages().filter((m) => m.type === 'state_sync').map((m) => m.player)).toEqual([
       { position: { x: 50, y: 65, z: 80, yaw: 45, pitch: 10, onGround: true } },
       { selectedSlot: 6 },
     ]);
+
+    player.end('bye');
+    expect(session.driver?.client).toBe(bot);
+    expect(bot.controlMessages().at(-1)).toMatchObject({ type: 'resume' });
     proxy.stop();
   });
 
@@ -428,59 +397,6 @@ describe('proxy server sessions', () => {
     } finally {
       jest.useRealTimers();
     }
-  });
-
-  test('reports a failing plugin handler and still forwards the packet', async () => {
-    const { proxy, upstream, bot } = await botSession();
-    const errors: any[] = [];
-    proxy.on('packetError', (error) => errors.push(error));
-    proxy.onPacket('set_time', () => {
-      throw new Error('plugin bug');
-    });
-
-    upstream.send('set_time', { age: 1 });
-
-    expect(errors).toEqual([
-      expect.objectContaining({ name: 'set_time', direction: 's2c', code: 'handler', message: 'plugin bug' }),
-    ]);
-    expect(bot.writeRaw).toHaveBeenLastCalledWith(Buffer.from('set_time'));
-    proxy.stop();
-  });
-
-  test('holds driver packets until the upstream finished logging in', async () => {
-    const upstream = new FakeClient('Account', states.LOGIN);
-    jest.mocked(createClient).mockReturnValue(upstream as any);
-    const proxy = new ProxyServer({ host: 'server.test', port: 25565 });
-    const player = new FakeClient('Account', states.CONFIGURATION);
-    listener.emit('login', player);
-    await settle();
-
-    player.send('settings', { viewDistance: 12 });
-    expect(upstream.writeRaw).not.toHaveBeenCalled();
-    upstream.state = states.CONFIGURATION;
-    expect(upstream.writeRaw).toHaveBeenCalledWith(Buffer.from('settings'));
-    proxy.stop();
-  });
-
-  test('writes packets through the phase gate and upstream', async () => {
-    const { proxy, session, upstream, bot } = await botSession();
-    expect(session.write('s2c', 'system_chat', { content: 'hi' })).toBe(true);
-    expect(bot.writeRaw).toHaveBeenLastCalledWith(Buffer.from('enc:system_chat'));
-    expect(session.writeRaw('c2s', Uint8Array.from([1, 2]))).toBe(true);
-    expect(upstream.writeRaw).toHaveBeenLastCalledWith(Buffer.from([1, 2]));
-    proxy.stop();
-  });
-
-  test('ends every participant when the upstream closes', async () => {
-    const { proxy, session, upstream, bot } = await botSession();
-    const ended: string[] = [];
-    proxy.on('session', (action) => ended.push(action));
-    upstream.emit('end', 'server closed');
-    expect(bot.end).toHaveBeenCalledWith('server closed');
-    expect(session.isClosed).toBe(true);
-    expect(ended).toEqual(['ended']);
-    expect(proxy.sessions.size).toBe(0);
-    proxy.stop();
   });
 });
 

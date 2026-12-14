@@ -1,10 +1,10 @@
 import path from 'node:path';
 import StorageModule from '../../storage/Storage';
-import { ModFile, ModpackIndex, ModSettings } from './MinecraftLauncherTypes';
+import type { ModFile, ModpackIndex, ModSettings } from './MinecraftLauncherTypes';
 import fs from 'fs/promises';
 import AdmZip from 'adm-zip';
 import Modrinth from './Modrinth';
-import { ModpackInfo, ModInfo, ModList } from '../../../types';
+import type { ModpackInfo, ModInfo, ModList } from '../../../types';
 
 class ModHandler {
   public readonly modDirectoryPath: string;
@@ -22,62 +22,16 @@ class ModHandler {
     );
   }
 
-  public activateMod(modId: string, mcVersion: string) {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    if (!this.isModActive(modId, mcVersion)) {
-      this.settings.active[mcVersion].mods.push(modId);
-      this.saveSettings(mcVersion);
-    } else {
-      console.log('Mod already active');
-    }
-  }
-
-  public activateModPack(modPackId: string, mcVersion: string) {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    if (!this.isModPackActive(modPackId, mcVersion)) {
-      this.settings.active[mcVersion].modPacks.push(modPackId);
-      this.saveSettings(mcVersion);
-    } else {
-      console.log('Modpack already active');
-    }
-  }
-
-  public deactivateMod(modId: string, mcVersion: string) {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    const matchingModIds = new Set([modId]);
-    for (const [id, mod] of Object.entries(this.settings.mods[mcVersion] || {})) {
-      if (id === modId || mod.projectId === modId) {
-        matchingModIds.add(id);
-        if (mod.projectId) matchingModIds.add(mod.projectId);
-      }
-    }
-    this.settings.active[mcVersion].mods = this.settings.active[
-      mcVersion
-    ].mods.filter((id) => !matchingModIds.has(id));
-  }
-
-  public deactivateModPack(modPackId: string, mcVersion: string) {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    const matchingModPackIds = new Set([modPackId]);
-    for (const [id, pack] of Object.entries(this.settings.modpacks[mcVersion] || {})) {
-      if (id === modPackId || pack.projectId === modPackId) {
-        matchingModPackIds.add(id);
-        if (pack.projectId) matchingModPackIds.add(pack.projectId);
-      }
-    }
-    this.settings.active[mcVersion].modPacks = this.settings.active[
-      mcVersion
-    ].modPacks.filter((id) => !matchingModPackIds.has(id));
-  }
-
-  public isModActive(modId: string, mcVersion: string): boolean {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    return this.settings.active[mcVersion].mods.includes(modId);
-  }
-
-  public isModPackActive(modPackId: string, mcVersion: string): boolean {
-    this.settings.active[mcVersion] ??= { mods: [], modPacks: [] };
-    return this.settings.active[mcVersion].modPacks.includes(modPackId);
+  /**
+   * Hands out the pre-installation per-version active lists once, so they can
+   * move onto installations, and forgets them.
+   */
+  public takeLegacyActive(): ModSettings['active'] {
+    const active = this.settings.active;
+    if (!active) return undefined;
+    delete this.settings.active;
+    this.saveSettings();
+    return active;
   }
 
   public async loadMod(modId: string, mcVersion: string): Promise<ModInfo> {
@@ -98,33 +52,22 @@ class ModHandler {
     };
   }
 
-  public async loadAllActiveMods(mcVersion: string): Promise<string[]> {
-    const active = this.settings.active[mcVersion] ?? {
-      mods: [],
-      modPacks: [],
-    };
-
-    let activeMods = new Set<string>();
-    let [loadedMods, loadedModPacks] = await Promise.all([
+  /** Installs the given mods and modpacks and returns every jar to load. */
+  public async loadMods(
+    mcVersion: string,
+    active: { mods: string[]; modPacks: string[] },
+  ): Promise<string[]> {
+    const [loadedMods, loadedModPacks] = await Promise.all([
       Promise.all(active.mods.map((m) => this.loadMod(m, mcVersion))),
       Promise.all(active.modPacks.map((mp) => this.loadModPack(mp, mcVersion))),
-    ]); // ensure all mods are installed
+    ]);
 
-    loadedMods.forEach((mod) => activeMods.add(mod.file.filename));
-    loadedModPacks.forEach((modPack) => {
-      modPack.modInfoList.forEach((mod) => activeMods.add(mod.file.filename));
-    });
+    const files = new Set(loadedMods.map((mod) => mod.file.filename));
+    for (const modPack of loadedModPacks)
+      for (const mod of modPack.modInfoList) files.add(mod.file.filename);
 
-    // for (const modPackId of active.modPacks) {
-    //   const modPack = this.settings.modpacks[modPackId];
-    //   if (modPack) {
-    //     const mods = await this.getModsFromModPack(modPackId, mcVersion);
-    //     mods.forEach((mod) => activeMods.add(mod.path));
-    //   }
-    // }
-
-    return Array.from(activeMods).map((modFile) =>
-      path.join(this.modDirectoryPath, mcVersion, modFile),
+    return [...files].map((file) =>
+      path.join(this.modDirectoryPath, mcVersion, file),
     );
   }
 
@@ -253,137 +196,58 @@ class ModHandler {
   private addMod(modInfo: ModInfo) {
     this.settings.mods[modInfo.mcVersion] ??= {};
     this.settings.mods[modInfo.mcVersion][modInfo.id] = modInfo;
-    this.saveSettings(modInfo.mcVersion);
+    this.saveSettings();
   }
 
   private addModPack(modpackInfo: ModpackInfo) {
     this.settings.modpacks[modpackInfo.mcVersion] ??= {};
     this.settings.modpacks[modpackInfo.mcVersion][modpackInfo.id] = modpackInfo;
-    this.saveSettings(modpackInfo.mcVersion);
+    this.saveSettings();
   }
 
-  public async addModPackByProjectId(projectId: string, mcVersion: string, loader: string) {
-    const modpack = await this.modpackProjectIdToModInfo(
-      projectId,
-      mcVersion,
-      loader,
-    ).catch(() => null);
-    if (modpack) {
-      this.activateModPack(modpack.id, mcVersion);
-    } else {
-      console.warn('Failed to add modpack with project id ', projectId);
-    }
+  /** Fetches (and caches) a mod or modpack by Modrinth project or version id and returns its id. */
+  public async resolve(params: {
+    modId: string;
+    type: 'mod' | 'modpack';
+    isProject: boolean;
+    mcVersion: string;
+    loader: string;
+  }): Promise<string> {
+    const { modId, mcVersion, loader } = params;
+    const info =
+      params.type === 'modpack'
+        ? params.isProject
+          ? await this.modpackProjectIdToModInfo(modId, mcVersion, loader)
+          : await this.modpackIdToModInfo(modId, mcVersion)
+        : params.isProject
+          ? await this.modProjectIdToModInfo(modId, mcVersion, loader)
+          : await this.modIdToModInfo(modId, mcVersion);
+    return info.id;
   }
 
-  public async removeModPackByProjectId(projectId: string, mcVersion: string, loader: string) {
-    const installed = Object.values(this.settings.modpacks[mcVersion] || {}).find(
-      (m) => m.projectId === projectId || m.id === projectId,
-    );
-    if (installed) {
-      await this.removeModPack(installed.id, mcVersion);
-      return;
-    }
-    const client = await Modrinth.fromProjectId(projectId, mcVersion, [loader]).catch(() => null);
-    if (client) {
-      const modpack = client.toModPackInfo();
-      await this.removeModPack(modpack.id, mcVersion);
-    } else {
-      console.warn('Failed to remove modpack with project id ', projectId);
-    }
+  /** Cached mod or modpack info by id. */
+  public info(id: string, type: 'mod' | 'modpack', mcVersion: string) {
+    return (type === 'modpack' ? this.settings.modpacks : this.settings.mods)[mcVersion]?.[id];
   }
 
-  public async addModByProjectId(projectId: string, mcVersion: string, loader: string) {
-    const modInfo = await this.modProjectIdToModInfo(
-      projectId,
-      mcVersion,
-      loader,
-    ).catch(() => null);
-    if (modInfo) {
-      this.activateMod(modInfo.id, mcVersion);
-    } else {
-      console.warn('Failed to add mod with project id ', projectId);
-    }
-  }
-
-  public async removeModByProjectId(projectId: string, mcVersion: string, loader: string) {
-    const installed = Object.values(this.settings.mods[mcVersion] || {}).find(
-      (m) => m.projectId === projectId || m.id === projectId,
-    );
-    if (installed) {
-      await this.removeMod(installed.id, mcVersion);
-      return;
-    }
-    const client = await Modrinth.fromProjectId(projectId, mcVersion, [loader]).catch(() => null);
-    if (client) {
-      const modInfo = client.toModInfo();
-      await this.removeMod(modInfo.id, mcVersion);
-    } else {
-      console.warn('Failed to remove mod with project id ', projectId);
-    }
-  }
-
-  public async addModById(modId: string, mcVersion: string) {
-    const modInfo = await this.modIdToModInfo(modId, mcVersion).catch(
-      () => null,
-    );
-    if (modInfo) {
-      this.activateMod(modId, mcVersion);
-    } else {
-      console.warn('Failed to add mod with id ', modId);
-    }
-  }
-
-  public async addModPackById(modPackId: string, mcVersion: string) {
-    const modpack = await this.modpackIdToModInfo(modPackId, mcVersion).catch(
-      () => null,
-    );
-    if (modpack) {
-      this.activateModPack(modPackId, mcVersion);
-    } else {
-      console.warn('Failed to add modpack with id ', modPackId);
-    }
-  }
-
-  public async removeMod(modId: string, mcVersion: string) {
-    this.settings.mods[mcVersion] ??= {};
-    this.deactivateMod(modId, mcVersion);
-    if (this.settings.mods[mcVersion][modId]) {
-      await fs
-        .unlink(
-          path.join(
-            this.modDirectoryPath,
-            mcVersion,
-            this.settings.mods[mcVersion][modId].file.filename,
-          ),
-        )
-        .catch(() => null);
-      delete this.settings.mods[mcVersion][modId];
-    }
-    this.saveSettings(mcVersion);
-  }
-
-  public async removeModPack(modPackId: string, mcVersion: string) {
-    this.settings.modpacks[mcVersion] ??= {};
-    this.deactivateModPack(modPackId, mcVersion);
-    if (this.settings.modpacks[mcVersion][modPackId]) {
-      await fs
-        .rm(path.join(this.modPackPath, mcVersion, modPackId), {
-          recursive: true,
-          force: true,
-        })
-        .catch(() => null);
-
-      delete this.settings.modpacks[mcVersion][modPackId];
-    }
-    this.saveSettings(mcVersion);
+  /** Ids of cached mods or modpacks that are `idOrProject` or one of its versions. */
+  public matchingIds(
+    idOrProject: string,
+    type: 'mod' | 'modpack',
+    mcVersion: string,
+  ): Set<string> {
+    const cached =
+      type === 'modpack'
+        ? this.settings.modpacks[mcVersion]
+        : this.settings.mods[mcVersion];
+    const ids = new Set([idOrProject]);
+    for (const info of Object.values(cached ?? {}))
+      if (info.projectId === idOrProject) ids.add(info.id);
+    return ids;
   }
 
   private generateModSettings(): ModSettings {
-    return {
-      active: {},
-      modpacks: {},
-      mods: {},
-    };
+    return { modpacks: {}, mods: {} };
   }
 
   public async modpackIdToModInfo(
@@ -462,23 +326,25 @@ class ModHandler {
     return this.modIdToModInfo(modId, mcVersion);
   }
 
-  public getModList(mcVersion: string): ModList {
-    const mods = Object.values(this.settings.mods[mcVersion] || {});
-    const modpacks = Object.values(this.settings.modpacks[mcVersion] || {});
-    const activeMods = this.settings.active[mcVersion]?.mods || [];
-    const activeModPacks = this.settings.active[mcVersion]?.modPacks || [];
-    return { mods, modpacks, activeMods, activeModPacks, mcVersion };
+  public getModList(
+    mcVersion: string,
+    active: { mods: string[]; modPacks: string[] },
+  ): ModList {
+    return {
+      mods: Object.values(this.settings.mods[mcVersion] || {}),
+      modpacks: Object.values(this.settings.modpacks[mcVersion] || {}),
+      activeMods: active.mods,
+      activeModPacks: active.modPacks,
+      mcVersion,
+    };
   }
 
   get settings() {
     return this.modSettings.get();
   }
 
-  private saveSettings(mcVersion?: string) {
+  private saveSettings() {
     this.modSettings.requestSave();
-    if (mcVersion) {
-      global.send('LAUNCHER_MODS', this.getModList(mcVersion));
-    }
   }
 }
 

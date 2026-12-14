@@ -1,4 +1,5 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import type { FC } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AutoComplete, Flex, Segmented, Select, theme } from 'antd';
 import type { MacroInfo } from 'main/src/types';
 import type { UiLogMessage, UiPreviewSource, UiSurface } from 'common/uiExtension';

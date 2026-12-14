@@ -1,4 +1,5 @@
-import { FC, useState } from 'react';
+import type { FC } from 'react';
+import { useState } from 'react';
 import { Card as AntCard, Collapse as AntCollapse, Divider as AntDivider, Flex, Tabs as AntTabs, theme } from 'antd';
 import { elementProp, type UiPropValue } from 'common/uiExtension';
 import { Children, NodeView, useHandler, type UiComponentProps } from '../UiView';

@@ -7,10 +7,10 @@
  *  - `chat` (<= 1.18): message includes the leading slash.
  *  - `chat_command` / `chat_command_signed` (1.19+): `command` field, no slash.
  */
-import { PacketContext } from '../PacketPipeline';
+import type { PacketContext } from '../PacketPipeline';
 import type { Session } from '../Session';
 import type { Participant } from '../Participant';
-import { Plugin, ICommand } from './Plugin';
+import type { Plugin, ICommand } from './Plugin';
 import { CorePlugin } from './Core';
 import { DebugPlugin } from './Recorder';
 

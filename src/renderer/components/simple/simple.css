@@ -1,0 +1,98 @@
+/* Simple mode's feel: buttons with a ledge that sink when pressed, sheets that rise in. Colours come from theme tokens inline. */
+.sp-press {
+  transition: transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 90ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 120ms ease-out, filter 120ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+.sp-press:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.sp-press:active:not(:disabled) {
+  transform: translateY(var(--sp-ledge, 3px));
+  box-shadow: none !important;
+}
+.sp-press:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+.sp-press:disabled {
+  cursor: not-allowed;
+  filter: saturate(0.4);
+  opacity: 0.6;
+}
+
+.sp-rise {
+  animation: sp-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sp-fade {
+  animation: sp-fade 160ms ease-out both;
+}
+@keyframes sp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes sp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Webkit pseudo-elements rather than scrollbar-color: that falls back to macOS overlay
+   scrollbars, which stay hidden until you scroll, so a sideways row looked like it ended. */
+.sp-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--sp-thumb);
+}
+.sp-scroll::-webkit-scrollbar-track-piece,
+.sp-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.sp-skin {
+  image-rendering: pixelated;
+  user-select: none;
+}
+
+/* The pet breathes: a two-pixel bob that snaps between whole pixels, like the game. */
+.sp-idle {
+  animation: sp-idle 1.6s steps(1, end) infinite alternate;
+}
+@keyframes sp-idle {
+  to {
+    transform: translateY(-2px);
+  }
+}
+
+/* The OS setting or simple mode's own "Less motion" stops all of it. */
+@media (prefers-reduced-motion: reduce) {
+  .sp-press,
+  .sp-rise,
+  .sp-fade,
+  .sp-idle {
+    transition: none;
+    animation: none;
+  }
+}
+.sp-calm .sp-press,
+.sp-calm .sp-rise,
+.sp-calm .sp-fade,
+.sp-calm .sp-idle {
+  transition: none;
+  animation: none;
+}
+
+/* A queued bot's ring fills up until it is its turn; see StatusDot. */
+.sp-ring {
+  animation: sp-ring linear forwards;
+}
+@keyframes sp-ring {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Friendly plugin options: an option's help sits right under its field. */
+.sp-option .ant-form-item {
+  margin-bottom: 4px;
+}

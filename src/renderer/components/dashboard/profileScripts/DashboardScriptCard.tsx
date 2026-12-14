@@ -1,4 +1,5 @@
-import { FC, useState } from 'react';
+import type { FC } from 'react';
+import { useState } from 'react';
 import { Button, Card, Skeleton, Tooltip, Typography } from 'antd';
 import { SettingOutlined } from '@ant-design/icons';
 import type { ProfileScript } from '../../../../common/profileScripts';
@@ -9,6 +10,7 @@ import { useResolvedScript } from './useResolvedScript';
 import { usePanelContext } from '../../other/botSideBar/SidePanelContextProvider';
 import { isPluginDisallowed } from '../../../../common/profiles';
 import RunningControls from '../../macros/RunningControls';
+import ScriptArt from '../../general/ScriptArt';
 
 interface Props {
   script: ProfileScript;
@@ -90,15 +92,9 @@ const DashboardScriptCard: FC<Props> = ({ script, infoOverride }) => {
         },
       }}
     >
-      <div
-        className="script-card-image"
-        style={{
-          backgroundImage: info?.banner ? `url(${info.banner})` : undefined,
-          backgroundColor: info?.banner
-            ? undefined
-            : info?.theme?.primaryColor ?? '#1a1a1a',
-        }}
-      />
+      <div className="script-card-image" style={{ backgroundImage: info?.banner ? `url(${info.banner})` : undefined }}>
+        {!info?.banner && info && <ScriptArt name={info.name} cover />}
+      </div>
 
       <div className="script-card-overlay">
         {resolved.loading ? (

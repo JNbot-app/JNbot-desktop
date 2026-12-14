@@ -1,6 +1,7 @@
 import { Select as AntSelect, Form, AutoComplete } from 'antd';
-import { FC, memo } from 'react';
-import {
+import type { FC } from 'react';
+import { memo } from 'react';
+import type {
   ScriptSettingProps,
   ScriptSettingsProps_Select,
 } from '../ScriptSettingsProps.d';

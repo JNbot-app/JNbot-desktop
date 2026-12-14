@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import type { MacroInfo } from 'main/src/types';
 import DashboardScriptCard from './DashboardScriptCard';
 

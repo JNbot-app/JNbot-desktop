@@ -1,9 +1,10 @@
 import { useState, useLayoutEffect, useEffect, useRef, Fragment } from 'react';
 import { theme as antTheme } from 'antd';
-import ChatBar, { ChatBarHandle } from '../ChatBar';
+import type { ChatBarHandle } from '../ChatBar';
+import ChatBar from '../ChatBar';
 import ChatMessage, { useChatClickHandler } from '../ChatMessage';
 import botActionHandler from '../botActionHandler';
-import { BotInfo, ChatData, ChatLine } from '../types';
+import type { BotInfo, ChatData, ChatLine } from '../types';
 import botEvents from '../../../utils/botEvents';
 import CircularBuffer from '../../../../common/CircularBuffer';
 
@@ -48,7 +49,7 @@ const Chat: React.FC<ChatProps> = ({ selectedBot, small }) => {
         }
         setRerender((r) => r + 1);
       },
-      { throttle: 5 },
+      { throttle: 33 },
     );
     botActionHandler('chatPacket');
     return () => unsub();

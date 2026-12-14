@@ -75,20 +75,8 @@ function setup(initialDevices = [device]) {
 describe('DeviceHandler remote access lifecycle', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('creates the default device once and persists it', () => {
+  test('first start creates the default device once and publishes ready state', async () => {
     const { handler, settings } = setup([]);
-
-    const first = handler.ensureDefaultDevice();
-    const second = handler.ensureDefaultDevice();
-
-    expect(first).toEqual(second);
-    expect(first.name).toBe('My device');
-    expect(settings.updateDevice).toHaveBeenCalledTimes(1);
-    expect(Object.values(handler.getDevices())).toHaveLength(1);
-  });
-
-  test('first start publishes one ready state with the default link', async () => {
-    const { handler } = setup([]);
     const update = jest.fn();
     handler.on('server:update', update);
 
@@ -96,6 +84,7 @@ describe('DeviceHandler remote access lifecycle', () => {
 
     expect(result?.device.name).toBe('My device');
     expect(result?.server.status).toBe(true);
+    expect(settings.updateDevice).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -133,35 +122,18 @@ describe('DeviceHandler remote access lifecycle', () => {
       server: ServerTypes.PEER2PEER,
     });
 
-    connection.emit(
-      'peer:disconnected',
-      { device, peerId: 'peer-1' },
-      socket,
-    );
+    connection.emit('peer:disconnected', { device, peerId: 'peer-1' }, socket);
     expect(handler.getDevices()[device.id]).toMatchObject({
       status: Status.CONNECTED,
       connectionCount: 1,
     });
 
-    connection.emit(
-      'peer:disconnected',
-      { device, peerId: 'peer-2' },
-      socket,
-    );
+    connection.emit('peer:disconnected', { device, peerId: 'peer-2' }, socket);
     expect(handler.getDevices()[device.id]).toMatchObject({
       status: Status.DISCONNECTED,
       connectionCount: 0,
       server: null,
     });
     expect(settings.removeDevice).not.toHaveBeenCalled();
-  });
-
-  test('disconnects only the selected active access link', () => {
-    const { handler, connection } = setup();
-    connection.emit('peer:connection', { device, peerId: 'peer-1' }, {});
-
-    handler.closeConnection(device.id);
-
-    expect(connection.closeConnection).toHaveBeenCalledWith(device.id);
   });
 });

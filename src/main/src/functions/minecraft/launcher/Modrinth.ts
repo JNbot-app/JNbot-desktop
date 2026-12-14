@@ -4,7 +4,7 @@ import type {
   SearchProjectOptions,
   SearchResult,
 } from '@xmcl/modrinth';
-import { ModInfo, ModpackInfo } from '../../../types';
+import type { ModInfo, ModpackInfo } from '../../../types';
 import modrinthApi from './ModrinthApiClient';
 
 class Modrinth {

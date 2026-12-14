@@ -3,7 +3,7 @@ import fs from './storage/portableFs';
 import path from 'path';
 import { app } from 'electron';
 import { portablePath } from './storage/portablePaths';
-import { portableFileChanged } from './storage/PortableWrites';
+import { writeFileAtomic } from './storage/PortableWrites';
 import type { MacroCode, MacroInfo } from '../types';
 import type { PluginSignatureV2 } from '../../../common/pluginSignatures';
 
@@ -232,24 +232,26 @@ export class PluginSecurityStore {
     }
   }
 
-  private static readJson<T>(file: string, fallback: T): T {
+  private readonly jsonCache = new Map<string, unknown>();
+
+  private readJson<T>(file: string, fallback: T): T {
+    if (this.jsonCache.has(file)) {
+      const cached = this.jsonCache.get(file);
+      return cached === undefined ? fallback : (cached as T);
+    }
     try {
-      return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+      this.jsonCache.set(file, parsed);
+      return parsed;
     } catch {
+      this.jsonCache.set(file, undefined);
       return fallback;
     }
   }
 
-  private static writeJson(file: string, value: unknown): void {
-    const temporary = `${file}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
-    fs.renameSync(temporary, file);
-    portableFileChanged(file);
-    try {
-      fs.chmodSync(file, 0o600);
-    } catch {
-      // Windows relies on the user's AppData ACLs.
-    }
+  private writeJson(file: string, value: unknown): void {
+    writeFileAtomic(file, JSON.stringify(value), 0o600);
+    this.jsonCache.set(file, value);
   }
 
   /** The official key pair when this install holds it (maintainer machine). */
@@ -280,7 +282,7 @@ export class PluginSecurityStore {
   }
 
   private readIdentity(): PublisherIdentityFile | null {
-    const stored = PluginSecurityStore.readJson<PublisherIdentityFile | null>(
+    const stored = this.readJson<PublisherIdentityFile | null>(
       this.identityPath,
       null,
     );
@@ -318,7 +320,7 @@ export class PluginSecurityStore {
         .export({ type: 'pkcs8', format: 'pem' })
         .toString(),
     };
-    PluginSecurityStore.writeJson(this.identityPath, created);
+    this.writeJson(this.identityPath, created);
     return created;
   }
 
@@ -348,10 +350,10 @@ export class PluginSecurityStore {
     }
     // The stored file, never the official key, so the name change cannot copy it.
     const identity =
-      PluginSecurityStore.readJson<PublisherIdentityFile | null>(this.identityPath, null) ??
+      this.readJson<PublisherIdentityFile | null>(this.identityPath, null) ??
       this.createIdentity(trimmed);
     if (identity.name !== trimmed) {
-      PluginSecurityStore.writeJson(this.identityPath, {
+      this.writeJson(this.identityPath, {
         ...identity,
         name: trimmed,
       });
@@ -628,9 +630,12 @@ export class PluginSecurityStore {
     ) {
       throw new Error('A valid publisher signature is required');
     }
-    const trusted = PluginSecurityStore.readJson<
-      Record<string, Omit<TrustedPublisher, 'builtIn'>>
-    >(this.trustPath, {});
+    const trusted = {
+      ...this.readJson<Record<string, Omit<TrustedPublisher, 'builtIn'>>>(
+        this.trustPath,
+        {},
+      ),
+    };
     trusted[verification.fingerprint] = {
       fingerprint: verification.fingerprint,
       publicKey: verification.signature.publicKey,
@@ -638,7 +643,7 @@ export class PluginSecurityStore {
       firstSeenName: verification.publisherName,
       trustedAt: Date.now(),
     };
-    PluginSecurityStore.writeJson(this.trustPath, trusted);
+    this.writeJson(this.trustPath, trusted);
   }
 
   listTrustedPublishers(): TrustedPublisher[] {
@@ -654,9 +659,10 @@ export class PluginSecurityStore {
         }) satisfies TrustedPublisher,
     );
     const userAdded = Object.values(
-      PluginSecurityStore.readJson<
-        Record<string, Omit<TrustedPublisher, 'builtIn'>>
-      >(this.trustPath, {}),
+      this.readJson<Record<string, Omit<TrustedPublisher, 'builtIn'>>>(
+        this.trustPath,
+        {},
+      ),
     ).map((publisher) => ({ ...publisher, builtIn: false }));
     return [...builtIn, ...userAdded].sort((a, b) =>
       a.localLabel.localeCompare(b.localLabel),
@@ -670,29 +676,30 @@ export class PluginSecurityStore {
       )
     )
       return;
-    const trusted = PluginSecurityStore.readJson<
+    const current = this.readJson<
       Record<string, Omit<TrustedPublisher, 'builtIn'>>
     >(this.trustPath, {});
-    if (!trusted[fingerprint]) return;
+    if (!current[fingerprint]) return;
+    const trusted = { ...current };
     delete trusted[fingerprint];
-    PluginSecurityStore.writeJson(this.trustPath, trusted);
+    this.writeJson(this.trustPath, trusted);
   }
 
   isPublisherTrusted(fingerprint: string, publicKey: string): boolean {
     if (this.officialPublicKeys.includes(publicKey)) return true;
-    const own = PluginSecurityStore.readJson<PublisherIdentityFile | null>(
+    const own = this.readJson<PublisherIdentityFile | null>(
       this.identityPath,
       null,
     );
     if (own?.publicKey === publicKey) return true;
-    const publisher = PluginSecurityStore.readJson<
+    const publisher = this.readJson<
       Record<string, Omit<TrustedPublisher, 'builtIn'>>
     >(this.trustPath, {})[fingerprint];
     return !!publisher && publisher.publicKey === publicKey;
   }
 
   getProvenance(pluginId: string): PluginProvenance | undefined {
-    const provenance = PluginSecurityStore.readJson<Record<string, PluginProvenance>>(
+    const provenance = this.readJson<Record<string, PluginProvenance>>(
       this.provenancePath,
       {},
     )[pluginId];
@@ -712,16 +719,20 @@ export class PluginSecurityStore {
 
   /** Every stored provenance record, read once (for lookups across plugins). */
   listProvenance(): Record<string, PluginProvenance> {
-    return PluginSecurityStore.readJson<Record<string, PluginProvenance>>(this.provenancePath, {});
+    return {
+      ...this.readJson<Record<string, PluginProvenance>>(this.provenancePath, {}),
+    };
   }
 
   setProvenance(pluginId: string, provenance: PluginProvenance): void {
-    const all = PluginSecurityStore.readJson<Record<string, PluginProvenance>>(
-      this.provenancePath,
-      {},
-    );
-    all[pluginId] = provenance;
-    PluginSecurityStore.writeJson(this.provenancePath, all);
+    const all = {
+      ...this.readJson<Record<string, PluginProvenance>>(
+        this.provenancePath,
+        {},
+      ),
+      [pluginId]: provenance,
+    };
+    this.writeJson(this.provenancePath, all);
   }
 
   markModified(pluginId: string, info: MacroInfo, code: MacroCode): void {
@@ -729,22 +740,23 @@ export class PluginSecurityStore {
     if (!current || current.status === 'local') return;
     const contentDigest = pluginContentDigest(info, code);
     if (contentDigest === current.contentDigest) return;
+    const { signature: _omit, ...rest } = current;
     this.setProvenance(pluginId, {
-      ...current,
+      ...rest,
       status: 'modified',
-      signature: undefined,
       contentDigest,
     });
   }
 
   deleteProvenance(pluginId: string): void {
-    const all = PluginSecurityStore.readJson<Record<string, PluginProvenance>>(
+    const current = this.readJson<Record<string, PluginProvenance>>(
       this.provenancePath,
       {},
     );
-    if (!all[pluginId]) return;
+    if (!current[pluginId]) return;
+    const all = { ...current };
     delete all[pluginId];
-    PluginSecurityStore.writeJson(this.provenancePath, all);
+    this.writeJson(this.provenancePath, all);
   }
 }
 

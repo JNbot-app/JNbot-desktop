@@ -38,8 +38,6 @@ export const minecraftAuthHash = (username: string) =>
     .digest('hex')
     .substr(0, 6);
 
-export type InstanceModLoader = 'vanilla' | 'fabric';
-
 export const getModsPath = (gamePath: string) => path.join(gamePath, 'mods');
 
 const md5 = (value: string) => crypto.createHash('md5').update(value, 'utf8').digest();

@@ -1,9 +1,11 @@
 import { parentPort } from 'worker_threads';
-import {
+import type {
   Address,
   EndpointTransport,
-  Messenger,
   TransportFrame,
+} from '../../../../common/messaging';
+import {
+  Messenger
 } from '../../../../common/messaging';
 
 class WorkerThreadTransport implements EndpointTransport {

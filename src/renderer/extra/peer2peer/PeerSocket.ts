@@ -1,5 +1,5 @@
 import WebRTC_client from '../../../common/WebRTC_client';
-import { Address, EndpointTransport, TransportFrame } from '../../../common/messaging';
+import type { Address, EndpointTransport, TransportFrame } from '../../../common/messaging';
 import MessengerSocket from './MessengerSocket';
 
 class PeerMessengerTransport implements EndpointTransport {

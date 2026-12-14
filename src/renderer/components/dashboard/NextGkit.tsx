@@ -1,5 +1,5 @@
 import { MdRedeem } from 'react-icons/md';
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Progress, theme } from 'antd';
 import type { Reminder } from '../../../common/cooldowns';
 import StatCard from './StatCard';

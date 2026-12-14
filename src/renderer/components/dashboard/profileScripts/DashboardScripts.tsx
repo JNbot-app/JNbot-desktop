@@ -1,4 +1,5 @@
-import { FC, useMemo, useRef } from 'react';
+import type { FC } from 'react';
+import { useMemo, useRef } from 'react';
 import {
   useSettingsStore,
   selectJNDataByServer,

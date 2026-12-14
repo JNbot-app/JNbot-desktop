@@ -6,7 +6,7 @@ import {
 import { runJS } from '../../compiler/jsRuntime';
 import defaultActionRunner from '../../scripts/defaultActionRunner';
 import RecipeCompiler from './RecipeCompiler';
-import RecipeExecutionError from './RecipeExecutionError';
+import type RecipeExecutionError from './RecipeExecutionError';
 import RecipeRuntime from './RecipeRuntime';
 import { resolvePluginOptions } from './resolvePluginOptions';
 import { withPreset } from '../../../../../common/pluginPresets';
@@ -40,18 +40,27 @@ async function runner(args: RunnerArgs, callOptions?: JSCallOptions) {
   return runRecipe(args.components, args.macroInfo, args.optionOverrides);
 }
 
+/** Runs an action once per selected alt, each run as `main(bot, settings, args)`. */
+function runOnEveryAlt(
+  args: RunnerArgs,
+  scriptOptions: Record<string, any>,
+  actionArgs: any[] = [],
+) {
+  void defaultActionRunner(args.macroInfo, scriptOptions, (bot) =>
+    runner(
+      { macroInfo: args.macroInfo, components: args.components, devMode: false, isMacro: false },
+      { runAsAction: true, args: [bot, scriptOptions, actionArgs] },
+    ),
+  );
+}
+
 async function runRecording(args: RunnerArgs, callOptions?: JSCallOptions) {
   const scriptOptions = resolvePluginOptions(
     args.macroInfo,
     args.optionOverrides,
   );
   if (!callOptions?.runAsAction) {
-    defaultActionRunner(
-      args.macroInfo,
-      args.components as AutomationDocument,
-      scriptOptions,
-      callOptions?.args,
-    );
+    runOnEveryAlt(args, scriptOptions, callOptions?.args);
     return;
   }
   const bot = callOptions?.args?.[0];
@@ -81,12 +90,7 @@ async function runJavascript(args: RunnerArgs, callOptions?: JSCallOptions) {
     args.optionOverrides,
   );
   if (args.macroInfo.scriptType === 'action' && !callOptions?.runAsAction) {
-    defaultActionRunner(
-      args.macroInfo,
-      args.components as MacroCodeJavascript,
-      scriptOptions,
-      callOptions?.args,
-    );
+    runOnEveryAlt(args, scriptOptions, callOptions?.args);
     return;
   }
   if (args.macroInfo.scriptType === 'profileUi') {

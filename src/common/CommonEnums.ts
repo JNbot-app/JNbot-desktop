@@ -46,6 +46,7 @@ export enum Themes {
   GOLD = "gold",
   SCULK = "sculk",
   BASALT = "basalt",
+  GRAPHITE = "graphite",
 }
 
 

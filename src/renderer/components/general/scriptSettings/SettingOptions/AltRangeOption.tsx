@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import type { FC } from 'react';
 import { Form, Select, Typography, theme } from 'antd';
 import { CaretRightFilled } from '@ant-design/icons';
 import { useSettingsStore, selectAlts } from '../../../../redux/settings';

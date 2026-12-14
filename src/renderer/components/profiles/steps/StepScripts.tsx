@@ -1,4 +1,5 @@
-import { FC, useState } from 'react';
+import type { FC } from 'react';
+import { useState } from 'react';
 import { Alert, Button, Divider, Empty, Space, Typography, theme } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import type { ProfileScript } from '../../../../common/profileScripts';

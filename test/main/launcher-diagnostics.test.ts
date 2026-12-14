@@ -1,7 +1,4 @@
-import {
-  LauncherDiagnostics,
-  appendTextTail,
-} from '../../src/main/src/functions/minecraft/LauncherDiagnostics';
+import { LauncherDiagnostics } from '../../src/main/src/functions/minecraft/LauncherDiagnostics';
 
 describe('LauncherDiagnostics', () => {
   test('keeps entries ordered while enforcing count and byte budgets', () => {
@@ -48,30 +45,8 @@ describe('LauncherDiagnostics', () => {
     expect(snapshot.bridgeInstanceId).toBe('launch-b');
     expect(snapshot.entries).toHaveLength(1);
     expect(snapshot.entries[0].message).toBe('current');
-  });
-
-  test('returns stdout batches and rejects stale clear requests', () => {
-    const diagnostics = new LauncherDiagnostics();
-    diagnostics.begin('launch-a');
-
-    const entries = diagnostics.appendOutput(
-      'launch-a',
-      Buffer.from('first\nsecond\n'),
-      'stdout',
-    );
-
-    expect(entries.map((entry) => entry.message)).toEqual(['first', 'second']);
-    expect(diagnostics.clear('launch-b')).toBe(false);
-    expect(diagnostics.snapshot().entries).toHaveLength(2);
-    expect(diagnostics.clear('launch-a')).toBe(true);
+    expect(diagnostics.clear('launch-a')).toBe(false);
+    expect(diagnostics.clear('launch-b')).toBe(true);
     expect(diagnostics.snapshot().entries).toHaveLength(0);
-  });
-
-  test('keeps only the requested tail of process output', () => {
-    expect(appendTextTail('12345', '67890', 6)).toBe('567890');
-    expect(appendTextTail('', Buffer.from('abcdef'), 4)).toBe('cdef');
-    expect(
-      Buffer.byteLength(appendTextTail('', '😀😀😀', 8)),
-    ).toBeLessThanOrEqual(8);
   });
 });

@@ -58,9 +58,3 @@ export interface DiscordCommand {
   execute: CommandHandler;
   autocomplete?: AutocompleteHandler;
 }
-
-/** Union of the component interactions the router dispatches on. */
-export type ComponentInteraction =
-  | ButtonInteraction
-  | StringSelectMenuInteraction
-  | ModalSubmitInteraction;

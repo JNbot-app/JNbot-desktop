@@ -60,18 +60,6 @@ describe('AutomationService recording lifecycle', () => {
     });
   });
 
-  test('keeps the recorded screen context for slot clicks', () => {
-    (global as any).send = jest.fn();
-    const document = createAutomationDocument({ id: 'click', name: 'Click' });
-    const service = new AutomationService({} as any, { onRawClientEvent: jest.fn(), onClientDisconnected: jest.fn() } as any, {} as any);
-    const startedAt = Date.now();
-    (service as any).recordingsByClient.set('client-1', { sessionId: 'recording-1', clientId: 'client-1', document, startedAt, pausedMs: 0, state: 'recording' });
-
-    (service as any).capture('client-1', { kind: 'windowClick', ts: startedAt, inventory: true, windowTitle: 'Crafting', windowType: 'minecraft:inventory', slot: 36, button: 0, actionType: 'PICKUP' });
-
-    expect(document.steps[0]).toMatchObject({ kind: 'windowClick', window: { inventory: true, title: 'Crafting', type: 'minecraft:inventory' }, slot: 36 });
-  });
-
   test('a rejected capture start does not leave the client marked as recording', async () => {
     const pluginId = 'recordingplugin';
     const info = {

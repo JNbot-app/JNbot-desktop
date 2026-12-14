@@ -7,9 +7,9 @@ import {
   stopMcBridgeServer,
 } from './bridge';
 import type JnbotMcBridgeServer from './bridge/JnbotMcBridgeServer';
-import MinecraftBridgeEvents from './bridge/MinecraftBridgeEvents';
 import McClient from './bridge/McClient';
-import McClientEventSubscriptions, { McClientEventName } from './bridge/McClientEventSubscriptions';
+import type { McClientEventName } from '../../../../common/mcClientEvents';
+import McClientEventSubscriptions from './bridge/McClientEventSubscriptions';
 import type Script_ from '../Script';
 import type { JnbotMcBridgeEvent } from './bridge/protocol';
 
@@ -30,7 +30,6 @@ class MinecraftBridgeManager {
   private activeBotsForInstance: (
     instanceId?: string,
   ) => ActiveBots_ | undefined;
-  private events: MinecraftBridgeEvents | null;
   private readonly mcClientsById = new Map<string, McClient>();
   private mcBridgeWired = false;
   private mcBridgeIdleStopTimer: NodeJS.Timeout | null = null;
@@ -81,12 +80,10 @@ class MinecraftBridgeManager {
     minecraftInstances: MinecraftInstances,
     minecraftSessions: MinecraftSessions,
     activeBotsForInstance: (instanceId?: string) => ActiveBots_ | undefined,
-    events?: MinecraftBridgeEvents,
   ) {
     this.minecraftInstances = minecraftInstances;
     this.minecraftSessions = minecraftSessions;
     this.activeBotsForInstance = activeBotsForInstance;
-    this.events = events ?? null;
   }
 
   ensureMcBridgeServer(): JnbotMcBridgeServer {
@@ -190,7 +187,6 @@ class MinecraftBridgeManager {
         }
 
         this.mcClientEventSubscriptions.publish(client.clientId, event);
-        this.events?.handle(server, client, event);
       });
     }
 

@@ -18,6 +18,8 @@ const mapEntities = require('./mapEntities');
 const { attachTriggers } = require('./triggers');
 const { attachScreenPrompts } = require('./screenPrompts');
 const { compileTriggerFilter } = require('../../../../common/triggers');
+const { SEED_FINDER_TOPIC, IDLE_SEED_FINDER } = require('../../../../common/seedFinder');
+const { SeedFinder } = require('./seedFinder/SeedFinder');
 
 // Map window radius cap (chunks) and how long one map dump slice may block the worker.
 const MAX_MAP_DISTANCE = 16;
@@ -122,6 +124,38 @@ const inject = (bot) => {
     lastEntities = [];
   });
 
+  // Created when the user starts it (or a script finds the seed): it only reads chunks while it
+  // exists. The hashed seed only comes on login and respawn, so it is kept from the start.
+  let seedFinder = null;
+  let hashedSeed = null;
+  function readHashedSeed(packet) {
+    hashedSeed = (packet.worldState ?? packet).hashedSeed ?? null;
+    seedFinder?.refresh();
+  }
+  bot._client.on('login', readHashedSeed);
+  bot._client.on('respawn', readHashedSeed);
+  function getSeedFinder() {
+    seedFinder ??= new SeedFinder(
+      bot,
+      (state) => bot.messenger?.publish(SEED_FINDER_TOPIC, state),
+      () => hashedSeed,
+      (job) => workerScript.sendAsync('SEED_GPU', job, { timeoutMs: 120_000 }),
+    );
+    return seedFinder;
+  }
+  function closeSeedFinder() {
+    seedFinder?.dispose();
+    seedFinder = null;
+    bot.messenger?.publish(SEED_FINDER_TOPIC, IDLE_SEED_FINDER);
+  }
+  bot.findSeed = (options) => getSeedFinder().find(options);
+  const disposeSeedSubscription = bot.messenger?.onSubscription(SEED_FINDER_TOPIC, () =>
+    bot.messenger.publish(SEED_FINDER_TOPIC, seedFinder?.state ?? IDLE_SEED_FINDER),
+  );
+  const disposeAdditionalSeedSubscription = bot.messenger?.onAdditionalSubscription(SEED_FINDER_TOPIC, (address) =>
+    bot.messenger.publishTo(SEED_FINDER_TOPIC, address, seedFinder?.state ?? IDLE_SEED_FINDER),
+  );
+
   // A window arrives as a burst of slot updates (a /kit menu is ~300), so
   // publish one snapshot per burst; one per slot stalls the bot for 100+ ms.
   let inventoryPublish = null;
@@ -145,6 +179,10 @@ const inject = (bot) => {
     publishInventory();
   });
   bot.inventory.on('updateSlot', publishInventory);
+  // Armor slots (helmet, chestplate, leggings, boots) show on the bot in simple mode.
+  bot.inventory.on('updateSlot', (slot) => {
+    if (slot >= 5 && slot <= 8) infoPacket();
+  });
 
   bot.on('message', chatHandler);
   bot.on('move', moveHandler);
@@ -420,8 +458,9 @@ const inject = (bot) => {
     }
   }
   async function setHotbar(data) {
-    if (!bot?.username || isNaN(data)) return;
-    bot.setQuickBarSlot(data - 1);
+    const slot = Number(data) - 1;
+    if (!bot?.username || !Number.isInteger(slot) || slot < 0 || slot > 8) return;
+    bot.setQuickBarSlot(slot);
   }
 
   function clearSelectedItem() {
@@ -575,6 +614,17 @@ const inject = (bot) => {
       xpProgress: bot.experience?.progress,
       uuid: UID ?? bot.player?.uuid,
       ping: bot.player?.ping ?? 0,
+      held: bot.heldItem?.name,
+      armor: [5, 6, 7, 8].map((slot) => bot.inventory?.slots[slot]?.name ?? null),
+      world: bot.time
+        ? {
+            time: bot.time.timeOfDay,
+            cycle: bot.time.doDaylightCycle !== false,
+            raining: !!bot.isRaining,
+            thunder: (bot.thunderState ?? 0) > 0.5,
+            dimension: bot.game?.dimension,
+          }
+        : undefined,
     };
     bot.messenger?.publish('info', payload);
   }
@@ -948,6 +998,13 @@ const inject = (bot) => {
     return [chunks, positions, bot.entity.position.toArray()];
   }
 
+  /** Block names indexed by this version's block id, for the map's name-keyed texture atlas. */
+  function getMapBlockNames() {
+    const names = [];
+    for (const block of bot.registry.blocksArray) names[block.id] = block.name;
+    return names;
+  }
+
   async function runCode(code) {
     try {
       return await runJsBotCode({ code, bot });
@@ -991,6 +1048,9 @@ const inject = (bot) => {
   bot.on('heldItemChanged', publishInventory);
   bot.once('end', cleanup);
   bot.on('experience', infoPacket);
+  bot.on('heldItemChanged', infoPacket);
+  bot.on('rain', infoPacket);
+  bot.on('game', infoPacket);
   bot.on('physicsTick', publishMovementChange);
 
   function cleanup() {
@@ -1009,6 +1069,9 @@ const inject = (bot) => {
     bot.removeListener('gamemodeChanged', infoPacket);
     bot.removeListener('heldItemChanged', publishInventory);
     bot.removeListener('experience', infoPacket);
+    bot.removeListener('heldItemChanged', infoPacket);
+    bot.removeListener('rain', infoPacket);
+    bot.removeListener('game', infoPacket);
     bot.removeListener('physicsTick', publishMovementChange);
     bot.removeListener('game', resetMapWindow);
     bot.removeListener('game', clearSelectedItem);
@@ -1019,6 +1082,11 @@ const inject = (bot) => {
     disposeEntitySubscription?.();
     disposeAdditionalEntitySubscription?.();
     disposeEntityUnsubscription?.();
+    disposeSeedSubscription?.();
+    disposeAdditionalSeedSubscription?.();
+    seedFinder?.dispose();
+    bot._client.removeListener('login', readHashedSeed);
+    bot._client.removeListener('respawn', readHashedSeed);
     for (const [event, handler] of Object.entries(eventHandlers))
       if (event !== 'end') bot.removeListener(event, handler);
     bot.removeListener('end', cleanup);
@@ -1032,6 +1100,8 @@ const inject = (bot) => {
     closeWindow,
     updateSign: prompts.updateSign,
     dialogAction: prompts.dialogAction,
+    promptClick: prompts.promptClick,
+    promptTextures: prompts.promptTextures,
     closePrompt: prompts.closePrompt,
     renameItem,
     setHotbar,
@@ -1051,10 +1121,17 @@ const inject = (bot) => {
     login,
     triggersPacket: () => triggers.publish(),
     testTrigger: (id) => triggers.test(id),
+    startSeedFinder: () => void getSeedFinder(),
+    findSeed: () => getSeedFinder().find({ wait: false }),
+    stopSeedFinder: () => seedFinder?.stop(),
+    closeSeedFinder,
+    addSeedStructures: (structures) => getSeedFinder().addStructures(structures),
+    removeSeedStructure: (structure) => seedFinder?.removeStructure(structure),
     runScriptAction,
     mcpRunPluginAction,
     sendInventoryPacket,
     getChunkDump,
+    getMapBlockNames,
     runCode,
     runAutomation,
     controlAutomation,

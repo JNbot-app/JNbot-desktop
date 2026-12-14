@@ -13,6 +13,8 @@ import type { ScreenPrompt } from '../../../../../../main/src/workers/workerType
 interface InventoryProps {
   botId: number;
   username?: string;
+  /** Sits flush in its own card instead of nudged into the side panel's padding. */
+  flush?: boolean;
 }
 
 export type WindowItem = {
@@ -37,7 +39,7 @@ export type InventoryData = {
   map: string | null;
 };
 
-const Inventory: React.FC<InventoryProps> = ({ botId, username }) => {
+const Inventory: React.FC<InventoryProps> = ({ botId, username, flush }) => {
   const [inventory, setInventory] = useState<InventoryData | null>(null);
   const { token } = theme.useToken();
   const hoveredSlotRef = useRef<number | null>(null);
@@ -140,7 +142,7 @@ const Inventory: React.FC<InventoryProps> = ({ botId, username }) => {
             border: `1px solid ${token.colorBorderSecondary}`,
             borderRadius: '1rem',
             position: 'relative',
-            left: '-0.25rem',
+            left: flush ? 0 : '-0.25rem',
           }}
         >
           <Spin size="large" />
@@ -171,7 +173,7 @@ const Inventory: React.FC<InventoryProps> = ({ botId, username }) => {
           border: '5px solid',
           borderColor: '#fff #555555 #555555 #fff',
           position: 'relative',
-          left: '-0.25rem',
+          left: flush ? 0 : '-0.25rem',
           minHeight: '500px',
           padding: '0.5rem',
           overflow: 'hidden',
@@ -228,6 +230,7 @@ const Inventory: React.FC<InventoryProps> = ({ botId, username }) => {
               <InventoryRow
                 items={inventory.items}
                 selected={inventory.selected}
+                onUse={inventory.isInventory && !inventory.selectedItem ? () => botEvents.action(botId, 'activateItem') : undefined}
                 br
                 startIndex={inventory.inventoryStart + 27}
                 onHoverSlot={onHoverSlotChange}

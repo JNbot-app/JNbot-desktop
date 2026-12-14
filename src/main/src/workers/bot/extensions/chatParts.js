@@ -156,4 +156,4 @@ function toChatLine(message) {
   };
 }
 
-module.exports = { toChatLine };
+module.exports = { toChatLine, getHover };

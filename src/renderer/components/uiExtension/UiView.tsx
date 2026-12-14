@@ -1,4 +1,5 @@
-import { createContext, FC, useCallback, useContext } from 'react';
+import type { FC } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import { handlerId, type UiElement, type UiNode, type UiPropValue } from 'common/uiExtension';
 import { RENDERERS } from './components';
 

@@ -1,5 +1,5 @@
+import type { ClientEventData } from './SocketEvents';
 import {
-  ClientEventData,
   ClientEvents,
   ServerEvents,
 } from './SocketEvents';

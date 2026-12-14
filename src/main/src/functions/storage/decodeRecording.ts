@@ -1,4 +1,4 @@
-import { createDeserializer, type States } from 'minecraft-protocol';
+import type { createDeserializer as CreateDeserializer, States } from 'minecraft-protocol';
 
 /** Minecraft 64-bit fields decode as BigInt, which JSON.stringify throws on. */
 const jsonSafe = (_key: string, value: unknown) =>
@@ -10,6 +10,9 @@ const jsonSafe = (_key: string, value: unknown) =>
  * as they are; a packet that can't be decoded keeps its bytes, flagged.
  */
 export function decodeRecording(data: string, version: string): string {
+  const { createDeserializer } = require('minecraft-protocol') as {
+    createDeserializer: typeof CreateDeserializer;
+  };
   const parsers = new Map<string, ReturnType<typeof createDeserializer>>();
   const parserFor = (state: string, direction: string) => {
     const key = `${state}:${direction}`;

@@ -65,7 +65,7 @@ function DropboxStorageIndicator() {
       <Badge dot={hasError} status="error" offset={[-2, 2]}>
         <Button
           type="text"
-          shape="circle"
+          size="small"
           aria-label={tooltipTitle}
           icon={
             isSaving ? (

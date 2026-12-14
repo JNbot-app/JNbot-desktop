@@ -1,7 +1,8 @@
 import JnbotMcBridgeServer from './JnbotMcBridgeServer';
-import { proxyServersCommand, startProxy } from './proxyServers';
+import { onProxyServersChanged, proxyServersCommand, startProxy } from './proxyServers';
 
 let instance: JnbotMcBridgeServer | null = null;
+let unsubscribeProxyServers: (() => void) | undefined;
 
 export const getMcBridgeServer = (): JnbotMcBridgeServer | null => instance;
 
@@ -24,6 +25,9 @@ export const startMcBridgeServer = (options?: {
     server.sendCommand(clientId, 'proxy.servers', proxyServersCommand()),
   );
   server.handle('proxy.start', (client) => startProxy(client?.instanceId));
+  unsubscribeProxyServers = onProxyServersChanged(() =>
+    server.broadcastCommand('proxy.servers', proxyServersCommand()),
+  );
   instance = server;
   instance.start();
   return instance;
@@ -31,6 +35,8 @@ export const startMcBridgeServer = (options?: {
 
 export const stopMcBridgeServer = () => {
   if (!instance) return;
+  unsubscribeProxyServers?.();
+  unsubscribeProxyServers = undefined;
   instance.stop();
   instance = null;
 };

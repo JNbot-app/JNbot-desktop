@@ -90,7 +90,7 @@ export function getSettingsSchema(): SettingTab[] {
             section: 'Appearance',
             description: 'Theme of the app',
             type: 'select',
-            default: Themes.BASALT,
+            default: Themes.GRAPHITE,
             options: Object.values(Themes).map((val) => ({
               label: val.charAt(0).toUpperCase() + val.slice(1),
               value: val,
@@ -129,6 +129,16 @@ export function getSettingsSchema(): SettingTab[] {
             default: false,
             description:
               'Prevent your PC from going to sleep while the app is open.',
+          },
+          {
+            name: 'Simple mode',
+            key: 'simpleMode',
+            tab: 'general',
+            section: 'Appearance',
+            type: 'switch',
+            default: false,
+            description:
+              'A simpler, game-like JNbot with only bots, playing, accounts and plugins.',
           },
           {
             name: 'Reduce motion',

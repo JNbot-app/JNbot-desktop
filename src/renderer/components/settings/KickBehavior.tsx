@@ -3,7 +3,7 @@ import { Table, Input, Select, Button, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnType } from 'antd/es/table';
 import { KickBehaviorOptions } from '../../../common/CommonEnums';
-import { KickBehaviorConfig, KickBehaviorRule } from '../../../main/src/types';
+import type { KickBehaviorConfig, KickBehaviorRule } from '../../../main/src/types';
 
 const { Text } = Typography;
 

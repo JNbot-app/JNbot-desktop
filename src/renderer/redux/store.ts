@@ -15,14 +15,16 @@ import type {
   JNbotServerStatus,
   UpdateData,
   MacroInfo,
-  LaunchMinecraftOptions,
 } from '../../main/src/types';
 import { UpdateState } from '../../common/CommonEnums';
-import { CustomProfile } from '../../common/profiles';
+import type { CustomProfile } from '../../common/profiles';
 import type { RemoteAccessCapabilities } from '../../common/clientPermissions';
 import type { ProxyInfo as SharedProxyInfo } from '../../common/types/proxyApi';
 import type { NotificationButton } from '../../common/mobileClientContract';
 import { STATIC_JNDATA } from '../../common/jndata';
+import { defaultLauncherSettings, type LauncherSettings } from '../../common/launcher';
+import { getSelectedProfileKey } from './profileSelection';
+import { loadStartupSnapshot, saveStartupSnapshot } from './startupSnapshot';
 
 // Store State Types
 export interface NotificationType {
@@ -60,7 +62,7 @@ export interface SettingsState {
   sharedAlts: Alt[];
   /** Local plugin-library metadata from shared.json. */
   pluginMetadata: PluginMetadata;
-  launcherOptions: LaunchMinecraftOptions | null;
+  launcherOptions: LauncherSettings;
   appSettings: AppSettings;
   activeScripts: ActiveScriptsType;
   activeBots: ActiveBotsType;
@@ -156,23 +158,44 @@ const loadPersistedPluginsUi = (): SettingsState['pluginsUi'] => {
   }
 };
 
+const loadInitialProfileKey = (): string | null =>
+  typeof window !== 'undefined' && (!window.web || window.localBackend)
+    ? getSelectedProfileKey()
+    : null;
+
+const loadCachedMacros = (): { loaded: boolean; list: MacroInfo[] } => {
+  if (typeof window === 'undefined') return { loaded: false, list: [] };
+  try {
+    const raw = window.localStorage.getItem('macros_cache');
+    if (!raw) return { loaded: false, list: [] };
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return { loaded: true, list: parsed as MacroInfo[] };
+    }
+  } catch {
+    // Ignore malformed cache.
+  }
+  return { loaded: false, list: [] };
+};
+
+const initialProfileKey = loadInitialProfileKey();
+const cachedStartup = loadStartupSnapshot(initialProfileKey);
+
+// init.tsx seeds window.__JNdata with the static data, which has no installed
+// servers. The snapshot holds the real install list (the router needs it once
+// `ready` is true), so prefer it and keep the global in sync.
+const initialJNdata = cachedStartup?.JNdata ?? window.__JNdata ?? STATIC_JNDATA;
+if (cachedStartup) window.__JNdata = initialJNdata;
+
 const initialState: SettingsState = {
   selectedProfileId: null,
-  selectedProfileKey: null,
-  settings: initialSettings,
-  alts: [],
+  selectedProfileKey: initialProfileKey,
+  settings: cachedStartup?.settings ?? initialSettings,
+  alts: cachedStartup?.alts ?? [],
   sharedAlts: [],
   pluginMetadata: {},
-  launcherOptions: {
-    minMemoryMB: 512,
-    maxMemoryMB: 2048,
-    version: '1.21.11',
-    username: '',
-    minecraftDirectory: undefined,
-    window: { fullscreen: false },
-    gamemode: null,
-  },
-  appSettings: {},
+  launcherOptions: defaultLauncherSettings(),
+  appSettings: cachedStartup?.appSettings ?? {},
   activeScripts: {},
   activeBots: [],
   activeScriptActions: {},
@@ -180,21 +203,21 @@ const initialState: SettingsState = {
   theme: 'default',
   update: { state: UpdateState.NO_UPDATE, data: null },
   selectedBot: null,
-  JNdata: window.__JNdata ?? STATIC_JNDATA,
+  JNdata: initialJNdata,
   devices: {
     devices: [],
     peer2peer: { status: false },
   },
   tutorial: { step: 0, tutorial: 0 },
-  stats: { alts: {}, scripts: {} } as any,
+  stats: (cachedStartup?.stats ?? { alts: {}, scripts: {} }) as any,
   proxy: null,
   recordings: null,
-  macros: { loaded: false, list: [] },
+  macros: loadCachedMacros(),
   pluginsUi: loadPersistedPluginsUi(),
-  customProfiles: [],
+  customProfiles: cachedStartup?.customProfiles ?? [],
   remotePermissionMask: null,
   remoteCapabilities: null,
-  ready: false,
+  ready: Boolean(cachedStartup),
 };
 
 /**
@@ -215,5 +238,11 @@ export const useSettingsStore = create<SettingsState>()(
  */
 export const set = (recipe: (state: Draft<SettingsState>) => void) =>
   useSettingsStore.setState(recipe);
+
+if (typeof window !== 'undefined' && (!window.web || window.localBackend)) {
+  window.addEventListener('beforeunload', () => {
+    saveStartupSnapshot(useSettingsStore.getState());
+  });
+}
 
 export default useSettingsStore;

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookOutlined,
   BugOutlined,
-  DeleteOutlined,
+  CheckOutlined,
   DownloadOutlined,
   GithubOutlined,
   GlobalOutlined,
@@ -14,24 +14,27 @@ import {
   Alert,
   Avatar,
   Button,
-  Divider,
   Empty,
   Flex,
   Image,
   Select,
   Skeleton,
-  Space,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from 'antd';
 import type { Project } from '@xmcl/modrinth';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
 import type {
   MinecraftServerPluginProject,
   MinecraftServerPluginVersion,
 } from '../../../../common/minecraftServers';
 import useAppApi from '../../../hooks/useAppApi';
+import { modProject } from '../modrinthCache';
 
 const MinecraftProjectPanel = ({
   data,
@@ -40,30 +43,31 @@ const MinecraftProjectPanel = ({
 }) => {
   const { message } = useAppApi();
   const { token } = theme.useToken();
-  const [project, setProject] = useState<
-    Project | MinecraftServerPluginProject
-  >();
-  const [loading, setLoading] = useState(true);
+  // Launcher mods come from the session cache, so a seen mod opens at once.
+  const [project, setProject] = useState<Project | MinecraftServerPluginProject | undefined>(
+    () => (data.kind === 'launcher' ? modProject(data.modInfo.projectId).value : undefined),
+  );
+  const [loading, setLoading] = useState(!project);
   const [actionLoading, setActionLoading] = useState(false);
   const [active, setActive] = useState(
     data.kind === 'launcher' ? data.isActive : Boolean(data.installedVersionId),
   );
   const [selectedVersionId, setSelectedVersionId] = useState<string>();
 
-  useEffect(() => {
-    setActive(
-      data.kind === 'launcher'
-        ? data.isActive
-        : Boolean(data.installedVersionId),
-    );
-  }, [data]);
+  const initiallyActive =
+    data.kind === 'launcher' ? data.isActive : Boolean(data.installedVersionId);
+  useEffect(() => setActive(initiallyActive), [initiallyActive]);
+  // Refetch only when the project changes, not on every new `data` object.
+  const projectKey =
+    data.kind === 'launcher'
+      ? data.modInfo.projectId
+      : `${data.serverId}:${data.projectId}`;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    const request =
+    const request: Promise<Project | MinecraftServerPluginProject> =
       data.kind === 'launcher'
-        ? window.ipcRenderer.get('GET_MOD_PROJECT', data.modInfo.projectId)
+        ? modProject(data.modInfo.projectId).promise
         : window.ipcRenderer.get('MC_SERVER_PLUGIN_PROJECT', {
             id: data.serverId,
             projectId: data.projectId,
@@ -92,7 +96,7 @@ const MinecraftProjectPanel = ({
     return () => {
       cancelled = true;
     };
-  }, [data, message]);
+  }, [projectKey]);
 
   const view = useMemo(() => normalizeProject(project), [project]);
   const selectedVersion =
@@ -104,15 +108,13 @@ const MinecraftProjectPanel = ({
 
   const runLauncherAction = async () => {
     if (data.kind !== 'launcher') return;
-    setActionLoading(true);
+    const next = !active;
+    setActive(next);
     try {
-      if (active) await data.onRemove();
-      else await data.onAdd();
-      setActive((current) => !current);
-    } catch (error) {
-      message.error(errorText(error));
-    } finally {
-      setActionLoading(false);
+      if (next) await data.onAdd();
+      else await data.onRemove();
+    } catch {
+      setActive(!next); // the caller reports the error
     }
   };
 
@@ -142,68 +144,77 @@ const MinecraftProjectPanel = ({
       (dependency) => dependency.type === 'required',
     ).length ?? 0;
 
+  const action =
+    data.kind === 'launcher' ? (
+      data.canManage && (
+        <Button
+          type={active ? 'default' : 'primary'}
+          icon={active ? <CheckOutlined /> : <PlusOutlined />}
+          onClick={() => void runLauncherAction()}
+        >
+          {active ? 'Added' : 'Add'}
+        </Button>
+      )
+    ) : (
+      <Button
+        type="primary"
+        icon={<DownloadOutlined />}
+        loading={actionLoading}
+        disabled={
+          !selectedVersionId ||
+          (active && data.installedVersionId === selectedVersionId)
+        }
+        onClick={() => void installPlugin()}
+      >
+        {active ? 'Update' : 'Install'}
+      </Button>
+    );
+
   return (
-    <Flex vertical gap="middle">
+    <Flex vertical gap={token.margin}>
       {view.featuredImage && (
         <Image
           preview={false}
           src={view.featuredImage}
           alt=""
-          height={180}
-          style={{
-            width: '100%',
-            objectFit: 'cover',
-            borderRadius: token.borderRadiusLG,
-          }}
+          height={160}
+          style={{ width: '100%', objectFit: 'cover', borderRadius: token.borderRadiusLG }}
         />
       )}
 
-      <Flex align="center" gap="middle">
+      <Flex align="center" gap={token.marginSM}>
         <Avatar
           shape="square"
-          size={64}
+          size={56}
           src={view.iconUrl}
-          style={{ background: token.colorFillSecondary }}
+          style={{ flexShrink: 0, background: token.colorFillSecondary }}
         >
           {view.title.slice(0, 1)}
         </Avatar>
-        <Flex vertical gap="small" style={{ minWidth: 0 }}>
+        <Flex vertical style={{ flex: 1, minWidth: 0 }}>
           <Typography.Title level={4} ellipsis style={{ margin: 0 }}>
             {view.title}
           </Typography.Title>
-          <Space wrap size="small">
-            <Tag>{view.typeLabel}</Tag>
-            {active && <Tag color="success">Installed</Tag>}
-          </Space>
+          <Flex gap={token.marginSM} style={{ color: token.colorTextSecondary, fontSize: token.fontSizeSM }}>
+            {typeof view.downloads === 'number' && (
+              <span>
+                <DownloadOutlined /> {compact.format(view.downloads)}
+              </span>
+            )}
+            {typeof view.followers === 'number' && (
+              <span>
+                <HeartOutlined /> {compact.format(view.followers)}
+              </span>
+            )}
+          </Flex>
         </Flex>
+        {action}
       </Flex>
 
-      <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-        {view.description}
-      </Typography.Paragraph>
-
-      <Flex gap="large" wrap>
-        {typeof view.downloads === 'number' && (
-          <Space size="small">
-            <DownloadOutlined style={{ color: token.colorPrimary }} />
-            <Typography.Text>
-              {view.downloads.toLocaleString()} downloads
-            </Typography.Text>
-          </Space>
-        )}
-        {typeof view.followers === 'number' && (
-          <Space size="small">
-            <HeartOutlined style={{ color: token.colorError }} />
-            <Typography.Text>
-              {view.followers.toLocaleString()} followers
-            </Typography.Text>
-          </Space>
-        )}
-      </Flex>
+      <Typography.Text type="secondary">{view.description}</Typography.Text>
 
       {data.kind === 'server-plugin' && project && 'versions' in project && (
-        <Flex vertical gap="small">
-          <Typography.Text strong>Version</Typography.Text>
+        <>
           <Select
             value={selectedVersionId}
             onChange={setSelectedVersionId}
@@ -223,55 +234,52 @@ const MinecraftProjectPanel = ({
               } will be managed automatically`}
             />
           )}
+        </>
+      )}
+
+      {(view.categories.length > 0 || view.links.length > 0) && (
+        <Flex align="center" justify="space-between" gap={token.marginSM} wrap>
+          <Flex gap={token.marginXXS} wrap>
+            {view.categories.map((category) => (
+              <Tag key={category} bordered={false} style={{ margin: 0 }}>
+                {category}
+              </Tag>
+            ))}
+          </Flex>
+          <Flex>
+            {view.links.map((link) => (
+              <Tooltip key={link.url} title={link.label}>
+                <Button
+                  type="text"
+                  size="small"
+                  aria-label={link.label}
+                  icon={link.icon}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </Tooltip>
+            ))}
+          </Flex>
         </Flex>
       )}
 
-      {(view.categories.length > 0 || view.versions.length > 0) && (
-        <Space wrap size="small">
-          {view.categories.map((category) => (
-            <Tag key={category} variant="filled">
-              {category}
-            </Tag>
-          ))}
-          {view.versions.slice(0, 6).map((version) => (
-            <Tag key={version}>{version}</Tag>
-          ))}
-          {view.versions.length > 6 && (
-            <Typography.Text type="secondary">
-              +{view.versions.length - 6} versions
-            </Typography.Text>
-          )}
-        </Space>
-      )}
-
-      {view.links.length > 0 && (
-        <Space wrap>
-          {view.links.map((link) => (
-            <Button
-              key={link.url}
-              type="text"
-              size="small"
-              icon={link.icon}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {link.label}
-            </Button>
-          ))}
-        </Space>
-      )}
-
-      <Divider style={{ margin: `${token.marginXS}px 0` }} />
-
-      {view.body ? (
-        <div style={{ overflowWrap: 'anywhere' }}>
-          <ReactMarkdown>{view.body}</ReactMarkdown>
-        </div>
-      ) : (
-        <Typography.Text type="secondary">
-          This project has no extended description.
-        </Typography.Text>
+      {view.body && (
+        <Typography
+          style={{
+            overflowWrap: 'anywhere',
+            paddingTop: token.padding,
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeRaw, rehypeSanitize]}
+            components={markdownComponents}
+          >
+            {view.body}
+          </ReactMarkdown>
+        </Typography>
       )}
 
       {view.gallery.length > 0 && (
@@ -283,56 +291,26 @@ const MinecraftProjectPanel = ({
                 src={image}
                 width="calc(50% - 4px)"
                 height={100}
-                style={{
-                  objectFit: 'cover',
-                  borderRadius: token.borderRadius,
-                }}
+                style={{ objectFit: 'cover', borderRadius: token.borderRadius }}
               />
             ))}
           </Flex>
         </Image.PreviewGroup>
       )}
-
-      <div
-        style={{
-          position: 'sticky',
-          bottom: 0,
-          padding: `${token.paddingSM}px 0`,
-          background: token.colorBgContainer,
-        }}
-      >
-        {data.kind === 'launcher' && data.canManage && (
-          <Button
-            block
-            type={active ? 'default' : 'primary'}
-            danger={active}
-            icon={active ? <DeleteOutlined /> : <PlusOutlined />}
-            loading={actionLoading}
-            onClick={() => void runLauncherAction()}
-          >
-            {active
-              ? `Deactivate ${data.type}`
-              : `Install ${data.type === 'modpack' ? 'modpack' : 'mod'}`}
-          </Button>
-        )}
-        {data.kind === 'server-plugin' && (
-          <Button
-            block
-            type="primary"
-            icon={<DownloadOutlined />}
-            loading={actionLoading}
-            disabled={
-              !selectedVersionId ||
-              (active && data.installedVersionId === selectedVersionId)
-            }
-            onClick={() => void installPlugin()}
-          >
-            {active ? 'Update version' : 'Install plugin'}
-          </Button>
-        )}
-      </div>
     </Flex>
   );
+};
+
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
+
+/** Descriptions mix markdown and HTML; keep images inside the panel and links external. */
+const markdownComponents = {
+  img: ({ node: _node, ...props }: JSX.IntrinsicElements['img'] & { node?: unknown }) => (
+    <img {...props} alt={props.alt ?? ''} style={{ maxWidth: '100%', height: 'auto' }} />
+  ),
+  a: ({ node: _node, ...props }: JSX.IntrinsicElements['a'] & { node?: unknown }) => (
+    <a {...props} target="_blank" rel="noopener noreferrer" />
+  ),
 };
 
 const normalizeProject = (project?: Project | MinecraftServerPluginProject) => {
@@ -347,7 +325,6 @@ const normalizeProject = (project?: Project | MinecraftServerPluginProject) => {
       downloads: project.downloads,
       followers: undefined,
       categories: [] as string[],
-      versions: project.versions.map((version) => version.versionNumber),
       featuredImage: undefined,
       gallery: [] as string[],
       links: [] as Array<{ url: string; label: string; icon: JSX.Element }>,
@@ -393,8 +370,7 @@ const normalizeProject = (project?: Project | MinecraftServerPluginProject) => {
     typeLabel: project.project_type,
     downloads: project.downloads,
     followers: project.followers,
-    categories: [...project.categories, ...project.loaders],
-    versions: project.game_versions,
+    categories: project.categories,
     featuredImage: project.gallery?.find((item) => item.featured)?.url,
     gallery: project.gallery?.map((item) => item.url) ?? [],
     links,

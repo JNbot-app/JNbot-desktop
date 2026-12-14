@@ -10,9 +10,10 @@ import type {
 } from '../../common/minecraftServers';
 import type { VersionInfo } from '../../main/src/functions/minecraft/launcher/MinecraftLauncherTypes';
 import ServerHeader from '../components/mcServer/ServerHeader';
-import ServerWorkspace, {
+import type {
   McServerView,
 } from '../components/mcServer/ServerWorkspace';
+import ServerWorkspace from '../components/mcServer/ServerWorkspace';
 import {
   CreateServerDialog,
   JoinServerDialog,

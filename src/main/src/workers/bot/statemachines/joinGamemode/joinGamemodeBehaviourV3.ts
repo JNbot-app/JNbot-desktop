@@ -7,7 +7,7 @@ import {
   type GamemodeJoinBehaviour,
 } from 'common/joinBehaviour';
 import { gamemodeKey } from 'common/profiles';
-import { Bot } from 'main/src/workers/workerTypes';
+import type { Bot } from 'main/src/workers/workerTypes';
 import {
   confirmGamemode,
   detectedGamemode,

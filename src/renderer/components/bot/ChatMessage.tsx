@@ -1,3 +1,4 @@
+import { memo, useCallback, useRef } from 'react';
 import { Tooltip } from 'antd';
 import AnsiText from '../common/AnsiText';
 import botActionHandler from './botActionHandler';
@@ -12,32 +13,37 @@ const CLICKABLE: React.CSSProperties = { cursor: 'pointer' };
 /** Performs a Minecraft chat click event, mirroring the vanilla client. */
 export function useChatClickHandler(suggest: (text: string) => void): ClickHandler {
   const { modal, message } = useAppApi();
+  const suggestRef = useRef(suggest);
+  suggestRef.current = suggest;
 
-  return ({ action, value }) => {
-    switch (action) {
-      case 'run_command':
-        botActionHandler('chatMessage', value);
-        break;
-      case 'suggest_command':
-        suggest(value);
-        break;
-      case 'copy_to_clipboard':
-        navigator.clipboard.writeText(value).then(() => message.success('Copied to clipboard'));
-        break;
-      case 'open_url':
-        if (!isSafeExternalUrl(value)) return;
-        modal.confirm({
-          title: 'Open link?',
-          content: value,
-          okText: 'Open',
-          onOk: () => {
-            if (window.web) window.open(value, '_blank', 'noopener,noreferrer');
-            else window.ipcRenderer.action('OPEN_URL', value);
-          },
-        });
-        break;
-    }
-  };
+  return useCallback(
+    ({ action, value }) => {
+      switch (action) {
+        case 'run_command':
+          botActionHandler('chatMessage', value);
+          break;
+        case 'suggest_command':
+          suggestRef.current(value);
+          break;
+        case 'copy_to_clipboard':
+          navigator.clipboard.writeText(value).then(() => message.success('Copied to clipboard'));
+          break;
+        case 'open_url':
+          if (!isSafeExternalUrl(value)) return;
+          modal.confirm({
+            title: 'Open link?',
+            content: value,
+            okText: 'Open',
+            onOk: () => {
+              if (window.web) window.open(value, '_blank', 'noopener,noreferrer');
+              else window.ipcRenderer.action('OPEN_URL', value);
+            },
+          });
+          break;
+      }
+    },
+    [modal, message],
+  );
 }
 
 const ChatPartText: React.FC<{ part: ChatPart; onClick: ClickHandler }> = ({ part, onClick }) => {
@@ -49,7 +55,7 @@ const ChatPartText: React.FC<{ part: ChatPart; onClick: ClickHandler }> = ({ par
   );
   if (!hover) return text;
   return (
-    <Tooltip title={<AnsiText>{hover}</AnsiText>} mouseEnterDelay={0.15}>
+    <Tooltip title={() => <AnsiText>{hover}</AnsiText>} mouseEnterDelay={0.15}>
       {text}
     </Tooltip>
   );
@@ -66,4 +72,4 @@ const ChatMessage: React.FC<{ line: ChatLine; onClick: ClickHandler }> = ({ line
   );
 };
 
-export default ChatMessage;
+export default memo(ChatMessage);

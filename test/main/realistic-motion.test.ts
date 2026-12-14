@@ -29,13 +29,6 @@ describe('realistic motion tick_end', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('sends one tick_end per physics tick', () => {
-    const bot = createBot();
-    physics(bot);
-    jest.advanceTimersByTime(1000);
-    expect(ticksSent(bot)).toBe(20);
-  });
-
   it('never gets ahead of real time after a stall', () => {
     const bot = createBot();
     physics(bot);

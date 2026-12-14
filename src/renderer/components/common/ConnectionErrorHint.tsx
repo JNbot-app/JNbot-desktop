@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Button, Flex, Typography, theme } from 'antd';
 import { BulbOutlined, DownOutlined } from '@ant-design/icons';
-import {
+import type {
   ConnectionErrorExplanation,
+} from '../../../common/connectionErrors';
+import {
   explainConnectionError,
 } from '../../../common/connectionErrors';
 

@@ -26,7 +26,7 @@ import type MinecraftBridgeManager from './minecraft/MinecraftBridgeManager';
 import type MinecraftSessions from './minecraft/MinecraftSessions';
 import McClientAutomationAdapter from './minecraft/automation/McClientAutomationAdapter';
 import type Macros from './Macros';
-import { MacroInfo } from '../types';
+import type { MacroInfo } from '../types';
 import {
   RECORDING_BRAIN_STEP_MS,
   recordingBrainName,

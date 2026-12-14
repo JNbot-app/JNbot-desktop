@@ -1,4 +1,4 @@
-import {
+import type {
   MacroCode,
   MacroCodeJavascript,
   MacroInfo,
@@ -12,7 +12,7 @@ import { devicePath, portablePath } from './storage/portablePaths';
 import { recordingBrainName } from '../../../common/brainSpec';
 import { pluginDataFolder } from '../../../common/pluginData';
 import { brainDir } from '../workers/brain/recorder';
-import { portableFileChanged } from './storage/PortableWrites';
+import { writeFileAtomic } from './storage/PortableWrites';
 import { getPlatform } from '../platform';
 import path from 'path';
 import { spawn } from 'child_process';
@@ -24,10 +24,9 @@ export interface MacroDatabase {
   /** Records a successful bot join when the runtime has activity storage. */
   addActivity(activity: BotJoinActivity): Promise<void>;
 }
+import type { PluginSignatureV2, PluginVerification } from './signing';
 import {
   MAX_PLUGIN_BUNDLE_BYTES,
-  PluginSignatureV2,
-  PluginVerification,
   exportablePluginInfo,
   formatFingerprint,
   pluginContentDigest,
@@ -53,8 +52,8 @@ import {
   isAutomationDocument,
   type AutomationInput,
 } from '../../../common/automation';
-import { AutomationDocument } from 'common/types/pluginApi';
-import { PluginOptionSchema } from 'common/pluginOptions';
+import type { AutomationDocument } from 'common/types/pluginApi';
+import type { PluginOptionSchema } from 'common/pluginOptions';
 
 export function defaultRecordingConfig(inputs?: AutomationInput[]): PluginOptionSchema {
   const options: PluginOptionSchema[number]['options'] = [
@@ -266,9 +265,10 @@ class Macros_ {
     const isScript = typeof (code as MacroCodeJavascript)?.code === 'string';
     if (isScript) {
       const ext = language === 'ts' ? '.ts' : '.js';
-      this.writeFileAtomically(
+      writeFileAtomic(
         path.join(this.macros_path, pluginId + ext),
         (code as MacroCodeJavascript).code,
+        0o600,
       );
       for (const stale of Macros_.CODE_EXTS) {
         if (stale === ext) continue;
@@ -286,9 +286,10 @@ class Macros_ {
         language === 'recording' || isAutomationDocument(code);
       if (isRecording) assertAutomationDocument(code);
       const targetExtension = isRecording ? '.recording.json' : '.json';
-      this.writeFileAtomically(
+      writeFileAtomic(
         path.join(this.macros_path, pluginId + targetExtension),
         JSON.stringify(code),
+        0o600,
       );
       for (const stale of Macros_.CODE_EXTS) {
         if (stale === targetExtension) continue;
@@ -407,23 +408,21 @@ class Macros_ {
       fs.mkdirSync(this.macros_path, { recursive: true });
     }
     const files = fs.readdirSync(this.macros_path);
+    const fileSet = new Set(files);
     // An info file `_<id>.json` lists a plugin when a matching code file
     // exists in any supported form (component/legacy `.json`, recording
     // `.recording.json`, or `.js`/`.ts`).
-    let macroInfo = files.filter((f) => {
+    const macroInfo = files.filter((f) => {
       if (!f.startsWith('_') || !f.endsWith('.json')) return false;
-      const id = f.replace('_', '').replace('.json', '');
-      return Macros_.CODE_EXTS.some((ext) => files.includes(id + ext));
+      const id = f.slice(1, -'.json'.length);
+      return Macros_.CODE_EXTS.some((ext) => fileSet.has(id + ext));
     });
-    macroInfo.forEach((file) => {
-      const pluginList = this.readPluginInfo(
-        file.replace('_', '').replace('.json', ''),
-      );
+    for (const file of macroInfo) {
+      const pluginList = this.readPluginInfo(file.slice(1, -'.json'.length));
       if (pluginList) {
-        const security = pluginSecurity().getProvenance(pluginList.pluginId);
-        result.push(security ? { ...pluginList, security } : pluginList);
+        result.push(pluginList);
       }
-    });
+    }
     result.sort(
       (a: MacroInfo, b: MacroInfo) => (a.editedAt || 0) - (b.editedAt || 0),
     );
@@ -485,7 +484,7 @@ class Macros_ {
       if (pluginInfo.scriptType !== 'action') pluginInfo.scriptType = 'action';
     }
     this.writeCode(pluginId, saved, language);
-    if (pluginInfo) this.saveInfo(pluginInfo);
+    this.writeInfo(pluginInfo);
     pluginSecurity().markModified(pluginId, pluginInfo, saved);
     localMacroCache = null;
     this.send();
@@ -519,10 +518,7 @@ class Macros_ {
       if (!fs.existsSync(backupPath)) {
         fs.writeFileSync(backupPath, JSON.stringify(current));
       }
-      const targetPath = this.codeFilePath(pluginId, 'components');
-      const temporaryPath = `${targetPath}.recipe-migration.tmp`;
-      fs.writeFileSync(temporaryPath, JSON.stringify(recipe));
-      fs.renameSync(temporaryPath, targetPath);
+      writeFileAtomic(this.codeFilePath(pluginId, 'components'), JSON.stringify(recipe));
       localMacroCache = null;
       return { status: 'success' };
     } catch (error: any) {
@@ -555,6 +551,12 @@ class Macros_ {
   saveInfo(pluginInfo: MacroInfo) {
     if (!pluginInfo?.pluginId)
       return console.error('Did not save plugin because invalid!');
+    this.writeInfo(pluginInfo);
+    this.send();
+  }
+
+  /** Writes a plugin's info file without telling the clients. */
+  private writeInfo(pluginInfo: MacroInfo) {
     const info = this.stripRemovedPluginFields(pluginInfo);
     info.editedAt = Date.now();
     fs.writeFileSync(
@@ -620,6 +622,7 @@ class Macros_ {
       console.error(e);
       return { status: 'error', message: 'Failed to create plugin' };
     }
+    this.send();
     return { ...(macroInfo ?? {}), status: 'success' };
   }
 
@@ -738,25 +741,13 @@ class Macros_ {
 
   private writeMacroToFile(macroInfo: MacroInfo, components?: MacroCode) {
     const info = this.stripRemovedPluginFields(macroInfo);
-    this.writeFileAtomically(
+    writeFileAtomic(
       path.join(this.macros_path, '_' + info.pluginId + '.json'),
       JSON.stringify(info),
+      0o600,
     );
     if (components) {
       this.writeCode(info.pluginId, components, info.language);
-    }
-  }
-
-  /** A failed write can never leave a truncated plugin source or info file. */
-  private writeFileAtomically(filePath: string, content: string) {
-    if (!fs.existsSync(this.macros_path)) fs.mkdirSync(this.macros_path, { recursive: true });
-    const temporary = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      fs.writeFileSync(temporary, content, { mode: 0o600 });
-      fs.renameSync(temporary, filePath);
-      portableFileChanged(filePath);
-    } finally {
-      if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
     }
   }
 
@@ -1342,41 +1333,11 @@ class Macros_ {
     global.send('MACROS', this.toList());
   }
 
-  async importFile(file: string) {
-    return this.importFileWithOptions(file);
-  }
-
-  async importFileWithOptions(
-    file: string,
-    options: PluginImportOptions = {},
-  ) {
+  async importFile(file: string, options: PluginImportOptions = {}) {
     try {
-      if (fs.statSync(file).size > MAX_PLUGIN_BUNDLE_BYTES) {
+      if (fs.statSync(file).size > MAX_PLUGIN_BUNDLE_BYTES)
         return { status: 'error', message: 'Plugin file is too large' };
-      }
-      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const macroInfo: MacroInfo = data.info;
-      const code: MacroCode = data.code;
-      const signature: string | PluginSignatureV2 | undefined = data.signature;
-
-      if (!macroInfo || !code)
-        return { status: 'error', message: 'Invalid file' };
-
-      const collision = options.collision ?? 'prompt';
-      if (collision === 'cancel')
-        return { status: 'cancelled', message: 'Cancelled import' };
-      const mode = collision === 'overwrite'
-        ? 'Overwrite'
-        : collision === 'keep-both'
-          ? 'Keep both'
-          : 'auto';
-      return this._importPlugin(
-        macroInfo,
-        code,
-        mode,
-        signature,
-        options.trust ?? 'prompt',
-      );
+      return this.importFromContent(fs.readFileSync(file, 'utf8'), options);
     } catch (err) {
       console.error(err);
       return { status: 'error', message: 'Failed to read macro' };

@@ -88,6 +88,25 @@ export function readOnlyReason(profile: CustomProfile): string | undefined {
 const newScriptId = () => `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const byKey = <T>(record: Record<string, T>) => new Map(Object.entries(record).map(([key, value]) => [gamemodeKey(key), value]));
 
+/** Re-key a per-gamemode record by the profile's gamemode labels, as save_profile and save_alts take them. */
+const byLabel = <T>(record: Record<string, T>, gamemodes: string[] = []) => {
+  const labels = new Map(gamemodes.map((label) => [gamemodeKey(label), label]));
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [labels.get(gamemodeKey(key)) ?? key, value]));
+};
+
+/** Older profiles store `rgb(r,g,b)`; reads return the hex form writes accept. */
+const hexColor = (color: string | undefined) => {
+  const rgb = color?.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  return rgb ? `#${rgb.slice(1, 4).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}` : color;
+};
+
+/** Profile settings as save_app_settings takes them: only known keys, port as a number. */
+const profileSettings = (settings: Partial<AppSettings> | undefined) => {
+  const picked = pickProfileSpecific(settings);
+  if (picked.port !== undefined) picked.port = Number(picked.port) as AppSettings['port'];
+  return picked;
+};
+
 /** Profile and alt editing for assistants, through the same validation as the profile wizard and alt editor. */
 export class McpProfiles {
   constructor(private readonly scriptHandler: ScriptHandler) {}
@@ -155,7 +174,7 @@ export class McpProfiles {
       shortName: data.shortName,
       // Inline images are large and useless to the assistant.
       icon: data.icon?.startsWith('data:') ? '(inline image)' : data.icon,
-      color: data.color,
+      color: hexColor(data.color),
       host: data.defaultIp,
       port: data.defaultPort,
       ips: data.ips,
@@ -163,18 +182,21 @@ export class McpProfiles {
       gamemodes: data.gamemodes,
       kitGamemodes: data.kitGamemodes,
       defaultGamemode: data.defaultGamemode,
-      ranksGkits,
-      joinBehaviours: Object.fromEntries(Object.entries(data.joinBehaviours ?? {}).map(([key, join]) => [
+      ranksGkits: byLabel(Object.fromEntries(Object.entries(ranksGkits).map(([mode, { ranks, gkits }]) => [mode, {
+        ranks: Object.fromEntries(Object.entries(ranks ?? {}).map(([name, rank]) => [name, { ...rank, color: hexColor(rank.color) }])),
+        gkits,
+      }])), data.gamemodes),
+      joinBehaviours: byLabel(Object.fromEntries(Object.entries(data.joinBehaviours ?? {}).map(([key, join]) => [
         key,
         join.kind === 'action' ? { kind: 'action', ...(join.action ? ref(join.action) : {}) } : join,
-      ])),
+      ])), data.gamemodes),
       scripts: [...(data.scripts ?? [])]
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         .map((script) => ({ ...ref(script), ...(script.hidden ? { hidden: true } : {}) })),
       disallowedPlugins: data.disallowedPlugins ?? [],
       botExtension: data.botExtensionAction ? ref(data.botExtensionAction) : null,
       profileUi: (data.profileUiActions ?? []).map(ref),
-      appSettingsDefaults: data.appSettingsDefaults ?? {},
+      appSettingsDefaults: profileSettings(data.appSettingsDefaults),
       ...(this.settings.JNdata.data[profileKey] ? {
         enabledProfileUi: enabledExtensions(
           data.profileUiActions,
@@ -327,6 +349,7 @@ export class McpProfiles {
   alts(profileKey: string, query?: string, limit = 100) {
     const needle = query?.trim().toLowerCase();
     const tags = this.settings.getProfileSettings(profileKey).altTags ?? [];
+    const gamemodes = this.settings.JNdata.data[profileKey]?.gamemodes;
     const matches = this.settings.getAltsWithDataForProfile(profileKey)
       .filter(({ username }) => !needle || username.toLowerCase().includes(needle));
     return {
@@ -339,8 +362,8 @@ export class McpProfiles {
           account: username,
           premium: Boolean(data.premium),
           hasPassword: Boolean(data.password),
-          ranks: data.ranks ?? {},
-          gkits: data.gkits ?? {},
+          ranks: byLabel(data.ranks ?? {}, gamemodes),
+          gkits: byLabel(data.gkits ?? {}, gamemodes),
           ...(altTags.length ? { tags: altTags.map((tag) => tag.name) } : {}),
         };
       }),
@@ -426,9 +449,9 @@ export class McpProfiles {
   appSettings(profileKey: string) {
     const changed = this.settings.getProfileAppSettingOverrides(profileKey);
     return {
-      values: pickProfileSpecific(this.settings.getProfileAppSettings(profileKey)),
+      values: profileSettings(this.settings.getProfileAppSettings(profileKey)),
       changed: Object.keys(pickProfileSpecific(changed)),
-      profileDefaults: pickProfileSpecific(this.settings.JNdata.data[profileKey]?.appSettingsDefaults),
+      profileDefaults: profileSettings(this.settings.JNdata.data[profileKey]?.appSettingsDefaults),
     };
   }
 

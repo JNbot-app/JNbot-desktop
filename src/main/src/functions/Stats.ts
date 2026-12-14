@@ -1,10 +1,10 @@
 import { ipcMain } from 'electron';
 import { portablePath } from './storage/portablePaths';
-import { AltWithData, Origin, Stats } from '../types';
-import Settings from './Settings';
+import type { AltWithData, Origin, Stats } from '../types';
+import type Settings from './Settings';
 import StorageModule from './storage/Storage';
 //import { Socket } from "socket.io";
-import calcAccountWorth from '../../../renderer/validators/calculateAccountWorth';
+import calcAccountWorth from '../../../common/accountWorth';
 import  EventEmitter from 'node:events';
 import type { MobileActivityStats } from '../../../common/mobileClientContract';
 import { recordWeekly } from '../../../common/statsHistory';
@@ -20,6 +20,8 @@ class Statistics extends EventEmitter {
   path: string;
   settings: Settings;
   statsStorage: StorageModule<Stats>;
+  private pendingNotify = false;
+  private pendingClientSend = false;
 
   constructor(settings: Settings) {
     super();
@@ -56,7 +58,7 @@ class Statistics extends EventEmitter {
     if (!stats?.alts || !stats.scripts)
       return console.error('Invalid stats ', stats);
 
-    if (Object.values(this.stats.scripts).length > Object.values(stats.scripts).length) {
+    if (Object.keys(this.stats.scripts).length > Object.keys(stats.scripts).length) {
       console.warn('Stats scripts count decreased, this should not happen. Skipping update ');
       return;
     }
@@ -65,16 +67,30 @@ class Statistics extends EventEmitter {
 
     this.stats = stats;
     this.statsStorage.set(this.stats);
-    this.emit('change', this.stats);
-    
+
     if (safeOrigin.sockets) {
+      this.emit('change', this.stats);
       safeOrigin.socket?.broadcast('stats', stats);
       global.send('stats', this.stats);
-    } else {
-      global.broadcast('stats', stats);
+      if (clientUpdate) this.send();
+      return;
     }
-    if (clientUpdate) {
-      this.send();
+
+    // Coalesce bursts of local stats updates (e.g. mass bot joins/stops in one
+    // tick) into a single IPC + P2P broadcast on the microtask boundary.
+    if (clientUpdate) this.pendingClientSend = true;
+    if (!this.pendingNotify) {
+      this.pendingNotify = true;
+      queueMicrotask(() => {
+        const shouldSend = this.pendingClientSend;
+        this.pendingNotify = false;
+        this.pendingClientSend = false;
+        this.emit('change', this.stats);
+        global.broadcast('stats', this.stats);
+        if (shouldSend) {
+          this.send();
+        }
+      });
     }
   }
 

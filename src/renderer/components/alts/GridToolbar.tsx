@@ -6,11 +6,11 @@ import {
   TagsOutlined,
   CheckOutlined,
 } from '@ant-design/icons';
+import type { MenuProps } from 'antd';
 import {
   Button,
   Dropdown,
   Input,
-  MenuProps,
   Space,
   Typography,
   theme,
@@ -25,7 +25,8 @@ import {
 } from '../../redux/settings';
 import ImportAlts from './ImportAlts';
 import TagBar from './tags/TagBar';
-import AltFilters, { AdvancedFilters } from './AltFilters';
+import type { AdvancedFilters } from './AltFilters';
+import AltFilters from './AltFilters';
 import type { AltTag, AltWithData } from '../../../../src/main/src/types.d.ts';
 import { downloadBlob } from '../../utils/download';
 

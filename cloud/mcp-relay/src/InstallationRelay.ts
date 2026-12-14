@@ -47,12 +47,15 @@ type PairingRow = {
 const MAX_BODY_BYTES = 1024 * 1024;
 const FORWARD_TIMEOUT_MS = 20_000;
 const CLOCK_SKEW_MS = 60_000;
+/** Desktop heartbeat, answered by the runtime without waking the object. */
+const HEARTBEAT = new WebSocketRequestResponsePair('ping', 'pong');
 
 export class InstallationRelay extends DurableObject<Env> {
   private readonly pending = new Map<string, PendingResponse>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(HEARTBEAT);
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS installation (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -218,6 +221,9 @@ export class InstallationRelay extends DurableObject<Env> {
       ))
     )
       return secureJson({ error: 'invalid_signature' }, 401);
+    // One desktop per installation: a socket left behind by a network switch never closes on its own and would get every request.
+    for (const stale of this.ctx.getWebSockets('desktop'))
+      stale.close(1012, 'Replaced by a newer connection');
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ['desktop']);
@@ -335,7 +341,7 @@ export class InstallationRelay extends DurableObject<Env> {
         resolve(secureJson({ error: 'desktop_timeout' }, 504));
       }, FORWARD_TIMEOUT_MS);
       this.pending.set(id, { resolve, timeout, cacheKey });
-      sockets[0].send(JSON.stringify(frame));
+      sockets[sockets.length - 1].send(JSON.stringify(frame));
     });
   }
 

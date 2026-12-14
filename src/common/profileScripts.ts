@@ -10,7 +10,7 @@
  * see `ProfileExportBundle` in this file.
  */
 
-import { MacroCode, MacroInfo } from "main/src/types";
+import type { MacroCode, MacroInfo } from "main/src/types";
 import type { PluginSignatureV2 } from './pluginSignatures';
 
 /**

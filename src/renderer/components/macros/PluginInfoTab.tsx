@@ -41,7 +41,8 @@ import {
   selectSettings,
   updateScriptSettings,
 } from '../../redux/settings';
-import { usePluginActions, PluginView } from './usePluginActions';
+import type { PluginView } from './usePluginActions';
+import { usePluginActions } from './usePluginActions';
 import ScriptSettings from '../general/scriptSettings/ScriptSettings';
 import PresetBar from '../general/scriptSettings/presets/PresetBar';
 import LlmPrompt, { type LlmPromptProps } from '../llm/LlmPrompt';

@@ -13,19 +13,21 @@ import type {
   JNbotServerStatus,
   UpdateData,
   JNdataDataSection,
-  LaunchMinecraftOptions,
   MacroInfo,
   ActiveProfileObj,
 } from '../../main/src/types';
-import type { RemoteCapability } from '../../common/clientPermissions';
+import type { ActiveScriptsService } from '../services/ActiveScriptsService';
 import {
-  makeActiveScriptsService,
-  ActiveScriptsService,
+  makeActiveScriptsService
 } from '../services/ActiveScriptsService';
-import { CustomProfile, mergeProfilesIntoJNdata } from '../../common/profiles';
+import type { CustomProfile } from '../../common/profiles';
+import { mergeProfilesIntoJNdata } from '../../common/profiles';
 import { STATIC_JNDATA } from '../../common/jndata';
-import { getInstalledServerMeta, getServerMeta, ServerMeta } from '../../common/serverInfo';
+import { normalizeLauncherSettings } from '../../common/launcher';
+import type { ServerMeta } from '../../common/serverInfo';
+import { getInstalledServerMeta, getServerMeta } from '../../common/serverInfo';
 import { useSettingsStore, set, mergeAlts, type SettingsState } from './store';
+import { saveStartupSnapshot } from './startupSnapshot';
 import type { ProfilePublication } from '../../common/messaging';
 import {
   getSelectedProfileKey,
@@ -44,7 +46,16 @@ export interface ProfileSnapshot {
   serverStatus: { ips: string[] };
 }
 
-export const applyProfileSnapshot = (snapshot: ProfileSnapshot) =>
+let startupSaveTimer: ReturnType<typeof setTimeout> | null = null;
+const scheduleStartupSnapshotSave = () => {
+  if (startupSaveTimer) clearTimeout(startupSaveTimer);
+  startupSaveTimer = setTimeout(() => {
+    startupSaveTimer = null;
+    saveStartupSnapshot(useSettingsStore.getState());
+  }, 1000);
+};
+
+export const applyProfileSnapshot = (snapshot: ProfileSnapshot) => {
   set((state) => {
     if (state.selectedProfileKey !== snapshot.profileKey) return;
     state.selectedProfileId = snapshot.profileId;
@@ -61,6 +72,8 @@ export const applyProfileSnapshot = (snapshot: ProfileSnapshot) =>
     state.activeScriptActions = snapshot.activeScriptActions;
     state.ready = true;
   });
+  scheduleStartupSnapshotSave();
+};
 
 export const applyProfilePublication = (publication: ProfilePublication) =>
   set((state) => {
@@ -120,11 +133,6 @@ export * from './settingReducers';
 // Actions
 // ---------------------------------------------------------------------------
 
-export const nextTutorialStep = () =>
-  set((state) => {
-    state.tutorial.step++;
-  });
-
 export const startTutorial = (tutorial: number) =>
   set((state) => {
     if (isNaN(tutorial))
@@ -155,7 +163,8 @@ export const setShared = (shared: SharedSettings) =>
       state.alts = mergeAlts(shared.alts, state.settings.altData);
     }
     if (shared.pluginMetadata) state.pluginMetadata = shared.pluginMetadata;
-    if (shared.launcherOptions) state.launcherOptions = shared.launcherOptions;
+    if (shared.launcherOptions)
+      state.launcherOptions = normalizeLauncherSettings(shared.launcherOptions);
   });
 
 export const setActiveScript = (payload: ActiveScriptsType) =>
@@ -249,6 +258,8 @@ export const setStats = (payload: Stats) =>
     }
   });
 
+const MAX_NOTIFICATIONS = 150;
+
 export const addNotification = (
   payload: Omit<import('./store').NotificationType, 'timestamp'>,
 ) =>
@@ -259,6 +270,9 @@ export const addNotification = (
       ...payload,
       timestamp: Date.now(),
     });
+    if (state.notifications.notifications.length > MAX_NOTIFICATIONS) {
+      state.notifications.notifications.length = MAX_NOTIFICATIONS;
+    }
   });
 
 export const readNotification = () =>
@@ -380,8 +394,6 @@ export const selectSettings = (state: SettingsState): SettingsObj =>
   state.settings;
 export const selectAppSettings = (state: SettingsState): AppSettings =>
   state.appSettings;
-export const selectRemotePermissionMask = (state: SettingsState): number | null =>
-  state.remotePermissionMask;
 export const selectCanUseActiveBots = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseActiveBots ?? true;
 export const selectCanUsePlugins = (state: SettingsState): boolean =>
@@ -392,27 +404,17 @@ export const selectCanUseScripts = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseScripts ?? true;
 export const selectCanChangeGlobalSettings = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canChangeGlobalSettings ?? true;
-export const selectCanManageProfiles = (state: SettingsState): boolean =>
-  state.remoteCapabilities?.canManageProfiles ?? true;
 export const selectCanManageAccess = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canManageAccess ?? true;
 export const selectCanUseHostTools = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseHostTools ?? true;
-export const selectCanUseCapability = (capability: RemoteCapability) =>
-  (state: SettingsState): boolean =>
-    state.remoteCapabilities?.can(capability) ?? true;
 /** True once the initial appSettings (active server) has been received. */
 export const selectReady = (state: SettingsState): boolean => state.ready;
-export const selectActiveScripts = (state: SettingsState): ActiveScriptsType =>
-  state.activeScripts;
 export const selectActiveBots = (state: SettingsState): ActiveBotsType =>
   state.activeBots;
 export const selectNotifications = (state: SettingsState) =>
   state.notifications;
 
-export const selectLauncherOptions = (
-  state: SettingsState,
-): LaunchMinecraftOptions | null => state.launcherOptions;
 
 /**
  * reselect-style single-slot memoizer. Recomputes only when one of the
@@ -513,17 +515,6 @@ export const selectInstalledServers = memoSelector(
 export const selectInstalledServerIds = (state: SettingsState): string[] =>
   state.JNdata?.serverList ?? EMPTY_STRING_ARRAY;
 
-/**
- * True once JNdata + appSettings have loaded AND the active server points
- * at something the user can actually use. False during initial load or
- * after the active server has been deleted/uninstalled.
- */
-export const selectActiveServerValid = (state: SettingsState): boolean => {
-  const server = state.appSettings.server;
-  if (!server) return false;
-  return selectInstalledServerIds(state).includes(server);
-};
-
 /** ID of the server/profile the user currently has selected. */
 export const selectActiveServerId = (
   state: SettingsState,
@@ -544,11 +535,6 @@ export const selectActiveServerGamemodes = memoSelector(
     return getServerMeta(jndata, serverId).gamemodes;
   },
 );
-
-export const selectProfileById =
-  (id: string | null | undefined) =>
-  (state: SettingsState): CustomProfile | undefined =>
-    id ? state.customProfiles.find((p) => p.id === id) : undefined;
 
 export const selectMacros = (state: SettingsState) => state.macros;
 export const selectPluginMetadata = (state: SettingsState) =>
