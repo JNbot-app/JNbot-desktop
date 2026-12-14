@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { MenuProps } from 'antd';
 import { Dropdown, Button, Flex } from 'antd';
 import {
@@ -28,6 +29,8 @@ const Nav: React.FC = () => {
   const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   const serverStatusRef = useRef<any>(null);
   const sidePanel = usePanelContext();
+  // The code editor needs the room, and switching mode mid-edit isn't something you'd do there.
+  const inCodeEditor = useLocation().pathname.startsWith('/code/');
 
   const toggleBugReport = () => {
     setOpenDialog((c) => (c ? null : 1));
@@ -122,7 +125,7 @@ const Nav: React.FC = () => {
 
   return (
     <Flex className="no-drag" align="center" gap={TOP_BAR_GAP}>
-      <ModeSwitch />
+      {!inCodeEditor && <ModeSwitch />}
       <UpdateApp />
       <DropboxStorageIndicator />
       <HelpNavButton />

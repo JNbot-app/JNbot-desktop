@@ -1,17 +1,18 @@
 import React, { createContext, useContext, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ConfigProvider, theme } from 'antd';
+import { theme } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
+import { usePrimaryTextColor } from '../../hooks/usePrimaryTextColor';
 import './simple.css';
 
 type Token = ReturnType<typeof theme.useToken>['token'];
 /** plain sits on the world; soft sits inside a sheet. */
 type Tone = 'primary' | 'plain' | 'soft' | 'danger' | 'ghost';
 
-const toneColors = (token: Token, tone: Tone, primaryText?: string) => {
+const toneColors = (token: Token, tone: Tone, primaryText: string) => {
   switch (tone) {
     case 'primary':
-      return { bg: token.colorPrimary, fg: primaryText ?? token.colorTextLightSolid, ledge: token.colorPrimaryActive };
+      return { bg: token.colorPrimary, fg: primaryText, ledge: token.colorPrimaryActive };
     case 'danger':
       return { bg: token.colorError, fg: token.colorTextLightSolid, ledge: token.colorErrorActive };
     case 'soft':
@@ -51,9 +52,7 @@ export const Press = React.forwardRef<HTMLButtonElement, PressProps>(function Pr
   ref,
 ) {
   const { token } = theme.useToken();
-  // Themes with a light primary set a dark text colour on their primary buttons.
-  const primaryText = React.useContext(ConfigProvider.ConfigContext).theme?.components?.Button?.primaryColor;
-  const c = toneColors(token, tone, primaryText);
+  const c = toneColors(token, tone, usePrimaryTextColor());
   const ledge = size >= 56 ? 4 : tone === 'ghost' ? 0 : 3;
   const square = !children;
   return (

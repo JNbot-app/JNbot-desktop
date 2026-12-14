@@ -39,9 +39,14 @@
   }
 }
 
-.sp-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--sp-thumb) transparent;
+/* Webkit pseudo-elements rather than scrollbar-color: that falls back to macOS overlay
+   scrollbars, which stay hidden until you scroll, so a sideways row looked like it ended. */
+.sp-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--sp-thumb);
+}
+.sp-scroll::-webkit-scrollbar-track-piece,
+.sp-scroll::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .sp-skin {

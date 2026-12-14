@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, Tag, Typography, theme } from 'antd';
 import { TagsOutlined } from '@ant-design/icons';
 import type { AltTag } from '../../../../main/src/types';
+import { usePrimaryTextColor } from '../../../hooks/usePrimaryTextColor';
 
 interface TagBarProps {
   tags: AltTag[];
@@ -21,6 +22,7 @@ const TagBar: React.FC<TagBarProps> = ({
   const {
     token: { colorBorderSecondary, colorTextSecondary, colorBgElevated },
   } = theme.useToken();
+  const primaryText = usePrimaryTextColor();
 
   const isAllActive = activeTagId === null;
 
@@ -64,6 +66,7 @@ const TagBar: React.FC<TagBarProps> = ({
             borderRadius: 999,
             padding: '2px 12px',
             border: `1px solid ${colorBorderSecondary}`,
+            color: isAllActive ? primaryText : undefined,
           }}
         >
           All alts <span style={{ opacity: 0.6 }}>· {totalAltCount}</span>
