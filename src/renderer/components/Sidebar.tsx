@@ -42,6 +42,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { Themes } from 'common/CommonEnums';
 import Nav from './Nav';
+import RemoteIndicator from './RemoteIndicator';
 import HistoryButtons from './HistoryButtons';
 import ServerModeSelector from './ServerModeSelector';
 import useApp from '../hooks/useApp';
@@ -572,7 +573,8 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
             className="no-drag"
             style={{ display: 'flex', alignItems: 'center', gap: TOP_BAR_GAP }}
           />
-          <div className="no-drag">
+          <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: TOP_BAR_GAP }}>
+            {window.desktopRemote && <RemoteIndicator />}
             <Nav />
           </div>
         </Header>

@@ -35,6 +35,7 @@ import useAppApi from '../../hooks/useAppApi';
 import type { AltWithData, ServerAltInfo } from '../../../main/src/types';
 import { getAllServerMeta, getServerMeta } from '../../../common/serverInfo';
 import { accountAuthenticationError } from '../../../common/serverAuthentication';
+import { minecraftUsernameError } from '../../../common/minecraftUsername';
 import SharedAltImportTable from './SharedAltImportTable';
 
 export type ImportEntry = {
@@ -110,7 +111,15 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
     sourceProfileId !== null && sourceProfileId === destinationProfileId;
   const canImportRanksGkits = profileMatches && importRanksGkits;
 
+  /** Why a username can't be imported; an alt already in this profile keeps its name. */
+  const usernameError = (username: string) =>
+    minecraftUsernameError(
+      username,
+      existingAlts.find((a) => a.username.toLowerCase() === username.toLowerCase())?.username,
+    );
+
   const isImportable = (entry: ImportEntry) =>
+    !usernameError(entry.username) &&
     accountAuthenticationError(
       {
         premium: entry.premium,
@@ -243,11 +252,7 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
           gkits: gkits && typeof gkits === 'object' ? gkits : {},
         } as ImportEntry;
       })
-      .filter((e) =>
-        e.username.length >= 3 &&
-        e.username.length <= 24 &&
-        isImportable(e),
-      );
+      .filter(isImportable);
 
     return { entries, srcProfile };
   };
@@ -288,12 +293,7 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
             } as ImportEntry;
           })
           .filter(Boolean)
-          .filter(
-            (e) =>
-              e!.username.length >= 3 &&
-              e!.username.length <= 24 &&
-              isImportable(e!),
-          ) as ImportEntry[];
+          .filter((e) => isImportable(e!)) as ImportEntry[];
 
         // Plain-text exports have no ranks/gkits and no profile id — line them
         // up with the destination so the password lands under the active server.
@@ -384,8 +384,9 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
     let updated = 0;
     entriesToPersist().forEach((entry) => {
       const { username, password } = entry;
-      if (!username || username.length < 3 || username.length > 24) {
-        message.error(`Invalid username: ${username}`);
+      const nameError = usernameError(username ?? '');
+      if (nameError) {
+        message.error(`${username}: ${nameError}`);
         return;
       }
       const authenticationError = accountAuthenticationError(

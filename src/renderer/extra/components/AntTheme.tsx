@@ -1,7 +1,7 @@
 import type { ThemeConfig } from "antd";
 import { ConfigProvider } from "antd"
 import type { FC, PropsWithChildren} from "react";
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 
 
 import { lightTheme } from "../../themes/lightTheme"
@@ -47,6 +47,14 @@ const appThemes = Object.fromEntries(
 
 const modalConfig = { mask: { blur: false } }
 
+// The OS asking for less motion (e.g. Windows "Animation effects" off).
+const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const subscribeReducedMotion = (onChange: () => void) => {
+  reducedMotionQuery?.addEventListener('change', onChange)
+  return () => reducedMotionQuery?.removeEventListener('change', onChange)
+}
+const osReducesMotion = () => reducedMotionQuery?.matches === true
+
 const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
   const { theme, language } = useApp()
   const appSettings = useSettingsStore(selectAppSettings)
@@ -55,7 +63,9 @@ const ThemeProvider: FC<PropsWithChildren> = ({ children }) => {
   const shown = appSettings?.simpleMode ? Themes.GRAPHITE : theme
   const selectedTheme = appThemes[shown] ?? appThemes[Themes.NIGHT]
   const locale = i18n_locale[language] ?? i18n_locale[Language.EN]
-  const reduceMotion = Boolean(appSettings?.reduceMotion)
+  const osReduceMotion = useSyncExternalStore(subscribeReducedMotion, osReducesMotion)
+  // Turns antd's motion off and adds body.reduce-motion (styles.css).
+  const reduceMotion = Boolean(appSettings?.reduceMotion) || osReduceMotion
 
   const activeTheme = useMemo(() => {
     let theme = selectedTheme  

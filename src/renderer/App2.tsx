@@ -169,7 +169,7 @@ const App = () => {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ maxWidth: 520, padding: 24 }}>
-          <Typography.Title level={3}>Dropbox storage unavailable</Typography.Title>
+          <Typography.Title level={3}>JNbot could not start</Typography.Title>
           <Typography.Paragraph>{storageStartupError}</Typography.Paragraph>
           <Button loading={storageBusy} onClick={() => void window.ipcRenderer.invoke('storage:retry')}>Retry</Button>{' '}
           <Button loading={storageBusy} onClick={() => {

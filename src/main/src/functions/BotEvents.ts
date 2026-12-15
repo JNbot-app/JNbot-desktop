@@ -52,7 +52,7 @@ class BotEvents_ {
   /** Runs the handler a worker asked for; nothing else on the script is reachable. */
   handle(event: string, data: unknown): unknown {
     const handler =
-      /^[A-Z][A-Z_:]*$/.test(event) &&
+      /^[A-Z][A-Z0-9_:]*$/.test(event) &&
       Object.prototype.hasOwnProperty.call(BotEvents_.prototype, event)
         ? (this as unknown as Record<string, (data: unknown) => unknown>)[event]
         : undefined;

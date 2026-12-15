@@ -30,7 +30,6 @@ import ScriptHandler from './functions/ScriptHandler';
 import Settings from './functions/Settings';
 import Db from './functions/Db';
 import Macros from './functions/Macros';
-import type { Socket } from './functions/peer2peer/Socket';
 import WebRTC_nodejs from '../../common/WebRTC_nodejs';
 import type ClientEvents_ from './functions/ClientEvents';
 import { backendMessaging, bindClientEventMessaging } from './messaging';
@@ -53,6 +52,24 @@ let storageStartupError: string | undefined;
 let storageStartupState: 'loading' | 'ready' | 'error' = 'loading';
 let activeSettings: Settings | undefined;
 let activeHandler: ScriptHandler | undefined;
+
+/**
+ * The backend's publish globals. Installed at module load: Settings, Stats,
+ * the error handler and an auto-started AI service publish while main() is
+ * still building the backend. Messages sent before the window or devices
+ * exist are dropped.
+ *  socket: undefined -> main window & devices, true -> devices only,
+ *          false -> main window only, Socket -> that socket only
+ */
+global.broadcast = (event, data) => activeHandler?.deviceHandler?.broadcast(event, data);
+global.send = (action, data, socket) => {
+  if (typeof socket === 'object' && socket) return void socket.emit?.(action, data);
+  const window = storageWindow;
+  if (socket !== true && window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+    window.webContents.send(action, data);
+  }
+  if (socket !== false) global.broadcast(action, data);
+};
 
 export function subscribeRuntimeSummaries(
   listener: (summary: ProfileRuntimeSummary) => void,
@@ -147,7 +164,6 @@ function applyPreventSleep(enabled: boolean) {
 }
 
 async function main(mainWindow: BrowserWindow): Promise<Settings> {
-  global.send = send;
   storageWindow = mainWindow;
   storageStartupState = 'loading';
 
@@ -213,7 +229,7 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     } catch (error) {
       reloadPending = false;
       storageStartupError = error instanceof Error ? error.message : 'Dropbox refresh failed.';
-      send('notification', {
+      global.send('notification', {
         title: 'Dropbox storage',
         message: storageStartupError,
         type: 'error',
@@ -299,30 +315,6 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     sendInitialDetails();
   }
 
-  /** socket:
-   *  undefined -> only send to main window & sockets
-   *  Socket -> send to 1 socket,
-   *  true -> broadcast to all sockets,
-   *  false -> send to main window only
-   **/
-  function send(action: string, data?: any, socket?: Socket | boolean) {
-    if (socket === true) {
-      scriptHandler.deviceHandler.broadcast(action, data);
-    } else if (socket === false) {
-      scriptHandler.windowHandler.sendToAll(action, data);
-    } else if (!socket) {
-      scriptHandler.windowHandler.sendToAll(action, data);
-      scriptHandler.deviceHandler.broadcast(action, data);
-    } else if (typeof socket?.emit === 'function') {
-      socket.emit(action, data);
-    }
-  }
-
-  global.broadcast = (event, data) => {
-    scriptHandler.deviceHandler.broadcast(event, data);
-  };
-
-
   // Keep the PC awake while the app runs, if enabled. Re-applied whenever the
   // setting changes so toggling it takes effect without a restart.
   applyPreventSleep(!!settings.appSettings.preventSleep);
@@ -342,7 +334,7 @@ async function main(mainWindow: BrowserWindow): Promise<Settings> {
     (err) => {
       if (err) {
         console.error(err.message);
-        send('notification', {
+        global.send('notification', {
           title: 'Permissions Error',
           message:
             'Please make sure you have read and write permissions, please open app as administrator.',
