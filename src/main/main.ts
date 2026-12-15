@@ -278,6 +278,9 @@ const createWindow = async () => {
           // bare `checkForUpdated` reference falls back to its default (false)
           // and prerelease users stop seeing prereleases after the first check.
           updateInterval = setInterval(() => checkForUpdated(allowPrerelease), 1000 * 60 * 30); // check for updates every 30 minutes
+        } else {
+          // The backend failed to start: still offer the update that fixes it.
+          checkForUpdated();
         }
       } catch (e) {
         checkForUpdated();
