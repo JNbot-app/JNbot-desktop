@@ -32,6 +32,7 @@ import {
 } from '../../redux/settings';
 import { getServerMeta } from '../../../common/serverInfo';
 import { accountAuthenticationError } from '../../../common/serverAuthentication';
+import { minecraftUsernameError } from '../../../common/minecraftUsername';
 import { usePanelContext } from '../other/botSideBar/SidePanelContextProvider';
 import useAppApi from 'renderer/hooks/useAppApi';
 import OnboardingHint from '../intro/OnboardingHint';
@@ -175,14 +176,8 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
 
   const validateUsername = (_: unknown, value?: string) => {
     const username = value?.trim() ?? '';
-    if (username.length < 3)
-      return Promise.reject(new Error('Use at least 3 characters'));
-    if (username.length > 16)
-      return Promise.reject(new Error('Use no more than 16 characters'));
-    if (!/^[A-Za-z0-9_]+$/.test(username))
-      return Promise.reject(
-        new Error('Only letters, numbers, and underscores are allowed'),
-      );
+    const error = minecraftUsernameError(username, editingAlt?.username);
+    if (error) return Promise.reject(new Error(error));
     const duplicate = alts.some(
       (alt) =>
         alt.username.toLowerCase() === username.toLowerCase() &&

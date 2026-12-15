@@ -1387,20 +1387,12 @@ textarea.mc-field {
   }
 }
 
-body.reduce-motion *,
-body.reduce-motion *::before,
-body.reduce-motion *::after {
+/* antd elements are skipped: its motion token is off instead, and shortening its
+   animations leaves popups (dropdowns, popovers) invisible or off-screen. */
+body.reduce-motion :not([class^="ant-"], [class*=" ant-"]),
+body.reduce-motion :not([class^="ant-"], [class*=" ant-"])::before,
+body.reduce-motion :not([class^="ant-"], [class*=" ant-"])::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
 }

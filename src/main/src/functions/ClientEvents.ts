@@ -24,6 +24,7 @@ import { app, shell } from 'electron';
 import fs from 'fs';
 import { devicePath } from './storage/portablePaths';
 import { pluginDataFolder } from '../../../common/pluginData';
+import { minecraftUsernameError } from '../../../common/minecraftUsername';
 import type { Socket } from './peer2peer/Socket';
 import { invokeHandler } from './ipcHandle';
 import jnFetch from './actions/jartexRequest';
@@ -765,10 +766,7 @@ class ClientEvents_ {
     const source = input?.alt;
     if (!source || typeof source !== 'object')
       throw new TypeError('An alt is required.');
-    const username = source.username?.trim();
-    if (!username || !/^[A-Za-z0-9_]{3,16}$/.test(username))
-      throw new TypeError('Use a Minecraft username with 3–16 letters, numbers, or underscores.');
-
+    const username = source.username?.trim() ?? '';
     const current = this.settings.getAltsWithDataForProfile(profileKey);
     const originalUsername = input.originalUsername?.trim();
     const original = originalUsername
@@ -776,6 +774,8 @@ class ClientEvents_ {
       : undefined;
     if (originalUsername && !original)
       throw new Error('This alt is no longer available.');
+    const usernameError = minecraftUsernameError(username, original?.username);
+    if (usernameError) throw new TypeError(usernameError);
     const duplicate = current.find((alt) => alt.username.toLowerCase() === username.toLowerCase());
     if (duplicate && duplicate !== original)
       throw new Error('This alt already exists in this profile.');
