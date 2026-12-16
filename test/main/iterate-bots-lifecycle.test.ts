@@ -12,6 +12,7 @@ jest.mock('../../src/main/src/workers/bot/BotSession', () => {
     static readonly pending = new Set<string>();
 
     readonly username: string;
+    readonly options: any;
     readonly pause = jest.fn();
     readonly resume = jest.fn();
     readonly close = jest.fn();
@@ -21,6 +22,7 @@ jest.mock('../../src/main/src/workers/bot/BotSession', () => {
 
     constructor(options: any) {
       this.username = options.profile.username;
+      this.options = options;
       MockSession.instances.push(this);
 
       if (MockSession.pending.has(this.username)) {
@@ -77,6 +79,19 @@ describe('iterateBots session cursor', () => {
     MockSession.instances.length = 0;
     MockSession.pending.clear();
     jest.clearAllMocks();
+  });
+
+  test.each([
+    [{ gamemode: 'SkyPvP' }, undefined, { gamemode: 'SkyPvP', login: true }],
+    [{}, undefined, { gamemode: undefined, login: true }],
+    [{ gamemode: 'SkyPvP' }, { login: false }, { login: false }],
+  ])('joins with settings %o and join %o', async (settings, join, expected) => {
+    const iterator = iterateBots([{ username: 'first' }] as any, settings, { filter: false, join });
+    await iterator.next();
+
+    expect(MockSession.instances[0].options.joinOptions).toEqual(expect.objectContaining(expected));
+    if (join) expect(MockSession.instances[0].options.joinOptions).toBe(join);
+    await iterator.return();
   });
 
   test('spammed navigation produces one movement', async () => {

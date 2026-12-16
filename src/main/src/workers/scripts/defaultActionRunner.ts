@@ -54,7 +54,6 @@ async function defaultActionRunner(
   for await (const bot of iterateBots(alts, optionsWithAccount, {
     filter: true,
     showProgress: true,
-    join: { gamemode: scriptOptions.gamemode, chunkLoadLimit: scriptOptions.chunkLoadLimit, login: true },
   })) {
     await runOnBot(bot);
   }

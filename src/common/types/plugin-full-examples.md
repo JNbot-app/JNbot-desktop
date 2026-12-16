@@ -49,7 +49,7 @@ main();
 
 ## Many alts: collect kits and send them to a main account (forEachBot + BotMachine)
 
-`forEachBot` filters the alts with the standard options (`gamemode`, `altRange`, `ignoreAlts`, `withTags`), joins each one and ends it after the loop body. The body awaits a per-bot BotMachine, so the bot stays online until its tasks are done.
+`forEachBot` filters the alts with the standard options (`altRange`, `ignoreAlts`, `withTags`), joins each one into the `gamemode` option and ends it after the loop body. The body awaits a per-bot BotMachine, which keeps the bot online until its tasks are done and re-enters the gamemode (`join`) after a kick to the hub.
 
 ```json
 [{"name":"Alts","options":[{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"altRange","label":"Alt range","type":"altRange"},{"id":"withTags","label":"Only alts with tags","type":"tagsSelect"},{"id":"ignoreAlts","label":"Ignore alts","type":"altsSelect"}]},{"name":"Transfer","options":[{"id":"mainAccount","label":"Main account","type":"altSelect"},{"id":"transferMode","label":"Transfer with","type":"select","options":[{"label":"/trade","value":"trade"},{"label":"/gift","value":"gift"}],"defaultValue":"trade"},{"id":"kitCommand","label":"Kit command","type":"input","defaultValue":"/kit"},{"id":"kit","label":"Kit item name","type":"input","defaultValue":"Daily"}]}]
@@ -89,7 +89,7 @@ async function main() {
   const alts = script.getAlts().filter((alt) => alt.username !== mainAccount);
   for await (const bot of script.forEachBot(alts, script.settings)) {
     await new Promise((resolve) =>
-      new BotMachine(collectTasks(), { bot, disableAutoReconnect: true }).onFinish(resolve).start(),
+      new BotMachine(collectTasks(), { bot, join: { gamemode: script.settings.gamemode }, disableAutoReconnect: true }).onFinish(resolve).start(),
     );
   }
 }

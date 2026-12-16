@@ -204,7 +204,12 @@ export function iterateBots(
   scriptOptions: Record<string, any> = {},
   options: IterateAltsOptions = {},
 ): AsyncGenerator<Bot, void, IterateDirective | undefined> {
-  const joinOptions = options.join ?? { login: true };
+  // Plugins, actions and chains all name their gamemode and chunk limit the same way
+  const joinOptions = options.join ?? {
+    gamemode: scriptOptions.gamemode,
+    chunkLoadLimit: scriptOptions.chunkLoadLimit,
+    login: true,
+  };
   return iterate(alts, scriptOptions, options, async (alt, cursor) => {
     const session = new BotSession({
       profile: { ...options.options, ...alt },

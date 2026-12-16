@@ -75,10 +75,7 @@ async function runChain(chain: Chain & { optionOverrides?: Record<string, unknow
   // Like a plugin: its saved options under the run's overrides (cooldowns,
   // schedules), and a required one left empty stops and opens its options.
   const chainOptions = resolvePluginOptions(info as MacroInfo, chain.optionOverrides);
-  const iterator = iterateBots(alts, chainOptions, {
-    join: { gamemode: chainOptions.gamemode, login: true },
-    showProgress: true,
-  });
+  const iterator = iterateBots(alts, chainOptions, { showProgress: true });
 
   let result = await iterator.next();
   while (!result.done) {
