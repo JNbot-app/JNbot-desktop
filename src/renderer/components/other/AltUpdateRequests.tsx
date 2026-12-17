@@ -115,19 +115,12 @@ const buildRows = (
         next: <Tag color="red">empty</Tag>,
         error: 'Password is empty',
       });
-    } else if (current?.password === pwd) {
-      rows.push({
-        field: { kind: 'password' },
-        label: 'Password',
-        current: '••••••••',
-        next: '••••••••',
-        noop: true,
-      });
     } else {
+      // Passwords stay in the backend, so the current one is never shown.
       rows.push({
         field: { kind: 'password' },
         label: 'Password',
-        current: current?.password ? '••••••••' : <em>not set</em>,
+        current: current ? '••••••••' : <em>not set</em>,
         next: '•'.repeat(Math.min(pwd.length, 10)),
       });
     }

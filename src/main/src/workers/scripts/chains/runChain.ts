@@ -69,7 +69,7 @@ async function runChain(chain: Chain & { optionOverrides?: Record<string, unknow
     return workerScript.stop();
   }
 
-  const alts = workerScript.getAlts({ fullAlts: false });
+  const alts = workerScript.getAlts();
   const info = chainInfo(chain, global.settings?.scripts);
   const { name } = info;
   // Like a plugin: its saved options under the run's overrides (cooldowns,

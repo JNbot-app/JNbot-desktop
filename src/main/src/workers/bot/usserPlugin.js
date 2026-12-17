@@ -271,12 +271,13 @@ const inject = (bot) => {
   bot.__login = async (pass) => {
     // bot.username is the in-game name, which can differ from the alt-list key
     // (e.g. a premium profile name), so prefer the alt the bot joined with.
+    const username = bot.alt?.username ?? bot.username;
     const altData =
-      bot.alt?.data ?? workerScript.settings.altData[bot.username] ?? {};
-    pass ??= altData.password;
+      bot.alt?.data ?? workerScript.settings.altData[username] ?? {};
     if (altData.premium && !pass) return;
     if (!pass) {
-      pass = await getOrAskPassword(bot.username);
+      // Passwords stay in the main process until a login needs one.
+      pass = await getOrAskPassword(username);
       // Check if bot is still online..
       if (!bot.isOnline?.()) {
         return;

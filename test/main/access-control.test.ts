@@ -12,6 +12,7 @@ import {
   DEFAULT_REMOTE_PERMISSIONS,
   FULL_REMOTE_PERMISSIONS,
   MANAGE_ACCESS,
+  MANAGE_ALT_PASSWORDS,
   MANAGE_PLUGINS,
   MANAGE_PROFILES,
   REMOTE_CAPABILITIES,
@@ -246,8 +247,12 @@ describe('remote active-bot access', () => {
     // Legacy standard presets (1 and 65) migrate cleanly; custom masks are preserved.
     expect(normalizePermissions({ permissionMask: 1 }).permissionMask).toBe(DEFAULT_REMOTE_PERMISSIONS);
     expect(normalizePermissions({ permissionMask: STANDARD_REMOTE_PERMISSIONS | USE_ACTIVE_BOTS }).permissionMask).toBe(DEFAULT_REMOTE_PERMISSIONS);
+    // Standard links made before the password permission keep seeing passwords.
+    expect(normalizePermissions({ permissionMask: DEFAULT_REMOTE_PERMISSIONS & ~MANAGE_ALT_PASSWORDS }).permissionMask).toBe(DEFAULT_REMOTE_PERMISSIONS);
     expect(normalizePermissions({ permissionMask: 0 }).permissionMask).toBe(0);
     expect(normalizePermissions({ permissionMask: CUSTOM_DEFAULT_REMOTE_PERMISSIONS }).permissionMask).toBe(CUSTOM_DEFAULT_REMOTE_PERMISSIONS);
+    const withoutPasswords = USE_ACCOUNTS | USE_SCRIPTS;
+    expect(normalizePermissions({ permissionMask: withoutPasswords }).permissionMask).toBe(withoutPasswords);
 
     const customCaps = remoteAccessCapabilities(USE_ACCOUNTS | MANAGE_PLUGINS | USE_HOST_TOOLS);
     expect(customCaps).toMatchObject({
@@ -328,6 +333,15 @@ describe('remote permission policy', () => {
         remoteRestriction.profileAction(event) === 'not-listed',
     );
     expect(unlisted).toEqual([]);
+  });
+
+  test('alt passwords need both the accounts and the password permission', () => {
+    const restriction = remoteRestriction.profileAction('ALT_PASSWORDS');
+    expect(permitsRestriction(DEFAULT_REMOTE_PERMISSIONS, restriction)).toBe(true);
+    expect(permitsRestriction(USE_ACCOUNTS, restriction)).toBe(false);
+    expect(permitsRestriction(MANAGE_ALT_PASSWORDS, restriction)).toBe(false);
+    expect(permitsRestriction(USE_ACCOUNTS | MANAGE_ALT_PASSWORDS, restriction)).toBe(true);
+    expect(remoteAccessCapabilities(USE_ACCOUNTS).canManageAltPasswords).toBe(false);
   });
 
   test('a standard QR device may make every request the mobile app makes on connect', () => {

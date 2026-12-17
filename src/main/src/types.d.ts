@@ -235,6 +235,10 @@ export class ActiveBots {
 export type ServerAltInfo = {
   /** Whether this alt uses Microsoft authentication on this profile. */
   premium?: boolean;
+  /**
+   * Only set when writing an alt (an empty string clears it). Alts you read
+   * never include it: use `requestAccountPassword` or `bot.login()`.
+   */
   password?: string;
   gkits: { [gamemode: string]: string[] };
   ranks: { [gamemode: string]: string };

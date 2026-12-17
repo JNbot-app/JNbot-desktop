@@ -27,7 +27,7 @@ async function defaultActionRunner(
     return;
   }
 
-  let alts = workerScript.getAlts({ fullAlts: false });
+  let alts = workerScript.getAlts();
   const optionsWithAccount = {
     ...scriptOptions,
     alts: scriptOptions.account || scriptOptions.alts,

@@ -130,16 +130,14 @@ class BotEvents_ {
   }) {
     const bot = this.activeBots.getBot(botId);
     const onlineMode = isOnlineMode(this.getProfileData());
-    const alt = bot
-      ? this.activeBots.settings
-          .getAltsWithDataForProfile(this.activeBots.profileKey)
-          .find((entry) => entry.username === bot.botInfo.username)
+    const password = bot
+      ? this.activeBots.settings.getAltPassword(
+          bot.botInfo.username,
+          this.activeBots.profileKey,
+        )
       : undefined;
     const authenticationError = accountAuthenticationError(
-      {
-        premium: isPremium,
-        password: alt?.data?.password,
-      },
+      { premium: isPremium, password },
       onlineMode,
     );
     if (authenticationError)

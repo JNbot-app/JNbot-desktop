@@ -246,9 +246,7 @@ export const BotView: React.FC<BotViewProps> = ({
 
       // Action 1: Auto-Login / Password
       if (controlActionIndex === 1 && key.return) {
-        const alts = runtime.handler.settings.getAltsWithDataForProfile(profileKey);
-        const alt = alts.find((a) => a.username.toLowerCase() === selectedBot.botInfo.username.toLowerCase());
-        const pwd = alt?.data?.password;
+        const pwd = runtime.handler.settings.getAltPassword(selectedBot.botInfo.username, profileKey);
         if (pwd) {
           await sendBotChat(runtime, selectedBot.botInfo.botId, `/login ${pwd}`);
           onNotice('Sent /login with stored alt password.');

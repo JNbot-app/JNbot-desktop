@@ -91,7 +91,7 @@ async function* accountItems(
   collectionId: 'alts' | 'bots',
   context: CollectionContext,
 ): AsyncIterable<CollectionItem> {
-  const alts = workerScript.getAlts({ fullAlts: true });
+  const alts = workerScript.getAlts();
   const options = context.usePluginFilters ? context.pluginOptions : {};
   const iterationOptions = {
     filter: context.usePluginFilters,

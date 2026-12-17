@@ -128,7 +128,7 @@ export class McpProfiles {
     },
     alts: {
       read: (profileKey) => ({
-        alts: this.settings.getAltsWithDataForProfile(profileKey),
+        alts: this.settings.getAltsWithDataForProfile(profileKey, { withPasswords: true }),
         altTags: this.settings.getProfileSettings(profileKey).altTags ?? [],
       }),
       write: (profileKey, value) => {
@@ -361,7 +361,7 @@ export class McpProfiles {
         return {
           account: username,
           premium: Boolean(data.premium),
-          hasPassword: Boolean(data.password),
+          hasPassword: Boolean(this.settings.getAltPassword(username, profileKey)),
           ranks: byLabel(data.ranks ?? {}, gamemodes),
           gkits: byLabel(data.gkits ?? {}, gamemodes),
           ...(altTags.length ? { tags: altTags.map((tag) => tag.name) } : {}),
@@ -396,8 +396,8 @@ export class McpProfiles {
           alt: {
             username: change.rename ?? existing?.username ?? change.account.trim(),
             UID: existing?.UID,
-            // Passwords stay as the user set them in the app.
-            data: { premium: change.premium ?? existing?.data.premium ?? onlineMode, password: existing?.data.password, ranks, gkits },
+            // Without a password the stored one is kept, as the user set it in the app.
+            data: { premium: change.premium ?? existing?.data.premium ?? onlineMode, ranks, gkits },
           },
         });
       }

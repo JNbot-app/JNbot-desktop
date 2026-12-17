@@ -65,9 +65,11 @@ export const AltFormModal: React.FC<AltFormModalProps> = ({
         username: trimmedUser,
         email: initialAlt.email || undefined,
         data: {
+          gkits: {},
+          ranks: {},
           ...(existingIdx >= 0 ? alts[existingIdx].data : {}),
           premium: onlineMode || isPremium,
-          password: password.trim() || undefined,
+          password: password.trim(),
         },
       };
       if (existingIdx >= 0) {

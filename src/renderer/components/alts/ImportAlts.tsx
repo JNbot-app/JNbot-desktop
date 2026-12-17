@@ -3,8 +3,10 @@ import {
   useSettingsStore,
   selectActiveServerId,
   selectAlts,
+  selectCanManageAltPasswords,
   selectJNdata,
   selectSharedAlts,
+  requestAltPasswords,
   saveAlt,
 } from '../../redux/settings';
 import {
@@ -83,6 +85,7 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
 
   const JNdata = useSettingsStore(selectJNdata);
   const existingAlts = useSettingsStore(selectAlts);
+  const canManagePasswords = useSettingsStore(selectCanManageAltPasswords);
   const sharedAlts = useSettingsStore(selectSharedAlts);
 
   const [open, setOpen] = useState(false);
@@ -352,12 +355,19 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
     setLoadingProfile(true);
     setImportedEntries([]);
     try {
-      const alts = await window.ipcRenderer.get(
-        'ALTS_OF_PROFILE',
-        { profileKey: profileId },
+      const [profileAlts, passwords] = await Promise.all([
+        window.ipcRenderer.get('ALTS_OF_PROFILE', { profileKey: profileId }),
+        canManagePasswords
+          ? requestAltPasswords(undefined, profileId)
+          : Promise.resolve({} as Record<string, string>),
+      ]);
+      const alts = (profileAlts || []).map((alt) =>
+        passwords[alt.username]
+          ? { ...alt, data: { ...alt.data, password: passwords[alt.username] } }
+          : alt,
       );
-      setProfileAltsCache((c) => ({ ...c, [profileId]: alts || [] }));
-      setImportedEntries(buildEntriesFromAlts(alts || []));
+      setProfileAltsCache((c) => ({ ...c, [profileId]: alts }));
+      setImportedEntries(buildEntriesFromAlts(alts));
     } catch (err) {
       console.error(err);
       message.error('Failed to load alts from profile.');
@@ -400,7 +410,8 @@ const ImportAlts: React.FC<{ trigger?: (open: () => void) => React.ReactNode }> 
 
       const serverData: ServerAltInfo = {
         premium: entry.premium,
-        password,
+        // Without a password an existing alt keeps its stored one.
+        ...(password && canManagePasswords ? { password } : {}),
         ranks: canImportRanksGkits ? entry.ranks : {},
         gkits: canImportRanksGkits ? entry.gkits : {},
       };

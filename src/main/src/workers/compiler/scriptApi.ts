@@ -495,10 +495,10 @@ export async function startAction({
 /* ---------- Alts ---------- */
 
 /**
- * Returns alts list with passwords replaced by their sha256 hash.
+ * Returns the alts of this profile, without passwords.
  */
 export function getAlts() {
-  return workerScript.getAlts({ fullAlts: false });
+  return workerScript.getAlts();
 }
 
 export async function requestAccountPassword(
@@ -510,7 +510,7 @@ export async function requestAccountPassword(
 
   const requestedUsername = username.trim();
   const alt = workerScript
-    .getAlts({ fullAlts: false })
+    .getAlts()
     .find(
       (entry) =>
         entry.username.toLowerCase() === requestedUsername.toLowerCase(),

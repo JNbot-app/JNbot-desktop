@@ -100,8 +100,12 @@ describe('alt reducers', () => {
     } as any);
 
     expect(usernames()).toEqual(['Old', 'Other', 'Fresh']);
-    expect(state().alts[0].data).toMatchObject({ password: 'pw', ranks: { skyblock: 'VIP' }, gkits: { skyblock: ['Hero'] } });
-    expect(state().alts[2].data).toEqual({ premium: false, password: 'secret', gkits: {}, ranks: { prison: 'MVP' } });
+    expect(state().alts[0].data).toMatchObject({ ranks: { skyblock: 'VIP' }, gkits: { skyblock: ['Hero'] } });
+    // Passwords go to the backend once and are not kept here.
+    const sent: AltWithData[] = profileAction.mock.calls[0][2].alts;
+    expect(sent[2].data).toEqual({ premium: false, password: 'secret', gkits: {}, ranks: { prison: 'MVP' } });
+    expect(state().alts[2].data).toEqual({ premium: false, gkits: {}, ranks: { prison: 'MVP' } });
+    expect(state().settings.altData?.Fresh).not.toHaveProperty('password');
     expect(state().settings.altTags![0].alts).toEqual(['Old']);
 
     applyAltUpdates({ Old: { ranks: { skyblock: null } } } as any);

@@ -400,6 +400,8 @@ export const selectCanUsePlugins = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUsePlugins ?? true;
 export const selectCanUseAccounts = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseAccounts ?? true;
+export const selectCanManageAltPasswords = (state: SettingsState): boolean =>
+  state.remoteCapabilities?.canManageAltPasswords ?? true;
 export const selectCanUseScripts = (state: SettingsState): boolean =>
   state.remoteCapabilities?.canUseScripts ?? true;
 export const selectCanChangeGlobalSettings = (state: SettingsState): boolean =>
