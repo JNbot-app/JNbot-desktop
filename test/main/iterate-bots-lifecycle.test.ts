@@ -83,7 +83,10 @@ describe('iterateBots session cursor', () => {
 
   test.each([
     [{ gamemode: 'SkyPvP' }, undefined, { gamemode: 'SkyPvP', login: true }],
-    [{}, undefined, { gamemode: undefined, login: true }],
+    [{}, undefined, { gamemode: undefined, chunkLoadLimit: null, login: true }],
+    [{ chunkLoadLimit: true }, undefined, { chunkLoadLimit: 1 }],
+    [{ chunkLoadLimit: 4 }, undefined, { chunkLoadLimit: 4 }],
+    [{ chunkLoadLimit: false }, undefined, { chunkLoadLimit: null }],
     [{ gamemode: 'SkyPvP' }, { login: false }, { login: false }],
   ])('joins with settings %o and join %o', async (settings, join, expected) => {
     const iterator = iterateBots([{ username: 'first' }] as any, settings, { filter: false, join });
