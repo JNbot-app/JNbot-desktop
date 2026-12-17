@@ -173,7 +173,7 @@ To keep logs or data that outgrow the console, use `script.files`: `append(name,
 
 Cloud AI (`script.llm`, check `await script.llm.isAvailable()` first) and local on-device AI (`script.ai`, tool calling & structured extraction) are documented in `get_jnbot_reference("aiApi")` and `pluginApi`.
 
-- Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). Inside a `forEachBot` loop you can still hand the yielded bot to `new BotMachine(tasks, { bot })`.
+- Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). `forEachBot` enters `settings.gamemode` when the plugin has that option. Hand the yielded bot to `new BotMachine(tasks, { bot, join: { gamemode: script.settings.gamemode } })` so it also re-enters the gamemode after a kick to the hub.
 - Use `bot.findBlockGroups({ matching })` to find targets in the world (trees, ore veins, fields: blocks that touch), `await bot.goto(target)` to walk and `await bot.mine(block)` to break a block with the best tool and pick up the drops. They resolve to `false` instead of throwing, so a task can try the next target.
 - Use `await bot.openWindow(command)` rather than sending a command then waiting for a window event.
 - Servers on 1.21.6+ may draw menus as dialogs (often styled by a resource pack) instead of containers. An open dialog is also `bot.currentWindow`, with one paper item per clickable part named after the text on it, so `bot.openWindow`, `bot.items(name).click()` and `bot.getWindowTitle()` work for both. For dialog-only code use `await bot.openDialog(command)`, `bot.dialog.elements` and `await bot.dialog.click(label)`.
@@ -195,7 +195,7 @@ Users read and change these plugins themselves, so write code they can follow at
 Check the plugin against this list before saving it.
 
 - **`forEachBot` for one account.** `script.forEachBot(script.getAlts().slice(0, 1), ...)` or a loop over a single `altSelect` value. Use `new BotMachine(tasks, { options: { username }, join: { gamemode, login: true } })` or `Bot.join` instead.
-- **Not awaiting work inside a `forEachBot` loop.** The bot is ended as soon as the loop body returns, so starting a BotMachine or registering listeners without awaiting them disconnects the bot immediately. Await the work, e.g. `await new Promise((resolve) => new BotMachine(tasks, { bot }).onFinish(resolve).start())`.
+- **Not awaiting work inside a `forEachBot` loop.** The bot is ended as soon as the loop body returns, so starting a BotMachine or registering listeners without awaiting them disconnects the bot immediately. Await the work, e.g. `await new Promise((resolve) => new BotMachine(tasks, { bot, join: { gamemode: script.settings.gamemode } }).onFinish(resolve).start())`.
 - **Sharing one task array between machines.** `once` progress is stored on the task objects, so build the tasks in a function and call it per bot.
 - **Step counters in BotMachine state.** `state.step = 2` then `when: ({ state }) => state.step === 2` breaks after a kick or failed action. Guard on what the bot can observe: open window and its title, inventory contents, position, timestamps.
 - **One long linear `async` function.** It cannot recover from kicks, lag or a menu that did not open. Split it into BotMachine tasks.
@@ -260,9 +260,7 @@ async function main() {
 const { script } = require('jnbot');
 
 async function main() {
-  for await (const bot of script.forEachBot(script.getAlts(), script.settings, {
-    join: { gamemode: script.settings.gamemode, login: true },
-  })) bot.chat(script.settings.message);
+  for await (const bot of script.forEachBot(script.getAlts(), script.settings)) bot.chat(script.settings.message);
 }
 
 main();
@@ -436,7 +434,7 @@ main();
 
 ## Many alts: collect kits and send them to a main account (forEachBot + BotMachine)
 
-`forEachBot` filters the alts with the standard options (`gamemode`, `altRange`, `ignoreAlts`, `withTags`), joins each one and ends it after the loop body. The body awaits a per-bot BotMachine, so the bot stays online until its tasks are done.
+`forEachBot` filters the alts with the standard options (`altRange`, `ignoreAlts`, `withTags`), joins each one into the `gamemode` option and ends it after the loop body. The body awaits a per-bot BotMachine, which keeps the bot online until its tasks are done and re-enters the gamemode (`join`) after a kick to the hub.
 
 ```json
 [{"name":"Alts","options":[{"id":"gamemode","label":"Gamemode","type":"gamemodeSelect"},{"id":"altRange","label":"Alt range","type":"altRange"},{"id":"withTags","label":"Only alts with tags","type":"tagsSelect"},{"id":"ignoreAlts","label":"Ignore alts","type":"altsSelect"}]},{"name":"Transfer","options":[{"id":"mainAccount","label":"Main account","type":"altSelect"},{"id":"transferMode","label":"Transfer with","type":"select","options":[{"label":"/trade","value":"trade"},{"label":"/gift","value":"gift"}],"defaultValue":"trade"},{"id":"kitCommand","label":"Kit command","type":"input","defaultValue":"/kit"},{"id":"kit","label":"Kit item name","type":"input","defaultValue":"Daily"}]}]
@@ -476,7 +474,7 @@ async function main() {
   const alts = script.getAlts().filter((alt) => alt.username !== mainAccount);
   for await (const bot of script.forEachBot(alts, script.settings)) {
     await new Promise((resolve) =>
-      new BotMachine(collectTasks(), { bot, disableAutoReconnect: true }).onFinish(resolve).start(),
+      new BotMachine(collectTasks(), { bot, join: { gamemode: script.settings.gamemode }, disableAutoReconnect: true }).onFinish(resolve).start(),
     );
   }
 }
@@ -2510,6 +2508,8 @@ interface ProxySessionInfo {
     username: string;
     kind: ProxyParticipantKind;
     role: ProxyParticipantRole;
+    /** Joined through a share invite. */
+    guest: boolean;
   }[];
 }
 
@@ -2577,6 +2577,8 @@ interface ProxyParticipant {
   readonly protocol: number | string;
   readonly kind: ProxyParticipantKind;
   readonly role: ProxyParticipantRole;
+  /** Set when it joined through a share invite: it can only be in that session and cannot run JNbot commands. */
+  readonly guest?: string;
   /** Protocol phase of this connection: `login`, `configuration` or `play`. */
   readonly phase: string;
   readonly connected: boolean;
@@ -3031,6 +3033,10 @@ type ActiveScriptsType = Record<
 type ServerAltInfo = {
   /** Whether this alt uses Microsoft authentication on this profile. */
   premium?: boolean;
+  /**
+   * Only set when writing an alt (an empty string clears it). Alts you read
+   * never include it: use `requestAccountPassword` or `bot.login()`.
+   */
   password?: string;
   gkits: { [gamemode: string]: string[] };
   ranks: { [gamemode: string]: string };
@@ -3070,7 +3076,8 @@ type JNdataGamemodeData = {
 type IterateAltsOptions = {
   /**
    * Options forwarded to the underlying `join()` call for every alt
-   * (e.g. `{ gamemode: 'survival' }`). Defaults to `{ login: true }`.
+   * (e.g. `{ gamemode: 'survival' }`). Defaults to logging in and entering
+   * the `gamemode` setting (with its `chunkLoadLimit`) when one is set.
    */
   join?: JoinConfig;
   options?: AltCredentials;
@@ -3405,6 +3412,7 @@ interface ScriptAPI {
     options: { field: string; message: string },
     scriptInfo?: any,
   ): void;
+  /** The alts of the active profile, without their passwords. */
   getAlts(): AltWithData[];
   /**
    * Ask the user for permission to read an account password. The user can
@@ -3417,7 +3425,8 @@ interface ScriptAPI {
    * the script's options (`settings`); it filters the alts (tags, ranks,
    * gkits, altRange, ignored alts, ...), wires up the pause/skip/previous
    * control buttons, joins + logs in each alt, yields the live bot and ends it
-   * once your loop body finishes.
+   * once your loop body finishes. When the settings have a `gamemode`, each alt
+   * enters it first.
    *
    *   for await (const bot of script.forEachBot(script.getAlts(), script.settings)) {
    *     // drive `bot` here — it's already joined and logged in

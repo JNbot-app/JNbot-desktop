@@ -366,6 +366,8 @@ export interface ProxySessionInfo {
     username: string;
     kind: ProxyParticipantKind;
     role: ProxyParticipantRole;
+    /** Joined through a share invite. */
+    guest: boolean;
   }[];
 }
 
@@ -433,6 +435,8 @@ export interface ProxyParticipant {
   readonly protocol: number | string;
   readonly kind: ProxyParticipantKind;
   readonly role: ProxyParticipantRole;
+  /** Set when it joined through a share invite: it can only be in that session and cannot run JNbot commands. */
+  readonly guest?: string;
   /** Protocol phase of this connection: `login`, `configuration` or `play`. */
   readonly phase: string;
   readonly connected: boolean;

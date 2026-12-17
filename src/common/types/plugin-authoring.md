@@ -171,7 +171,7 @@ To keep logs or data that outgrow the console, use `script.files`: `append(name,
 
 Cloud AI (`script.llm`, check `await script.llm.isAvailable()` first) and local on-device AI (`script.ai`, tool calling & structured extraction) are documented in `get_jnbot_reference("aiApi")` and `pluginApi`.
 
-- Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). Inside a `forEachBot` loop you can still hand the yielded bot to `new BotMachine(tasks, { bot })`.
+- Use `script.forEachBot(script.getAlts(), script.settings)` only when looping over several alts; its settings object enables the standard alt filters. For one alt use `BotMachine` with `options: { username }` (or `Bot.join`). `forEachBot` enters `settings.gamemode` when the plugin has that option. Hand the yielded bot to `new BotMachine(tasks, { bot, join: { gamemode: script.settings.gamemode } })` so it also re-enters the gamemode after a kick to the hub.
 - Use `bot.findBlockGroups({ matching })` to find targets in the world (trees, ore veins, fields: blocks that touch), `await bot.goto(target)` to walk and `await bot.mine(block)` to break a block with the best tool and pick up the drops. They resolve to `false` instead of throwing, so a task can try the next target.
 - Use `await bot.openWindow(command)` rather than sending a command then waiting for a window event.
 - Servers on 1.21.6+ may draw menus as dialogs (often styled by a resource pack) instead of containers. An open dialog is also `bot.currentWindow`, with one paper item per clickable part named after the text on it, so `bot.openWindow`, `bot.items(name).click()` and `bot.getWindowTitle()` work for both. For dialog-only code use `await bot.openDialog(command)`, `bot.dialog.elements` and `await bot.dialog.click(label)`.
@@ -193,7 +193,7 @@ Users read and change these plugins themselves, so write code they can follow at
 Check the plugin against this list before saving it.
 
 - **`forEachBot` for one account.** `script.forEachBot(script.getAlts().slice(0, 1), ...)` or a loop over a single `altSelect` value. Use `new BotMachine(tasks, { options: { username }, join: { gamemode, login: true } })` or `Bot.join` instead.
-- **Not awaiting work inside a `forEachBot` loop.** The bot is ended as soon as the loop body returns, so starting a BotMachine or registering listeners without awaiting them disconnects the bot immediately. Await the work, e.g. `await new Promise((resolve) => new BotMachine(tasks, { bot }).onFinish(resolve).start())`.
+- **Not awaiting work inside a `forEachBot` loop.** The bot is ended as soon as the loop body returns, so starting a BotMachine or registering listeners without awaiting them disconnects the bot immediately. Await the work, e.g. `await new Promise((resolve) => new BotMachine(tasks, { bot, join: { gamemode: script.settings.gamemode } }).onFinish(resolve).start())`.
 - **Sharing one task array between machines.** `once` progress is stored on the task objects, so build the tasks in a function and call it per bot.
 - **Step counters in BotMachine state.** `state.step = 2` then `when: ({ state }) => state.step === 2` breaks after a kick or failed action. Guard on what the bot can observe: open window and its title, inventory contents, position, timestamps.
 - **One long linear `async` function.** It cannot recover from kicks, lag or a menu that did not open. Split it into BotMachine tasks.

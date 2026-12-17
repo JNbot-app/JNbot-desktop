@@ -286,16 +286,12 @@ export class WorkerScript {
     return this.sendAsync('GET_LOGS', filter);
   }
 
-  public getAlts(
-    options: { fullAlts: boolean } = { fullAlts: true },
-  ): AltWithData[] {
+  /** The profile's alts, without passwords: ask main for those when needed. */
+  public getAlts(): AltWithData[] {
     let alts: AltWithData[] = [];
     for (const alt of workerData.sharedSettings.alts) {
       if (!(alt.username in workerData.settings.altData)) continue;
       const altData = { ...workerData.settings.altData[alt.username] };
-      if (!options.fullAlts) {
-        delete altData.password;
-      }
 
       alts.push({
         username: alt.username,

@@ -63,6 +63,7 @@ export class McpRelayClient {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.reconnectAttempt = 0;
     void this.connect();
   }
 
@@ -120,8 +121,9 @@ export class McpRelayClient {
         handshakeTimeout: 15_000,
       });
       this.socket = socket;
+      let openedAt: number | undefined;
       socket.on('open', () => {
-        this.reconnectAttempt = 0;
+        openedAt = Date.now();
         this.lastSeen = Date.now();
         this.onStatus(true);
         this.syncPairings();
@@ -133,8 +135,18 @@ export class McpRelayClient {
         const message = data.toString();
         if (message !== 'pong') void this.handleMessage(message);
       });
-      socket.on('close', () => this.disconnected());
-      socket.on('error', () => this.disconnected());
+      socket.on('close', (code, reason) => {
+        // Older relays used the generic service-restart code for replacement.
+        if (code === 4001 || (code === 1012 && reason.toString() === 'Replaced by a newer connection')) {
+          this.stop();
+          return;
+        }
+        if (openedAt !== undefined && Date.now() - openedAt >= HEARTBEAT_TIMEOUT_MS)
+          this.reconnectAttempt = 0;
+        this.disconnected();
+      });
+      // ws emits close after errors. Keep the close code and schedule only one retry.
+      socket.on('error', () => {});
     } catch {
       if (run === this.run) this.disconnected();
     }

@@ -127,6 +127,10 @@ export type ActiveScriptsType = Record<
 export type ServerAltInfo = {
   /** Whether this alt uses Microsoft authentication on this profile. */
   premium?: boolean;
+  /**
+   * Only set when writing an alt (an empty string clears it). Alts you read
+   * never include it: use `requestAccountPassword` or `bot.login()`.
+   */
   password?: string;
   gkits: { [gamemode: string]: string[] };
   ranks: { [gamemode: string]: string };
@@ -166,7 +170,8 @@ type JNdataGamemodeData = {
 export type IterateAltsOptions = {
   /**
    * Options forwarded to the underlying `join()` call for every alt
-   * (e.g. `{ gamemode: 'survival' }`). Defaults to `{ login: true }`.
+   * (e.g. `{ gamemode: 'survival' }`). Defaults to logging in and entering
+   * the `gamemode` setting (with its `chunkLoadLimit`) when one is set.
    */
   join?: JoinConfig;
   options?: AltCredentials;
@@ -501,6 +506,7 @@ export interface ScriptAPI {
     options: { field: string; message: string },
     scriptInfo?: any,
   ): void;
+  /** The alts of the active profile, without their passwords. */
   getAlts(): AltWithData[];
   /**
    * Ask the user for permission to read an account password. The user can
@@ -513,7 +519,8 @@ export interface ScriptAPI {
    * the script's options (`settings`); it filters the alts (tags, ranks,
    * gkits, altRange, ignored alts, ...), wires up the pause/skip/previous
    * control buttons, joins + logs in each alt, yields the live bot and ends it
-   * once your loop body finishes.
+   * once your loop body finishes. When the settings have a `gamemode`, each alt
+   * enters it first.
    *
    *   for await (const bot of script.forEachBot(script.getAlts(), script.settings)) {
    *     // drive `bot` here — it's already joined and logged in

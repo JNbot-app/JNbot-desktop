@@ -12,7 +12,6 @@ import {
   theme,
 } from 'antd';
 import {
-  BugOutlined,
   EyeOutlined,
   LoadingOutlined,
   PlayCircleOutlined,
@@ -27,6 +26,9 @@ import type {
   ProxyParticipantRole,
   ProxySessionInfo,
 } from '../../../common/types/proxyApi';
+import type { ProxyShareInfo } from '../../../common/proxyShare';
+import { ProxyShareList, type ProxyRequest } from './ProxyShare';
+import ProxySessionMenu from './ProxySessionMenu';
 
 const { Text } = Typography;
 
@@ -47,7 +49,10 @@ const ROLE_TAGS: Record<ProxyParticipantRole, React.ReactNode> = {
 interface ProxySessionCardProps {
   session: ProxySessionInfo;
   port: number;
+  /** Open invites to this session. */
+  shares: ProxyShareInfo[];
   send: (event: string, data: Record<string, unknown>) => void;
+  request: ProxyRequest;
 }
 
 interface ParticipantActionsProps {
@@ -87,7 +92,9 @@ const ParticipantActions: React.FC<ParticipantActionsProps> = ({
 const ProxySessionCard: React.FC<ProxySessionCardProps> = ({
   session,
   port,
+  shares,
   send,
+  request,
 }) => {
   const { token } = theme.useToken();
   const { message } = useAppApi();
@@ -160,61 +167,26 @@ const ProxySessionCard: React.FC<ProxySessionCardProps> = ({
           )}
         </Flex>
 
-        <Flex align="center" justify="space-between" wrap="wrap" gap={4}>
-          <Flex gap={token.marginXS}>
-            <Tooltip title={blocked ?? 'Open Minecraft and play this session'}>
-              <Button
-                size="small"
-                type="primary"
-                icon={<RocketOutlined />}
-                loading={launching}
-                disabled={!!blocked}
-                onClick={play}
-              >
-                Play
-              </Button>
-            </Tooltip>
-            <Tooltip
-              title={
-                blocked ??
-                'Let the next client that connects take over this session'
-              }
+        <Flex gap={token.marginXS}>
+          <Tooltip title={blocked ?? 'Open Minecraft and play this session'}>
+            <Button
+              size="small"
+              type="primary"
+              icon={<RocketOutlined />}
+              loading={launching}
+              disabled={!!blocked}
+              onClick={play}
             >
-              <Button
-                size="small"
-                icon={<SwapOutlined />}
-                disabled={!!blocked}
-                onClick={() =>
-                  send('PROXY:ARM_SWITCH', { sessionId: session.id })
-                }
-              >
-                Take over
-              </Button>
-            </Tooltip>
-            <Tooltip
-              title={
-                session.debugRecording
-                  ? 'Stop debug recording'
-                  : 'Debug-record all packets'
-              }
-            >
-              <Button
-                size="small"
-                icon={<BugOutlined />}
-                danger={!!session.debugRecording}
-                type={session.debugRecording ? 'dashed' : 'default'}
-                onClick={() =>
-                  send(
-                    session.debugRecording
-                      ? 'PROXY:STOP_DEBUG_RECORDING'
-                      : 'PROXY:START_DEBUG_RECORDING',
-                    { sessionId: session.id },
-                  )
-                }
-              />
-            </Tooltip>
-          </Flex>
-          {solo && <ParticipantActions participant={solo} send={send} />}
+              Play
+            </Button>
+          </Tooltip>
+          <ProxySessionMenu
+            session={session}
+            solo={solo}
+            blocked={blocked}
+            send={send}
+            request={request}
+          />
         </Flex>
 
         {!solo && session.participants.length > 0 && (
@@ -240,13 +212,22 @@ const ProxySessionCard: React.FC<ProxySessionCardProps> = ({
                       icon={<UserOutlined />}
                     />
                     <Text ellipsis>{participant.username}</Text>
-                    <Text type="secondary">{participant.kind}</Text>
+                    <Text type="secondary">
+                      {participant.guest ? 'guest' : participant.kind}
+                    </Text>
                     {ROLE_TAGS[participant.role]}
                   </Flex>
                   <ParticipantActions participant={participant} send={send} />
                 </Flex>
               ))}
             </Flex>
+          </>
+        )}
+
+        {shares.length > 0 && (
+          <>
+            <Divider style={{ margin: 0 }} />
+            <ProxyShareList shares={shares} send={send} />
           </>
         )}
       </Flex>

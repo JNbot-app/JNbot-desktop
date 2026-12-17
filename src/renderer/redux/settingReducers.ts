@@ -137,19 +137,21 @@ function pushAlts(state: Draft<SettingsState>, rename?: AltRename) {
       sharedAlts.push(stripIdentity(s));
   }
 
-  const altData: SettingsObj['altData'] = {};
-  for (const a of alts) {
-    if (a.data) altData[a.username] = a.data;
-  }
-
   state.sharedAlts = sharedAlts;
-  state.settings.altData = altData;
   if (state.selectedProfileId !== null) {
     window.messenger.profileAction(state.selectedProfileId, 'ALT_UPDATE', {
       alts,
       rename,
     });
   }
+  // A password set here was just sent; the backend keeps it, so don't hold on
+  // to it (a stale copy could be sent again later).
+  for (const a of state.alts) delete a.data?.password;
+  const altData: SettingsObj['altData'] = {};
+  for (const a of isDraft(state.alts) ? current(state.alts) : state.alts) {
+    if (a.data) altData[a.username] = a.data;
+  }
+  state.settings.altData = altData;
 }
 
 export const updateScriptSettings = (data: UpdateScriptSettingsPayload) =>
@@ -224,6 +226,23 @@ export const deletePluginPreset = (pluginId: string, presetId: string) =>
     delete stored[PRESETS_KEY][presetId];
     stored[PRESET_OPTION] = DEFAULT_PRESET;
   });
+
+/**
+ * Stored passwords of the selected profile's alts, or of another profile's.
+ * Alts never carry them, so ask only when they are needed.
+ */
+export const requestAltPasswords = (
+  usernames?: string[],
+  profileKey?: string,
+): Promise<Record<string, string>> => {
+  const { selectedProfileId } = useSettingsStore.getState();
+  if (selectedProfileId === null) return Promise.resolve({});
+  return window.messenger.profileRequest<Record<string, string>>(
+    selectedProfileId,
+    'ALT_PASSWORDS',
+    { usernames, profileKey },
+  );
+};
 
 export const saveAlt = ({ alt, originalUsername }: SaveAltPayload) =>
   set((state) => {

@@ -136,8 +136,8 @@ describe('Settings_ alts management', () => {
 
     expect((instance.shared.alts[0] as any).password).toBeUndefined();
     expect((instance.shared.alts[0] as any).premium).toBeUndefined();
-    expect(instance.getAltsWithDataForProfile(premiumProfile)[0].data).toMatchObject({ password: 'secret', premium: true });
-    expect(instance.getAltsWithDataForProfile('local')[0].data).toMatchObject({ password: 'other', premium: false });
+    expect(instance.getAltsWithDataForProfile(premiumProfile, { withPasswords: true })[0].data).toMatchObject({ password: 'secret', premium: true });
+    expect(instance.getAltsWithDataForProfile('local', { withPasswords: true })[0].data).toMatchObject({ password: 'other', premium: false });
   });
 
   test('profile-scoped removal keeps shared identity, supports emptying, and persists reorder', () => {
@@ -164,6 +164,105 @@ describe('Settings_ alts management', () => {
   });
 });
 
+describe('Settings_ alt passwords', () => {
+  const profileFile = (dir: string, profileKey: string) =>
+    JSON.parse(fs.readFileSync(path.join(dir, 'serverSettings', `${profileKey}.json`), 'utf8'));
+
+  test('keeps passwords out of alts and settings, but in the profile file', () => {
+    const dir = freshUserData();
+    const { instance } = bootSettings(dir);
+    const profileKey = instance.bootstrapProfileKey;
+    setAlts(instance, [alt('Steve', 'secret')]);
+
+    expect(instance.getAltsWithDataForProfile(profileKey)[0].data).not.toHaveProperty('password');
+    expect(instance.getProfileSettings(profileKey).altData.Steve).not.toHaveProperty('password');
+    expect(instance.getAltPasswords(profileKey)).toEqual({ Steve: 'secret' });
+    expect(instance.getAltPasswords(profileKey, ['Alex'])).toEqual({});
+
+    instance.close();
+    const stored = profileFile(dir, profileKey).altData.Steve.password;
+    expect(stored).toBeTruthy();
+    expect(stored).not.toBe('secret');
+    expect(bootSettings(dir).instance.getAltPassword('Steve', profileKey)).toBe('secret');
+  });
+
+  test('keeps a password unless one is given, clears it when empty, and follows renames', () => {
+    const { instance } = bootSettings();
+    const profileKey = instance.bootstrapProfileKey;
+    setAlts(instance, [alt('Steve', 'secret'), alt('Alex', 'other')]);
+
+    const withoutPasswords = instance.getAltsWithDataForProfile(profileKey);
+    setAlts(instance, withoutPasswords);
+    expect(instance.getAltPasswords(profileKey)).toEqual({ Steve: 'secret', Alex: 'other' });
+
+    instance.setAltsForProfile(
+      profileKey,
+      [{ ...withoutPasswords[0], username: 'Steve2' }, { ...withoutPasswords[1], data: { ...withoutPasswords[1].data, password: '' } }],
+      { from: 'Steve', to: 'Steve2' },
+    );
+    expect(instance.getAltPasswords(profileKey)).toEqual({ Steve2: 'secret' });
+
+    // A settings patch without passwords keeps them; removing an alt drops its password.
+    instance.updateProfileSettings(profileKey, { path: ['altData'], value: { Steve2: { premium: false, gkits: {}, ranks: {} } } });
+    expect(instance.getAltPassword('Steve2', profileKey)).toBe('secret');
+    instance.updateProfileSettings(profileKey, { path: ['altData'], value: {} });
+    expect(instance.getAltPasswords(profileKey)).toEqual({});
+  });
+});
+
+describe('Settings_ exports keep alt passwords', () => {
+  const encoded = (password: string) => Buffer.from(Buffer.from(password).toString('hex')).toString('base64');
+
+  test('backups (cloud, file and QR transfer) include passwords of every profile and restore them', () => {
+    const dir = freshUserData();
+    const first = bootSettings(dir).instance;
+    const active = first.bootstrapProfileKey;
+    setAlts(first, [alt('Steve', 'activeSecret')]);
+    first.setAltsForProfile('local', [alt('Alex', 'localSecret')]);
+    first.close();
+
+    // `local` is never opened in this session, so it comes straight from disk.
+    const second = bootSettings(dir).instance;
+    const backup = JSON.parse(second.toJSON());
+    expect(backup.perServer[active].altData.Steve.password).toBe(encoded('activeSecret'));
+    expect(backup.perServer.local.altData.Alex.password).toBe(encoded('localSecret'));
+    second.close();
+
+    const restored = bootSettings().instance;
+    expect(restored.fromJSON(JSON.stringify(backup))).toBe(true);
+    expect(restored.getAltPassword('Steve', active)).toBe('activeSecret');
+    expect(restored.getAltPassword('Alex', 'local')).toBe('localSecret');
+    expect(restored.getAltsWithDataForProfile('local')[0].data).not.toHaveProperty('password');
+  });
+
+  test('restoring a backup wins over unsaved edits of an open profile', () => {
+    const source = bootSettings().instance;
+    source.setAltsForProfile('local', [alt('Alex', 'fromBackup')]);
+    const backup = source.toJSON();
+    source.close();
+
+    const target = bootSettings().instance;
+    target.setAltsForProfile('local', [alt('Alex', 'unsaved')]);
+    expect(target.fromJSON(backup)).toBe(true);
+    expect(target.getAltPassword('Alex', 'local')).toBe('fromBackup');
+  });
+
+  test('profile sync copies (mobile) carry passwords and install them', async () => {
+    const ProfileTransfer = require('../../src/main/src/functions/ProfileTransfer').default;
+    const source = bootSettings().instance;
+    source.setAltsForProfile('local', [alt('Alex', 'localSecret')]);
+    const item = await new ProfileTransfer(source).export('local');
+    expect(item.alts[0].data.password).toBe('localSecret');
+    expect(item.settings.altData.Alex).not.toHaveProperty('password');
+    source.close();
+
+    const target = bootSettings().instance;
+    const { installed, failed } = await new ProfileTransfer(target).import([item]);
+    expect(failed).toEqual([]);
+    expect(target.getAltPassword('Alex', installed[0].profileKey)).toBe('localSecret');
+  });
+});
+
 describe('Settings_ persistence & migrations', () => {
   test('alts survive a reboot from the same userData dir', () => {
     const dir = freshUserData();
@@ -174,7 +273,7 @@ describe('Settings_ persistence & migrations', () => {
 
     const second = bootSettings(dir).instance;
     expect(second.shared.alts.map((a: any) => a.username)).toEqual(['Persist']);
-    expect(second.getAltsWithData()[0]?.data.password).toBe('pw');
+    expect(second.getAltPassword('Persist', second.bootstrapProfileKey)).toBe('pw');
   });
 
   test('migrates legacy shared premium only for active v2 profiles and skips newer versions', () => {

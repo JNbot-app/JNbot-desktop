@@ -476,7 +476,8 @@ export async function saveScriptOptions(
 }
 
 export function listAlts(runtime: CliRuntime): CliResult {
-  return ok(runtime.handler.settings.getAltsWithDataForProfile(runtime.handler.getBootstrapRuntime().profileKey)
+  const profileKey = runtime.handler.getBootstrapRuntime().profileKey;
+  return ok(runtime.handler.settings.getAltsWithDataForProfile(profileKey, { withPasswords: true })
     .map((alt) => ({
       username: alt.username,
       premium: Boolean(alt.data?.premium),

@@ -1,5 +1,6 @@
 import { workerData } from 'worker_threads';
 import { prompt } from '../compiler/scriptApi';
+import workerScript from './workerScript';
 
 
 
@@ -38,18 +39,15 @@ async function handleMissingPassword(
   if (password.length === 0) {
     throw new Error('Password cannot be empty');
   }
-
-  if (alt) {
-    alt.password = password;
-    // saveSettings();
-  }
   return password;
 }
 
-function getOrAskPassword(username: string) {
-  const alt = global.settings.altData[username]
-  if (alt?.password) return alt.password;
-  return handleMissingPassword(username);
+/** The alt's stored password (kept by the main process), else ask the user. */
+async function getOrAskPassword(username: string): Promise<string> {
+  const stored = await workerScript
+    .sendAsync<string | null>('REQUEST_ACCOUNT_PASSWORD', { username })
+    .catch(() => null);
+  return stored || handleMissingPassword(username);
 }
 
 function getOrAskTransferToUsername() {

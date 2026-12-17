@@ -10,7 +10,7 @@ import {
   selectScripts,
   selectJNbotProxyInfo,
 } from '../redux/settings';
-import type { ProxyInfo } from '../../common/types/proxyApi';
+import type { ProxyInfo } from '../redux/store';
 
 const JNbotProxy: React.FC = () => {
   const { token } = theme.useToken();
@@ -55,6 +55,7 @@ const JNbotProxy: React.FC = () => {
           <ProxyCard
             isProxyActive={isActive}
             sessions={sessions}
+            shares={proxyInfo?.shares ?? []}
             scriptInstanceId={proxyInstanceId}
             onStartProxy={startProxy}
           />

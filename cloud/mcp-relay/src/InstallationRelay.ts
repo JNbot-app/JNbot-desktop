@@ -46,12 +46,18 @@ type PairingRow = {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const FORWARD_TIMEOUT_MS = 20_000;
+// Allow a short burst on network changes, then one attempt per thirty seconds per route.
+const DESKTOP_BURST = 6;
+const DESKTOP_REFILL_MS = 30_000;
 const CLOCK_SKEW_MS = 60_000;
 /** Desktop heartbeat, answered by the runtime without waking the object. */
 const HEARTBEAT = new WebSocketRequestResponsePair('ping', 'pong');
 
 export class InstallationRelay extends DurableObject<Env> {
   private readonly pending = new Map<string, PendingResponse>();
+
+  private readonly desktopLimits = new Map<string, number>();
+  private nextCleanup?: number;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -100,13 +106,32 @@ export class InstallationRelay extends DurableObject<Env> {
         event TEXT NOT NULL,
         decision TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS audit_timestamp ON audit(timestamp);
+      CREATE INDEX IF NOT EXISTS nonces_expiry ON nonces(expires_at);
     `);
+  }
+
+  // Persist across hibernation, but reject repeated attempts without touching storage.
+  private limitDesktop(route: 'register' | 'socket'): Response | undefined {
+    const now = Date.now();
+    const key = `limit:${route}`;
+    const next = this.desktopLimits.get(key) ?? this.ctx.storage.kv.get<number>(key) ?? 0;
+    const wait = next - (DESKTOP_BURST - 1) * DESKTOP_REFILL_MS - now;
+    if (wait > 0) {
+      this.desktopLimits.set(key, next);
+      const response = secureJson({ error: 'rate_limited' }, 429);
+      response.headers.set('retry-after', String(Math.ceil(wait / 1000)));
+      return response;
+    }
+    const updated = Math.max(now, next) + DESKTOP_REFILL_MS;
+    this.ctx.storage.kv.put(key, updated);
+    this.desktopLimits.set(key, updated);
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/desktop/register' && request.method === 'POST')
-      return this.register(request);
+      return this.limitDesktop('register') ?? this.register(request);
     if (url.pathname === '/desktop/socket') return this.connectDesktop(request);
     if (url.pathname === '/pair/start' && request.method === 'POST')
       return this.startPairing(request);
@@ -154,7 +179,9 @@ export class InstallationRelay extends DurableObject<Env> {
   }
 
   webSocketClose(webSocket: WebSocket, code: number, reason: string): void {
-    webSocket.close(code, reason);
+    // A missing status or lost connection is reported with a receive-only code.
+    if (code === 1005 || code === 1006 || code === 1015) webSocket.close();
+    else webSocket.close(code, reason);
   }
 
   webSocketError(webSocket: WebSocket): void {
@@ -202,6 +229,8 @@ export class InstallationRelay extends DurableObject<Env> {
   private async connectDesktop(request: Request): Promise<Response> {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
       return secureJson({ error: 'websocket_required' }, 426);
+    const limited = this.limitDesktop('socket');
+    if (limited) return limited;
     const publicKey = this.publicKey();
     if (!publicKey)
       return secureJson({ error: 'identity_not_registered' }, 401);
@@ -223,7 +252,7 @@ export class InstallationRelay extends DurableObject<Env> {
       return secureJson({ error: 'invalid_signature' }, 401);
     // One desktop per installation: a socket left behind by a network switch never closes on its own and would get every request.
     for (const stale of this.ctx.getWebSockets('desktop'))
-      stale.close(1012, 'Replaced by a newer connection');
+      stale.close(4001, 'Replaced by a newer connection');
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ['desktop']);
@@ -518,23 +547,14 @@ export class InstallationRelay extends DurableObject<Env> {
       nonce.length > 200
     )
       return false;
-    this.ctx.storage.sql.exec(
-      'DELETE FROM nonces WHERE expires_at < ?',
-      Date.now(),
-    );
+    if (!(await verifyEd25519(publicKey, signature, message))) return false;
     const nonceHash = await sha256(nonce);
-    const replay =
-      this.ctx.storage.sql
-        .exec('SELECT nonce_hash FROM nonces WHERE nonce_hash = ?', nonceHash)
-        .toArray().length > 0;
-    if (replay || !(await verifyEd25519(publicKey, signature, message)))
-      return false;
-    this.ctx.storage.sql.exec(
-      'INSERT INTO nonces (nonce_hash, expires_at) VALUES (?, ?)',
+    // Claim atomically even if two signature checks complete concurrently.
+    return this.ctx.storage.sql.exec(
+      'INSERT OR IGNORE INTO nonces (nonce_hash, expires_at) VALUES (?, ?) RETURNING nonce_hash',
       nonceHash,
       Date.now() + CLOCK_SKEW_MS * 2,
-    );
-    return true;
+    ).toArray().length === 1;
   }
 
   private async boundedJson<T>(request: Request, maxBytes: number): Promise<T> {
@@ -602,9 +622,16 @@ export class InstallationRelay extends DurableObject<Env> {
       event,
       decision,
     );
+    // Run on activity only. A sleeping installation needs no recurring alarm.
+    const now = Date.now();
+    this.nextCleanup ??= this.ctx.storage.kv.get<number>('nextCleanup') ?? 0;
+    if (now < this.nextCleanup) return;
+    this.ctx.storage.sql.exec('DELETE FROM nonces WHERE expires_at < ?', now);
     this.ctx.storage.sql.exec(
       'DELETE FROM audit WHERE timestamp < ?',
-      Date.now() - 7 * 24 * 60 * 60_000,
+      now - 7 * 24 * 60 * 60_000,
     );
+    this.nextCleanup = now + 60 * 60_000;
+    this.ctx.storage.kv.put('nextCleanup', this.nextCleanup);
   }
 }

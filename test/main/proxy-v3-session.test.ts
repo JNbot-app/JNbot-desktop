@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import net from 'node:net';
 
 const listener = new EventEmitter() as EventEmitter & { close: jest.Mock };
 listener.close = jest.fn();
@@ -397,6 +398,64 @@ describe('proxy server sessions', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('proxy guest ports', () => {
+  const sockets: net.Socket[] = [];
+
+  beforeEach(() => {
+    listener.removeAllListeners();
+    jest.clearAllMocks();
+    (listener as any).socketServer = new EventEmitter();
+  });
+
+  afterEach(() => {
+    for (const socket of sockets.splice(0)) socket.destroy();
+  });
+
+  /** Connect through the guest port, then log in like nmp would with that socket. */
+  async function guestLogin(port: number, name: string) {
+    const accepted = new Promise<net.Socket>((resolve) =>
+      (listener as any).socketServer.once('connection', resolve),
+    );
+    sockets.push(net.createConnection({ host: '127.0.0.1', port }));
+    const client = new FakeClient(name, states.CONFIGURATION);
+    (client as any).socket = await accepted;
+    sockets.push((client as any).socket);
+    listener.emit('login', client);
+    await settle();
+    return client;
+  }
+
+  test('admits guests only into their session, under a name nobody there uses', async () => {
+    const { proxy, session } = await botSession();
+    // A handler that would start a session of its own is never asked about guests.
+    proxy.onAdmission(() => ({ type: 'new-session' }));
+    const guestPort = await proxy.openGuestPort(session.id, (name) =>
+      name === 'Friend' ? undefined : 'Invite already used',
+    );
+
+    const impostor = await guestLogin(guestPort.port, 'account');
+    expect(impostor.end).toHaveBeenCalledWith(expect.stringContaining('already in use'));
+    const stranger = await guestLogin(guestPort.port, 'Stranger');
+    expect(stranger.end).toHaveBeenCalledWith('Invite already used');
+
+    const friendClient = await guestLogin(guestPort.port, 'Friend');
+    listener.emit('configurationLogin', friendClient);
+    const friend = proxy.getParticipant('Friend')!;
+    // A watching guest is bootstrapped from the bot and stays a spectator.
+    expect(await session.sync(friend)).toMatchObject({ ok: true });
+    expect(friend.role).toBe('spectator');
+    expect(friendClient.state).toBe(states.PLAY);
+    expect(friend.session).toBe(session);
+    expect(friend.guest).toBe(guestPort.id);
+    expect(proxy.sessions.size).toBe(1);
+    expect(await proxy.move(friend, 'elsewhere')).toMatchObject({ ok: false, code: 'guest' });
+
+    guestPort.close();
+    expect(friendClient.end).toHaveBeenCalledWith('The share has ended');
+    proxy.stop();
   });
 });
 

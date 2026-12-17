@@ -94,7 +94,8 @@ export class PluginManager {
     ctx.drop();
 
     const sender = this.connection.participants.get(ctx.sourceParticipantId ?? '');
-    if (sender) this.#execute(raw.slice(this.keyword.length).trim(), sender);
+    if (sender?.guest) sender.tell('§cGuests cannot use JNbot commands.');
+    else if (sender) this.#execute(raw.slice(this.keyword.length).trim(), sender);
   }
 
   #extractCommand(ctx: PacketContext): string | null {

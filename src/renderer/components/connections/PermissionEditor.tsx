@@ -4,6 +4,7 @@ import {
   DEFAULT_REMOTE_PERMISSIONS,
   FULL_REMOTE_PERMISSIONS,
   MANAGE_ACCESS,
+  MANAGE_ALT_PASSWORDS,
   MANAGE_PLUGINS,
   MANAGE_PROFILES,
   STANDARD_REMOTE_PERMISSIONS,
@@ -21,6 +22,7 @@ const { Text } = Typography;
 
 const permissions = [
   [USE_ACCOUNTS, 'Accounts', 'View, edit, import, and use accounts'],
+  [MANAGE_ALT_PASSWORDS, 'Account passwords', 'See and change the passwords of accounts'],
   [USE_SCRIPTS, 'Scripts', 'View, configure, start, and stop scripts'],
   [
     USE_ACTIVE_BOTS,
