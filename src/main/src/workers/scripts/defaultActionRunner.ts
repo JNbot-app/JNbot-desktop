@@ -33,12 +33,6 @@ async function defaultActionRunner(
     alts: scriptOptions.account || scriptOptions.alts,
   };
 
-  if (typeof scriptOptions.chunkLoadLimit === "boolean" && scriptOptions.chunkLoadLimit) {
-    scriptOptions.chunkLoadLimit = 1
-  } else if (typeof scriptOptions.chunkLoadLimit !== "number"  || scriptOptions.chunkLoadLimit <= 0) {
-    scriptOptions.chunkLoadLimit = null
-  }
-
   if (typeof scriptOptions.alt === 'string') {
     const selectedAlt = alts.find((alt) => alt.username === scriptOptions.alt);
     alts = [
