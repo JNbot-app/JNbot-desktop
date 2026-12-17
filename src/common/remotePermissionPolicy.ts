@@ -137,6 +137,8 @@ const clientActions = buildRestrictions([
       // Shares are signed with this installation's publisher (or reviewer) key.
       'SHARE_CREATE', 'SHARE_HAS_CHANGES', 'SHARE_UPDATE', 'SHARE_DELETE',
       'SHARE_VISIBILITY', 'SHARE_REVIEW_QUEUE', 'SHARE_REVIEW',
+      // Joined shares open a local port for Minecraft on this computer.
+      'PROXY_SHARE_JOIN', 'PROXY_SHARES_JOINED', 'PROXY_SHARE_LEAVE',
     ],
   ],
 ]);

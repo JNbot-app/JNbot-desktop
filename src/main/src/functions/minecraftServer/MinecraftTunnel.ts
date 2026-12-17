@@ -595,6 +595,18 @@ export class MinecraftTunnelClient extends EventEmitter {
   }
 }
 
+export async function freePort(): Promise<number> {
+  const server = net.createServer();
+  return new Promise<number>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
 export async function queryMinecraftRoomStatus(roomIds: string[]): Promise<Record<string, boolean>> {
   if (!roomIds.length) return {};
   const signal = makeSignalSocket(crypto.randomBytes(24).toString('base64url'), MC_CLIENT);

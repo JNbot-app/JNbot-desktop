@@ -30,6 +30,8 @@ import type {
 import { toRunnableJs } from './transpile';
 import type { McClientEventName } from '../../../common/mcClientEvents';
 import { setProxyServer } from './minecraft/bridge/proxyServers';
+import { proxyShares, type HostProxyShare } from './minecraftServer/ProxyShares';
+import type { Address } from '../../../common/messaging';
 import {
   accountAuthenticationError,
   isOnlineMode,
@@ -220,6 +222,19 @@ class BotEvents_ {
   'PROXY:LISTENING'({ port }: { port: number }) {
     const { profileId } = this.script.profile;
     setProxyServer(`${profileId}:${this.script.instanceId}`, { profileId, port });
+  }
+
+  /** Tunnel a share's guests to the proxy's guest port. Only the desktop itself may share an account. */
+  async 'PROXY:SHARE_OPEN'({ origin, ...share }: HostProxyShare & { origin: Address }) {
+    if (backendMessaging.principalForAddress(origin)?.kind === 'remote')
+      throw new Error('Sessions can only be shared from the desktop app');
+    const invite = await proxyShares.host(share);
+    void this.script.onExitPromise?.then(() => proxyShares.unhost(share.shareId));
+    return invite;
+  }
+
+  'PROXY:SHARE_CLOSED'({ shareId }: { shareId: string }) {
+    proxyShares.unhost(shareId);
   }
 
   async 'PROXY:REQUEST_BOT_STATE'({ botId }: { botId: number }) {

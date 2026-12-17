@@ -100,6 +100,7 @@ import { createCustomProfile } from '../../../common/createCustomProfile';
 import type { DetectServerInput } from '../../../common/serverDetection';
 import { detectServer } from './ServerDetector';
 import { UiExtensionHost } from './uiExtensions/UiExtensionHost';
+import { proxyShares } from './minecraftServer/ProxyShares';
 import type { UiEventRequest, UiMountRequest } from '../../../common/uiExtension';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import type {
@@ -1745,6 +1746,18 @@ class ClientEvents_ {
 
   MC_SERVER_SHARE_LAN(input: ShareMinecraftLanInput) {
     return this.scriptHandler.minecraftServerManager.shareManualLan(input);
+  }
+
+  PROXY_SHARE_JOIN(link: string) {
+    return proxyShares.join(link);
+  }
+
+  PROXY_SHARES_JOINED() {
+    return proxyShares.joined();
+  }
+
+  PROXY_SHARE_LEAVE({ id }: { id: string }) {
+    proxyShares.leave(id);
   }
 
   MC_SERVER_IMPORT_INVITE(invite: string) {

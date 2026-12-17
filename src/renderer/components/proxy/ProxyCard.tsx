@@ -24,7 +24,7 @@ import {
   updateScriptSettings,
 } from '../../redux/settings';
 import type { SettingsObj } from '../../../main/src/types';
-import type { ProxyInfo } from '../../../common/types/proxyApi';
+import type { ProxyInfo } from '../../redux/store';
 import ProxySessionCard from './ProxySessionCard';
 
 const { Text } = Typography;
@@ -32,6 +32,7 @@ const { Text } = Typography;
 interface ProxyCardProps {
   isProxyActive: boolean;
   sessions: ProxyInfo['sessions'];
+  shares: ProxyInfo['shares'];
   scriptInstanceId: number;
   onStartProxy: () => Promise<void>;
 }
@@ -39,6 +40,7 @@ interface ProxyCardProps {
 const ProxyCard: React.FC<ProxyCardProps> = ({
   isProxyActive,
   sessions,
+  shares,
   scriptInstanceId,
   onStartProxy,
 }) => {
@@ -64,6 +66,8 @@ const ProxyCard: React.FC<ProxyCardProps> = ({
 
   const send = (event: string, data: Record<string, unknown>) =>
     scripts.send(scriptInstanceId, event, data);
+  const request = <T,>(event: string, data: Record<string, unknown>) =>
+    scripts.request<T>(scriptInstanceId, event, data);
 
   return (
     <Flex vertical gap={token.marginMD}>
@@ -152,7 +156,9 @@ const ProxyCard: React.FC<ProxyCardProps> = ({
                   key={session.id}
                   session={session}
                   port={port}
+                  shares={shares.filter((share) => share.sessionId === session.id)}
                   send={send}
+                  request={request}
                 />
               ))}
             </Flex>

@@ -6,6 +6,13 @@ import type {
   ProxyStateProvider,
   ProxyStateSnapshot,
 } from '../../../../../common/types/proxyApi';
+import {
+  PROXY_SHARE_MINUTES,
+  type JNbotProxyInfo,
+  type ProxyShareAccess,
+  type ProxyShareInfo,
+} from '../../../../../common/proxyShare';
+import type { MessageContext } from '../../../../../common/messaging/Messenger';
 import { getScriptSettings } from '../../bot/scriptFunctional';
 import workerScript from '../../lib/workerScript';
 
@@ -25,6 +32,8 @@ function startProxy() {
   const takeovers = new Set<string>();
   let armedSessionId: string | undefined;
   let takeoverTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Share invites: the first guest to use one owns it until it ends. */
+  const shares = new Map<string, ProxyShareInfo & { end: () => void }>();
 
   /** Bots run in other workers: authenticate the bot, then capture through the app. */
   async function resolveBotStateProvider(
@@ -51,7 +60,10 @@ function startProxy() {
   }
 
   const sendInfo = () => {
-    global.sendToClients('PROXY:INFO', proxy.getInfo() satisfies ProxyInfo);
+    global.sendToClients('PROXY:INFO', {
+      ...(proxy.getInfo() satisfies ProxyInfo),
+      shares: [...shares.values()].map(({ end: _end, ...share }) => share),
+    } satisfies JNbotProxyInfo);
   };
 
   const notify = (type: 'success' | 'warning' | 'error', content: string) =>
@@ -84,8 +96,14 @@ function startProxy() {
   });
 
   proxy.on('participant', (action, participant, session) => {
-    if (action !== 'attached' || !takeovers.delete(participant.username)) return;
-    void session.switchTo(participant).then(report);
+    if (action !== 'attached') return;
+    if (participant.guest) {
+      const share = shares.get(participant.guest);
+      notify('success', `${participant.username} joined ${session.account} as a guest`);
+      if (share?.access === 'play') void session.switchTo(participant).then(report);
+      return;
+    }
+    if (takeovers.delete(participant.username)) void session.switchTo(participant).then(report);
   });
 
   proxy.on('driver', ({ driver, session }) => {
@@ -99,7 +117,9 @@ function startProxy() {
   });
 
   proxy.on('session', (action, session) => {
-    if (action === 'ended' && armedSessionId === session.id) clearTakeover();
+    if (action !== 'ended') return;
+    if (armedSessionId === session.id) clearTakeover();
+    for (const share of shares.values()) if (share.sessionId === session.id) share.end();
   });
 
   proxy.on('change', sendInfo);
@@ -110,7 +130,63 @@ function startProxy() {
   workerScript.onMessage('PROXY:GET_INFO', sendInfo);
 
   workerScript.onMessage('PROXY:KICK', ({ participantId }: { participantId: string }) => {
+    // Kicking a guest also ends their invite, so they cannot rejoin.
+    const guest = proxy.getParticipant(participantId)?.guest;
+    if (guest) shares.get(guest)?.end();
     proxy.kick(participantId);
+  });
+
+  workerScript.onMessage(
+    'PROXY:SHARE',
+    async (
+      { sessionId, access, minutes }: { sessionId: string; access: ProxyShareAccess; minutes: number },
+      context: MessageContext,
+    ): Promise<string> => {
+      const session = proxy.getSession(sessionId);
+      if (!session) throw new Error('The proxy session is no longer connected');
+      if ((access !== 'watch' && access !== 'play') || !PROXY_SHARE_MINUTES.includes(minutes as never))
+        throw new Error('Invalid share options');
+      const expiresAt = Date.now() + minutes * 60_000;
+      let share: (ProxyShareInfo & { end: () => void }) | undefined;
+      const port = await proxy.openGuestPort(sessionId, (username) => {
+        if (!share) return 'This invite has ended';
+        if (share.guest && share.guest.toLowerCase() !== username.toLowerCase())
+          return 'This invite was already used by someone else';
+        share.guest = username;
+        sendInfo();
+        return undefined;
+      });
+      const timer = setTimeout(() => end(), expiresAt - Date.now()).unref();
+      const end = () => {
+        clearTimeout(timer);
+        port.close();
+        if (!shares.delete(port.id)) return;
+        workerScript.send('PROXY:SHARE_CLOSED', { shareId: port.id });
+        sendInfo();
+      };
+      try {
+        const invite = await workerScript.sendAsync<string>('PROXY:SHARE_OPEN', {
+          shareId: port.id,
+          port: port.port,
+          account: session.account,
+          version: session.version,
+          access,
+          expiresAt,
+          origin: context.origin,
+        });
+        share = { id: port.id, sessionId, access, expiresAt, end };
+        shares.set(port.id, share);
+        sendInfo();
+        return invite;
+      } catch (error) {
+        end();
+        throw error;
+      }
+    },
+  );
+
+  workerScript.onMessage('PROXY:SHARE_REVOKE', ({ shareId }: { shareId: string }) => {
+    shares.get(shareId)?.end();
   });
 
   workerScript.onMessage(
