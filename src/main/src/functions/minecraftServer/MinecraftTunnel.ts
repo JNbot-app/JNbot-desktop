@@ -65,7 +65,17 @@ function wireBufferedChannel(channel: RTCDataChannel, streams: Map<number, net.S
   });
 }
 
+/** Whether the connection goes through a TURN relay, which adds noticeable latency. */
+const routeOf = (pc: RTCPeerConnection) => {
+  const pairs = Object.values((pc.iceTransports[0]?.connection as any)?.nominated ?? {}) as any[];
+  return pairs.some((pair) => pair.localCandidate?.type === 'relay' || pair.remoteCandidate?.type === 'relay')
+    ? 'relayed (slower)'
+    : 'direct';
+};
+
 function sendSocketData(channel: RTCDataChannel, streamId: number, socket: net.Socket) {
+  // Minecraft sends many small packets: never hold them back to coalesce.
+  socket.setNoDelay(true);
   socket.on('data', (chunk: Buffer) => {
     for (let offset = 0; offset < chunk.length; offset += TUNNEL_CHUNK_BYTES) {
       channel.send(
@@ -318,7 +328,7 @@ export class MinecraftTunnelHost extends EventEmitter {
       this.accessKey,
       this.targetPort,
       () => {
-        this.log('Peer connected');
+        this.log(`Peer connected, ${routeOf(pc)}`);
         this.emit('peers', this.peerCount);
       },
       (message) => this.log(message),
@@ -482,7 +492,7 @@ export class MinecraftTunnelClient extends EventEmitter {
           this.authResolve = () => {
             clearTimeout(authTimeout);
             clearTimeout(timeout);
-            this.log('Tunnel ready');
+            this.log(`Tunnel ready, ${routeOf(pc)}`);
             this.emit('connected');
             resolve(channel);
           };

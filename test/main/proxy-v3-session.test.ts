@@ -442,7 +442,12 @@ describe('proxy guest ports', () => {
     expect(stranger.end).toHaveBeenCalledWith('Invite already used');
 
     const friendClient = await guestLogin(guestPort.port, 'Friend');
+    listener.emit('configurationLogin', friendClient);
     const friend = proxy.getParticipant('Friend')!;
+    // A watching guest is bootstrapped from the bot and stays a spectator.
+    expect(await session.sync(friend)).toMatchObject({ ok: true });
+    expect(friend.role).toBe('spectator');
+    expect(friendClient.state).toBe(states.PLAY);
     expect(friend.session).toBe(session);
     expect(friend.guest).toBe(guestPort.id);
     expect(proxy.sessions.size).toBe(1);

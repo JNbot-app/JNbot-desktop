@@ -11,7 +11,6 @@ import {
   selectJNbotProxyInfo,
 } from '../redux/settings';
 import type { ProxyInfo } from '../redux/store';
-import JoinShareCard from '../components/proxy/JoinShareCard';
 
 const JNbotProxy: React.FC = () => {
   const { token } = theme.useToken();
@@ -53,16 +52,13 @@ const JNbotProxy: React.FC = () => {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10} xl={9}>
-          <Flex vertical gap={token.marginMD}>
-            <ProxyCard
-              isProxyActive={isActive}
-              sessions={sessions}
-              shares={proxyInfo?.shares ?? []}
-              scriptInstanceId={proxyInstanceId}
-              onStartProxy={startProxy}
-            />
-            <JoinShareCard />
-          </Flex>
+          <ProxyCard
+            isProxyActive={isActive}
+            sessions={sessions}
+            shares={proxyInfo?.shares ?? []}
+            scriptInstanceId={proxyInstanceId}
+            onStartProxy={startProxy}
+          />
         </Col>
 
         <Col xs={24} lg={14} xl={15}>

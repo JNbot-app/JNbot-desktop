@@ -100,7 +100,9 @@ function startProxy() {
     if (participant.guest) {
       const share = shares.get(participant.guest);
       notify('success', `${participant.username} joined ${session.account} as a guest`);
-      if (share?.access === 'play') void session.switchTo(participant).then(report);
+      // A joined client waits in configuration until it is synced (watch) or switched to (play).
+      const join = share?.access === 'play' ? session.switchTo(participant) : session.sync(participant);
+      void join.then(report);
       return;
     }
     if (takeovers.delete(participant.username)) void session.switchTo(participant).then(report);

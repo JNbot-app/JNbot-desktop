@@ -102,6 +102,7 @@ class ProxyShares {
     return share;
   }
 
+  /** Shares this app joined that have not ended. */
   joined(): JoinedProxyShare[] {
     return [...this.#joined.values()].map((entry) => entry.share);
   }

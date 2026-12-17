@@ -9,12 +9,14 @@ import {
   Input,
   Switch,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from 'antd';
 import {
   LinkOutlined,
   PlayCircleOutlined,
+  PlusOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import {
@@ -26,6 +28,8 @@ import {
 import type { SettingsObj } from '../../../main/src/types';
 import type { ProxyInfo } from '../../redux/store';
 import ProxySessionCard from './ProxySessionCard';
+import JoinedShareCard from './JoinedShareCard';
+import { openShareJoin, useJoinedShares } from './ProxyShareJoin';
 
 const { Text } = Typography;
 
@@ -50,6 +54,9 @@ const ProxyCard: React.FC<ProxyCardProps> = ({
   const proxyConfig = settings.scripts?.jnbotproxy ?? {};
   const port = Number(proxyConfig.port) || 25565;
   const [isLoading, setIsLoading] = useState(false);
+  const joined = useJoinedShares();
+  const hosted = isProxyActive ? sessions : [];
+  const count = hosted.length + joined.length;
 
   const startProxy = async () => {
     setIsLoading(true);
@@ -105,7 +112,9 @@ const ProxyCard: React.FC<ProxyCardProps> = ({
             >
               <Switch
                 checked={!!proxyConfig.recordFromJoin}
-                onChange={(checked) => handleSettingChange('recordFromJoin', checked)}
+                onChange={(checked) =>
+                  handleSettingChange('recordFromJoin', checked)
+                }
               />
             </Form.Item>
 
@@ -129,42 +138,58 @@ const ProxyCard: React.FC<ProxyCardProps> = ({
         )}
       </Card>
 
-      {/* Connected Players Card */}
-      {isProxyActive && (
-        <Card
-          title={
-            <Flex align="center" gap={8}>
-              <UserOutlined />
-              <span>Sessions</span>
-              {sessions.length > 0 && <Tag>{sessions.length}</Tag>}
-            </Flex>
-          }
-          style={{
-            borderColor: token.colorBorderSecondary,
-            background: token.colorBgContainer,
-          }}
-        >
-          {sessions.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={`Join 127.0.0.1:${port} in Minecraft to start a session`}
+      <Card
+        title={
+          <Flex align="center" gap={8}>
+            <UserOutlined />
+            <span>Sessions</span>
+            {count > 0 && <Tag>{count}</Tag>}
+          </Flex>
+        }
+        extra={
+          <Tooltip title="Join a session someone shared with you">
+            <Button
+              size="small"
+              type="text"
+              icon={<PlusOutlined />}
+              onClick={openShareJoin}
             />
-          ) : (
-            <Flex vertical gap={token.marginSM}>
-              {sessions.map((session) => (
-                <ProxySessionCard
-                  key={session.id}
-                  session={session}
-                  port={port}
-                  shares={shares.filter((share) => share.sessionId === session.id)}
-                  send={send}
-                  request={request}
-                />
-              ))}
-            </Flex>
-          )}
-        </Card>
-      )}
+          </Tooltip>
+        }
+        style={{
+          borderColor: token.colorBorderSecondary,
+          background: token.colorBgContainer,
+        }}
+      >
+        {count === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              isProxyActive
+                ? `Join 127.0.0.1:${port} in Minecraft to start a session`
+                : 'Start the proxy, or press + to join a shared session'
+            }
+          />
+        ) : (
+          <Flex vertical gap={token.marginSM}>
+            {hosted.map((session) => (
+              <ProxySessionCard
+                key={session.id}
+                session={session}
+                port={port}
+                shares={shares.filter(
+                  (share) => share.sessionId === session.id,
+                )}
+                send={send}
+                request={request}
+              />
+            ))}
+            {joined.map((share) => (
+              <JoinedShareCard key={share.id} share={share} />
+            ))}
+          </Flex>
+        )}
+      </Card>
     </Flex>
   );
 };

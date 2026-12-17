@@ -6,7 +6,8 @@ export type ProxyShareAccess = 'watch' | 'play';
 export const PROXY_SHARE_MINUTES = [30, 120, 1440] as const;
 export type ProxyShareMinutes = (typeof PROXY_SHARE_MINUTES)[number];
 
-export const PROXY_SHARE_INVITE_PREFIX = 'jnbot-share:v1:';
+/** Share links are deep links: clicking one opens JNbot, pasting one into JNbot works too. */
+export const PROXY_SHARE_INVITE_PREFIX = 'jnbot://session/';
 
 /** Encoded in a share link. Room id and tunnel key of one share, plus what to show the guest. */
 export interface ProxyShareInvite {

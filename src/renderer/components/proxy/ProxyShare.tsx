@@ -18,17 +18,18 @@ export type ProxyRequest = <T>(
 const SHARE_ACCESS: {
   label: string;
   value: ProxyShareAccess;
-  title: string;
+  description: string;
 }[] = [
   {
     label: 'Watch',
     value: 'watch',
-    title: 'The guest spectates; you keep control',
+    description: 'They spectate, you keep control.',
   },
   {
     label: 'Play',
     value: 'play',
-    title: 'The guest takes control when they join',
+    description:
+      'They take control when they join. The bot pauses until they leave.',
   },
 ];
 
@@ -77,23 +78,35 @@ export const ProxySharePopover: React.FC<{
     }
   };
 
+  const hint = (text: string) => (
+    <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+      {text}
+    </Text>
+  );
+
   const content = link ? (
     <Flex vertical gap={token.marginXS} style={{ width: 280 }}>
       <Text code copyable ellipsis>
         {link.url}
       </Text>
-      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        Works for one person, until {time(link.expiresAt)}.
-      </Text>
+      {hint(
+        `Send this link. Clicking it, or pasting it anywhere in JNbot, lets them join with Play. It works for one person, until ${time(link.expiresAt)}.`,
+      )}
     </Flex>
   ) : (
     <Flex vertical gap={token.marginSM} style={{ width: 280 }}>
+      {hint(
+        'Let someone join this session in their own Minecraft through a link. Your login stays on this computer.',
+      )}
       <Segmented
         block
         value={access}
         onChange={setAccess}
-        options={SHARE_ACCESS}
+        options={SHARE_ACCESS.map(({ label, value }) => ({ label, value }))}
       />
+      {hint(
+        SHARE_ACCESS.find((option) => option.value === access)!.description,
+      )}
       <Segmented
         block
         value={minutes}
@@ -110,6 +123,7 @@ export const ProxySharePopover: React.FC<{
     <Popover
       trigger="click"
       open={open}
+      title="Share session"
       content={content}
       destroyOnHidden
       placement="bottomRight"

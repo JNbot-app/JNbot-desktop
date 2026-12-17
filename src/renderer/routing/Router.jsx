@@ -22,6 +22,7 @@ import { LoadingOutlined } from '@ant-design/icons';
 import SidePanelContextProvider from 'renderer/components/other/botSideBar/SidePanelContextProvider';
 import OptionErrorListener from 'renderer/components/other/OptionErrorListener';
 import ShareLinkListener from 'renderer/components/share/ShareLinkListener';
+import ProxyShareJoin from 'renderer/components/proxy/ProxyShareJoin';
 import ShareModal from 'renderer/components/share/ShareModal';
 import {
   useSettingsStore,
@@ -212,6 +213,7 @@ const AppRoutes = () => {
         <DialogAPI />
         <OptionErrorListener />
         <ShareLinkListener />
+        <ProxyShareJoin />
         <ShareModal />
 
         <Suspense fallback={<Loading />}>
