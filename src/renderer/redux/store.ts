@@ -19,7 +19,7 @@ import type {
 import { UpdateState } from '../../common/CommonEnums';
 import type { CustomProfile } from '../../common/profiles';
 import type { RemoteAccessCapabilities } from '../../common/clientPermissions';
-import type { ProxyInfo as SharedProxyInfo } from '../../common/types/proxyApi';
+import type { JNbotProxyInfo } from '../../common/proxyShare';
 import type { NotificationButton } from '../../common/mobileClientContract';
 import { STATIC_JNDATA } from '../../common/jndata';
 import { defaultLauncherSettings, type LauncherSettings } from '../../common/launcher';
@@ -45,7 +45,7 @@ export interface TutorialState {
   tutorial: number; // 0 - no tutorial, 1 - create alt, 2 - start gkit collector
 }
 
-export type ProxyInfo = SharedProxyInfo;
+export type ProxyInfo = JNbotProxyInfo;
 
 export interface SettingsState {
   selectedProfileId: number | null;

@@ -15,6 +15,8 @@ export const USE_HOST_TOOLS = 1 << 5;
 export const USE_ACTIVE_BOTS = 1 << 6;
 export const USE_ACCOUNTS = 1 << 7;
 export const USE_SCRIPTS = 1 << 8;
+/** See and change the stored alt passwords. */
+export const MANAGE_ALT_PASSWORDS = 1 << 9;
 
 export const RemotePermission = {
   CHANGE_GLOBAL_SETTINGS,
@@ -25,6 +27,7 @@ export const RemotePermission = {
   USE_ACTIVE_BOTS,
   USE_ACCOUNTS,
   USE_SCRIPTS,
+  MANAGE_ALT_PASSWORDS,
 } as const;
 
 export type RemotePermissionFlag =
@@ -34,11 +37,12 @@ export type RemotePermissionFlag =
 export const DEFAULT_REMOTE_PERMISSIONS =
   STANDARD_REMOTE_PERMISSIONS |
   USE_ACCOUNTS |
+  MANAGE_ALT_PASSWORDS |
   USE_SCRIPTS |
   USE_ACTIVE_BOTS;
 /** Baseline capabilities for Custom presets (starts from Standard capabilities without the Standard preset bit). */
 export const CUSTOM_DEFAULT_REMOTE_PERMISSIONS =
-  USE_ACCOUNTS | USE_SCRIPTS | USE_ACTIVE_BOTS;
+  USE_ACCOUNTS | MANAGE_ALT_PASSWORDS | USE_SCRIPTS | USE_ACTIVE_BOTS;
 /** `~0` deliberately includes permissions introduced by future versions. */
 export const FULL_REMOTE_PERMISSIONS = ~0;
 
@@ -102,6 +106,7 @@ export function hasRemotePermission(
 
 export const REMOTE_CAPABILITIES = {
   accounts: 'accounts',
+  altPasswords: 'altPasswords',
   scripts: 'scripts',
   activeBots: 'activeBots',
   plugins: 'plugins',
@@ -116,6 +121,7 @@ export type RemoteCapability =
 
 export const REMOTE_CAPABILITY_FLAGS = {
   [REMOTE_CAPABILITIES.accounts]: USE_ACCOUNTS,
+  [REMOTE_CAPABILITIES.altPasswords]: MANAGE_ALT_PASSWORDS,
   [REMOTE_CAPABILITIES.scripts]: USE_SCRIPTS,
   [REMOTE_CAPABILITIES.activeBots]: USE_ACTIVE_BOTS,
   [REMOTE_CAPABILITIES.plugins]: MANAGE_PLUGINS,
@@ -128,6 +134,7 @@ export const REMOTE_CAPABILITY_FLAGS = {
 export interface RemoteAccessCapabilities {
   allowed: RemoteCapability[];
   canUseAccounts: boolean;
+  canManageAltPasswords: boolean;
   canUseScripts: boolean;
   canUseActiveBots: boolean;
   canUsePlugins: boolean;
@@ -158,6 +165,7 @@ export function remoteAccessCapabilities(
   return {
     allowed,
     canUseAccounts: allowed.includes(REMOTE_CAPABILITIES.accounts),
+    canManageAltPasswords: allowed.includes(REMOTE_CAPABILITIES.altPasswords),
     canUseScripts: allowed.includes(REMOTE_CAPABILITIES.scripts),
     canUseActiveBots: allowed.includes(REMOTE_CAPABILITIES.activeBots),
     canUsePlugins: allowed.includes(REMOTE_CAPABILITIES.plugins),
@@ -185,12 +193,14 @@ export function normalizePermissionMask(value: unknown): number {
     value > 0x7fffffff
   )
     return DEFAULT_REMOTE_PERMISSIONS;
-  // Version one used `1` as the complete Standard preset. Preserve those
-  // existing access links when Standard gains explicit baseline capabilities.
-  const previousStandardMask = STANDARD_REMOTE_PERMISSIONS | USE_ACTIVE_BOTS;
-  return value === STANDARD_REMOTE_PERMISSIONS || value === previousStandardMask
-    ? DEFAULT_REMOTE_PERMISSIONS
-    : value;
+  // Earlier Standard presets map to the current one, so existing access links
+  // keep the capabilities Standard had when they were made.
+  const previousStandardMasks = [
+    STANDARD_REMOTE_PERMISSIONS,
+    STANDARD_REMOTE_PERMISSIONS | USE_ACTIVE_BOTS,
+    DEFAULT_REMOTE_PERMISSIONS & ~MANAGE_ALT_PASSWORDS,
+  ];
+  return previousStandardMasks.includes(value) ? DEFAULT_REMOTE_PERMISSIONS : value;
 }
 
 export function normalizePermissions(value: unknown): ClientPermissions {

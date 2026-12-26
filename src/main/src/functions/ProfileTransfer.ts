@@ -61,7 +61,7 @@ export default class ProfileTransfer {
       settings: structuredClone(this.settings.getProfileSettings(profileKey)),
       appSettings,
       alts: structuredClone(
-        this.settings.getAltsWithDataForProfile(profileKey),
+        this.settings.getAltsWithDataForProfile(profileKey, { withPasswords: true }),
       ),
     };
   }

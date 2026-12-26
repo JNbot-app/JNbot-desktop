@@ -187,11 +187,12 @@ export class Session extends TypedEventEmitter<SessionEvents> {
       reconnecting: this.reconnecting,
       switching: this.switchingCapability,
       debugRecording: this.pluginManager.getPlugin<DebugPlugin>('debug')?.fileId,
-      participants: [...this.participants.values()].map(({ id, username, kind, role }) => ({
+      participants: [...this.participants.values()].map(({ id, username, kind, role, guest }) => ({
         id,
         username,
         kind,
         role,
+        guest: !!guest,
       })),
     };
   }
@@ -296,7 +297,7 @@ export class Session extends TypedEventEmitter<SessionEvents> {
   /** A mirrored bot or JNbot client whose state can bootstrap another participant. */
   findProvider(exclude?: Participant): Participant | undefined {
     for (const p of this.participants.values())
-      if (p !== exclude && p.connected && p.role !== 'syncing' && p.isProviderFresh) return p;
+      if (p !== exclude && !p.guest && p.connected && p.role !== 'syncing' && p.isProviderFresh) return p;
     return undefined;
   }
 
@@ -507,7 +508,7 @@ export class Session extends TypedEventEmitter<SessionEvents> {
   }
 
   #ownsAccount(participant: Participant): boolean {
-    return participant.username.toLowerCase() === this.account.toLowerCase();
+    return !participant.guest && participant.username.toLowerCase() === this.account.toLowerCase();
   }
 
   #echo(driver: Participant, ctx: PacketContext): void {

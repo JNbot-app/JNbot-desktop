@@ -3,6 +3,10 @@ import {
   MINECRAFT_SERVER_INVITE_PREFIX,
   type MinecraftServerInvite,
 } from '../../../../common/minecraftServers';
+import {
+  PROXY_SHARE_INVITE_PREFIX,
+  type ProxyShareInvite,
+} from '../../../../common/proxyShare';
 
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 
@@ -53,3 +57,42 @@ export function secretsEqual(expected: string, received: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+
+export function encodeProxyShareInvite(invite: ProxyShareInvite): string {
+  validateProxyShareInvite(invite);
+  return `${PROXY_SHARE_INVITE_PREFIX}${Buffer.from(JSON.stringify(invite), 'utf8').toString('base64url')}`;
+}
+
+export function decodeProxyShareInvite(raw: string): ProxyShareInvite {
+  const input = raw?.trim();
+  if (!input?.startsWith(PROXY_SHARE_INVITE_PREFIX) || input.length > 2048)
+    throw new Error('This is not a JNbot share link');
+  let invite: ProxyShareInvite;
+  try {
+    invite = JSON.parse(
+      Buffer.from(input.slice(PROXY_SHARE_INVITE_PREFIX.length), 'base64url').toString('utf8'),
+    );
+  } catch {
+    throw new Error('This is not a JNbot share link');
+  }
+  validateProxyShareInvite(invite);
+  if (invite.x <= Date.now()) throw new Error('This share link has expired');
+  return invite;
+}
+
+function validateProxyShareInvite(invite: ProxyShareInvite): void {
+  if (
+    invite?.v !== 1 ||
+    !SAFE_TOKEN.test(invite.r) ||
+    !SAFE_TOKEN.test(invite.k) ||
+    typeof invite.a !== 'string' ||
+    !invite.a.trim() ||
+    invite.a.length > 32 ||
+    typeof invite.m !== 'string' ||
+    !invite.m.trim() ||
+    invite.m.length > 64 ||
+    (invite.p !== 'watch' && invite.p !== 'play') ||
+    !Number.isFinite(invite.x)
+  )
+    throw new Error('Invalid JNbot share link');
+}

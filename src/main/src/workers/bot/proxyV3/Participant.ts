@@ -60,6 +60,8 @@ export class Participant extends TypedEventEmitter<ParticipantEvents> {
   provider?: ProxyStateProvider;
   /** Set by the session on attach. */
   session?: Session;
+  /** The guest port it came in through; it can never leave that port's session. */
+  guest?: string;
   connected = true;
   /** Configuration replies sent while not driving, for a mid-configuration handover. */
   configReplies: PacketContext[] = [];

@@ -167,3 +167,134 @@ describe('JNbot MCP relay', () => {
     expect((await call({ method: 'notifications/initialized' })).status).toBe(202);
   });
 });
+
+describe('desktop connections', () => {
+  it('limits each route independently and isolates installations', async () => {
+    const relay = env.INSTALLATIONS.getByName('limits');
+    const socket = (stub = relay) =>
+      stub.fetch('https://installation/desktop/socket', {
+        headers: { upgrade: 'websocket' },
+      });
+    const register = () =>
+      relay.fetch('https://installation/desktop/register', {
+        method: 'POST',
+        body: '{}',
+      });
+    for (let i = 0; i < 6; i++) expect((await register()).status).toBe(400);
+    expect((await register()).status).toBe(429);
+    for (let i = 0; i < 6; i++) expect((await socket()).status).toBe(401);
+    const limited = await socket();
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await socket(env.INSTALLATIONS.getByName('other'))).status).toBe(
+      401,
+    );
+  });
+
+  async function desktop(installationId: string) {
+    const relay = env.INSTALLATIONS.getByName(installationId);
+    const keys = (await crypto.subtle.generateKey('Ed25519', true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    const encode = (buffer: ArrayBuffer) =>
+      btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const publicKey = encode(
+      await crypto.subtle.exportKey('spki', keys.publicKey),
+    );
+    const register = async (nonce: string) => {
+      const timestamp = Date.now();
+      const message = [installationId, timestamp, nonce, publicKey].join('\n');
+      const signature = encode(
+        await crypto.subtle.sign(
+          'Ed25519',
+          keys.privateKey,
+          new TextEncoder().encode(message),
+        ),
+      );
+      return relay.fetch('https://installation/desktop/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          installationId,
+          publicKey,
+          timestamp,
+          nonce,
+          signature,
+        }),
+      });
+    };
+    const connect = async () => {
+      const timestamp = String(Date.now());
+      const nonce = crypto.randomUUID();
+      const message = [installationId, timestamp, nonce].join('\n');
+      const signature = encode(
+        await crypto.subtle.sign(
+          'Ed25519',
+          keys.privateKey,
+          new TextEncoder().encode(message),
+        ),
+      );
+      const response = await relay.fetch(
+        'https://installation/desktop/socket',
+        {
+          headers: {
+            upgrade: 'websocket',
+            'x-jnbot-installation': installationId,
+            'x-jnbot-timestamp': timestamp,
+            'x-jnbot-nonce': nonce,
+            'x-jnbot-signature': signature,
+          },
+        },
+      );
+      expect(response.status).toBe(101);
+      const socket = response.webSocket!;
+      socket.accept();
+      return socket;
+    };
+    return { relay, register, connect };
+  }
+
+  it('signals replacement to the previous authenticated socket', async () => {
+    const { register, connect } = await desktop(
+      '11111111111111111111111111111111',
+    );
+    expect((await register(crypto.randomUUID())).status).toBe(200);
+    const first = await connect();
+    const closed = new Promise<number>((resolve) =>
+      first.addEventListener('close', (event) => resolve(event.code)),
+    );
+    const second = await connect();
+    await expect(closed).resolves.toBe(4001);
+    first.close();
+    second.close();
+  });
+
+  it('accepts signed registration, rejects replay and prunes expired records only when due', async () => {
+    const { relay, register } = await desktop(
+      '123456789abcdef0123456789abcdef0',
+    );
+    const seed = () =>
+      runInDurableObject(relay, (_, { storage }) => {
+        storage.sql.exec(
+          "INSERT INTO audit VALUES ('old', 0, 'test', 'allowed')",
+        );
+        storage.sql.exec("INSERT INTO nonces VALUES ('old', 0)");
+      });
+    const counts = () =>
+      runInDurableObject(relay, (_, { storage }) =>
+        storage.sql
+          .exec(
+            'SELECT (SELECT count(*) FROM audit) AS audits, (SELECT count(*) FROM nonces) AS nonces',
+          )
+          .one(),
+      );
+    await seed();
+    const nonce = crypto.randomUUID();
+    expect((await register(nonce)).status).toBe(200);
+    expect((await register(nonce)).status).toBe(401);
+    expect(await counts()).toEqual({ audits: 1, nonces: 1 });
+    await seed();
+    expect((await register(crypto.randomUUID())).status).toBe(200);
+    expect(await counts()).toEqual({ audits: 3, nonces: 3 });
+  });
+});

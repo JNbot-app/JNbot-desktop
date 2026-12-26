@@ -47,9 +47,7 @@ async function main() {
 const { script } = require('jnbot');
 
 async function main() {
-  for await (const bot of script.forEachBot(script.getAlts(), script.settings, {
-    join: { gamemode: script.settings.gamemode, login: true },
-  })) bot.chat(script.settings.message);
+  for await (const bot of script.forEachBot(script.getAlts(), script.settings)) bot.chat(script.settings.message);
 }
 
 main();

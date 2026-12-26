@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,7 +40,12 @@ import { RiRobot2Line } from 'react-icons/ri';
 import { TbBrandMinecraft } from 'react-icons/tb';
 
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import {
+  type ImperativePanelHandle,
+  Panel,
+  PanelGroup,
+  PanelResizeHandle,
+} from 'react-resizable-panels';
 import { Themes } from 'common/CommonEnums';
 import Nav from './Nav';
 import RemoteIndicator from './RemoteIndicator';
@@ -175,13 +181,30 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
 
   const reduceMotion = Boolean(appSettings?.reduceMotion);
   const [panelMounted, setPanelMounted] = useState(panel.active);
-  const expandedSizeRef = useRef<number>(SIDE_PANEL_SIZE);
+  const sidePanelRef = useRef<ImperativePanelHandle>(null);
   const showPanel = isMobile ? panel.active : panel.active || panelMounted;
   const handlePanelExited = useCallback(() => setPanelMounted(false), []);
 
   useEffect(() => {
     if (panel.active) setPanelMounted(true);
   }, [panel.active]);
+
+  // Keep the split panel mounted and collapse/expand it instead of mounting it
+  // conditionally: react-resizable-panels assigns flex-grow: 1 to a sole panel,
+  // so mounting a second panel with defaultSize={35} yields a 1:35 (~3%/97%)
+  // initial split before the group recalculates its layout.
+  useLayoutEffect(() => {
+    const sidePanel = sidePanelRef.current;
+    if (!sidePanel) return;
+    if (showPanel) {
+      sidePanel.expand();
+      if (sidePanel.getSize() <= 1) {
+        sidePanel.resize(SIDE_PANEL_SIZE);
+      }
+    } else {
+      sidePanel.collapse();
+    }
+  }, [showPanel, isMobile]);
 
   const { token } = antTheme.useToken();
   const {
@@ -684,7 +707,7 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
           ) : (
             <PanelGroup direction="horizontal" autoSaveId="sidebar-panel-split">
               <Panel
-                defaultSize={65}
+                defaultSize={showPanel ? 100 - SIDE_PANEL_SIZE : 100}
                 minSize={30}
                 id="sidebar-main-content"
                 order={1}
@@ -692,30 +715,30 @@ const SidebarContent: React.FC<{ children: React.ReactNode }> = ({
                 {pageContent}
               </Panel>
               {showPanel && (
-                <>
-                  <PanelResizeHandle
-                    style={{ width: 1, background: colorBorderSecondary }}
-                  />
-                  <Panel
-                    defaultSize={expandedSizeRef.current}
-                    onResize={(size) => {
-                      if (size > 1) expandedSizeRef.current = size;
-                    }}
-                    minSize={0}
-                    id="sidebar-side-panel"
-                    order={2}
-                  >
-                    <PinnedSidePanel
-                      active={panel.active}
-                      onExited={handlePanelExited}
-                      tab={panel.tab}
-                      onTabChange={(tab) => setPanel({ ...panel, tab })}
-                      onClose={() => setPanel({ ...panel, active: false })}
-                      reduceMotion={reduceMotion}
-                    />
-                  </Panel>
-                </>
+                <PanelResizeHandle
+                  style={{ width: 1, background: colorBorderSecondary }}
+                />
               )}
+              <Panel
+                ref={sidePanelRef}
+                collapsible
+                collapsedSize={0}
+                defaultSize={showPanel ? SIDE_PANEL_SIZE : 0}
+                minSize={0}
+                id="sidebar-side-panel"
+                order={2}
+              >
+                {showPanel && (
+                  <PinnedSidePanel
+                    active={panel.active}
+                    onExited={handlePanelExited}
+                    tab={panel.tab}
+                    onTabChange={(tab) => setPanel({ ...panel, tab })}
+                    onClose={() => setPanel({ ...panel, active: false })}
+                    reduceMotion={reduceMotion}
+                  />
+                )}
+              </Panel>
             </PanelGroup>
           )}
           {isMobile && panel.active && (

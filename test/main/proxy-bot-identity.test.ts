@@ -23,9 +23,7 @@ describe('proxy bot identity', () => {
       waitForBotJoinRequest: async () => ({ cancelled: false }),
       resolveJoinHost: () => ({ host: 'server.test', port: 25565 }),
       settings: {
-        getAltsWithDataForProfile: () => [
-          { username: 'Zola', email: 'zola@example.com', data: { password: 'secretpassword' } },
-        ],
+        getAltPassword: () => 'secretpassword',
         getProfileSettings: () => ({
           scripts: { jnbotproxy: { port: 25565 } },
         }),

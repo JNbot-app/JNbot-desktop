@@ -20,9 +20,12 @@ import {
   useSettingsStore,
   selectAlts,
   selectAltTags,
+  selectCanManageAltPasswords,
   addAltsToTag,
   removeAltsFromTag,
+  requestAltPasswords,
 } from '../../redux/settings';
+import useAppApi from 'renderer/hooks/useAppApi';
 import ImportAlts from './ImportAlts';
 import TagBar from './tags/TagBar';
 import type { AdvancedFilters } from './AltFilters';
@@ -101,14 +104,31 @@ const GridToolbar: React.FC<GridToolbarProps> = ({
   const alts = useSettingsStore(selectAlts);
   const tags = useSettingsStore(selectAltTags);
   const activeProfileId = useSettingsStore((state) => state.appSettings.server);
+  const canManagePasswords = useSettingsStore(selectCanManageAltPasswords);
+  const { message } = useAppApi();
   const selectedUsernames = selectedRowKeys.map((k) => String(k));
 
-  const getExportAlts = () => {
-    if (selectedRowKeys.length > 0) {
-      return alts.filter((alt) => selectedRowKeys.includes(alt.username));
-    }
-    return alts;
+  /** The alts to export, with their passwords when this client may see them. */
+  const getExportAlts = async (): Promise<AltWithData[]> => {
+    const selected =
+      selectedRowKeys.length > 0
+        ? alts.filter((alt) => selectedRowKeys.includes(alt.username))
+        : alts;
+    if (!canManagePasswords) return selected;
+    const passwords = await requestAltPasswords(
+      selected.map((alt) => alt.username),
+    );
+    return selected.map((alt) =>
+      passwords[alt.username]
+        ? { ...alt, data: { ...alt.data, password: passwords[alt.username] } }
+        : alt,
+    );
   };
+
+  const runExport = (exporter: (alts: AltWithData[]) => void) => () =>
+    getExportAlts()
+      .then(exporter)
+      .catch(() => message.error('Could not load the account passwords.'));
 
   const exportMenu: MenuProps = {
     items: [
@@ -118,16 +138,20 @@ const GridToolbar: React.FC<GridToolbarProps> = ({
           selectedRowKeys.length > 0
             ? 'Export Selected JSON'
             : 'Export All JSON',
-        onClick: () => exportJson(getExportAlts(), activeProfileId!),
+        onClick: runExport((selected) => exportJson(selected, activeProfileId!)),
       },
-      {
-        key: 'export-username-password',
-        label:
-          selectedRowKeys.length > 0
-            ? 'Export Selected Username & Password'
-            : 'Export All Username & Password',
-        onClick: () => exportUsernamePassword(getExportAlts()),
-      },
+      ...(canManagePasswords
+        ? [
+            {
+              key: 'export-username-password',
+              label:
+                selectedRowKeys.length > 0
+                  ? 'Export Selected Username & Password'
+                  : 'Export All Username & Password',
+              onClick: runExport(exportUsernamePassword),
+            },
+          ]
+        : []),
     ],
   };
 

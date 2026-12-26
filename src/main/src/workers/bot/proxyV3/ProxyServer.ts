@@ -1,3 +1,5 @@
+import net from 'node:net';
+import { randomUUID } from 'node:crypto';
 import type { Server, Client } from 'minecraft-protocol';
 import { createServer } from 'minecraft-protocol';
 import { workerData } from 'worker_threads';
@@ -37,6 +39,13 @@ type ProxyServerEvents = {
   change: [];
 };
 
+type GuestPort = {
+  id: string;
+  sessionId: string;
+  /** Returns a reason to turn the username away. */
+  admit: (username: string) => string | undefined;
+};
+
 /**
  * Listener and admission coordinator. Who drives a session is up to its users;
  * `switch` and `move` are the high-level ways to hand over control.
@@ -50,6 +59,7 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
   #admissionHandlers: ProxyAdmissionHandler[] = [];
   #packetSubscriptions = new Set<{ events: string | string[]; handler: PacketHandler }>();
   #pendingAdmissions = new Set<AbortController>();
+  #guestSockets = new WeakMap<net.Socket, GuestPort>();
   #changeQueued = false;
   #stopped = false;
 
@@ -150,6 +160,8 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
     const participant = this.#participant(target);
     const session = typeof sessionOrId === 'string' ? this.#sessions.get(sessionOrId) : sessionOrId;
     if (!participant) return missing(target);
+    if (participant.guest && participant.session !== session)
+      return { ok: false, code: 'guest', message: 'Guests can only be in the shared session' };
     if (!session || session.isClosed)
       return { ok: false, code: 'session_missing', message: 'The session is no longer connected' };
     if (participant.session === session)
@@ -195,6 +207,31 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
 
   kick(target: Participant | string, reason = 'You have been kicked'): void {
     this.#participant(target)?.end(reason);
+  }
+
+  /**
+   * Open a loopback port whose clients can only join `sessionId`, e.g. behind a
+   * P2P share tunnel. Admission handlers never see them and the username is not
+   * trusted. `close` also kicks everyone who came in through it.
+   */
+  async openGuestPort(
+    sessionId: string,
+    admit: GuestPort['admit'] = () => undefined,
+  ): Promise<{ id: string; port: number; close: () => void }> {
+    const guest: GuestPort = { id: randomUUID(), sessionId, admit };
+    const listener = net.createServer((socket) => {
+      this.#guestSockets.set(socket, guest);
+      (this.server as any).socketServer.emit('connection', socket);
+    });
+    await new Promise<void>((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(0, '127.0.0.1', resolve);
+    });
+    const close = () => {
+      listener.close();
+      for (const p of this.getParticipants()) if (p.guest === guest.id) p.end('The share has ended');
+    };
+    return { id: guest.id, port: (listener.address() as net.AddressInfo).port, close };
   }
 
   /** Handlers run in order; the first to return a decision wins. Default: a new session. */
@@ -245,12 +282,15 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
     client.once('end', cancel);
     client.once('error', cancel);
 
+    const guest = this.#guestSockets.get(client.socket);
     try {
-      const decision = await this.#decide({
-        username: client.username,
-        protocol: client.protocolVersion ?? client.version,
-        signal: controller.signal,
-      });
+      const decision = guest
+        ? this.#admitGuest(client.username, guest)
+        : await this.#decide({
+            username: client.username,
+            protocol: client.protocolVersion ?? client.version,
+            signal: controller.signal,
+          });
       if (controller.signal.aborted) return client.end('Proxy admission cancelled');
       if (decision.type === 'reject') return client.end(decision.reason);
 
@@ -259,6 +299,7 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
         provider: decision.provider,
         resolveBotProvider: this.config.resolveBotStateProvider,
       });
+      participant.guest = guest?.id;
       participant.control.on('request', (message) => this.#onRequest(participant, message));
       if (decision.type === 'new-session') return this.#startSession(participant, decision);
 
@@ -310,6 +351,19 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
     global.log?.(`[proxy] session ${session.id} connected as ${session.account} (${session.version})`);
   }
 
+  /** Guests can only join their port's session, under a name nobody there uses. */
+  #admitGuest(username: string, guest: GuestPort): ProxyAdmissionDecision {
+    const session = this.#sessions.get(guest.sessionId);
+    if (!session) return { type: 'reject', reason: 'The shared session has ended' };
+    const name = username.toLowerCase();
+    const taken =
+      session.account.toLowerCase() === name ||
+      this.getParticipants().some((p) => p.username.toLowerCase() === name);
+    if (taken) return { type: 'reject', reason: 'That name is already in use, pick another one' };
+    const reason = guest.admit(username);
+    return reason ? { type: 'reject', reason } : { type: 'join', sessionId: session.id };
+  }
+
   async #decide(request: ProxyAdmissionRequest): Promise<ProxyAdmissionDecision> {
     if (this.#pendingAdmissions.size > (this.config.limits?.maxPendingAdmissions ?? 100))
       return { type: 'reject', reason: 'Proxy admission queue is full' };
@@ -343,7 +397,10 @@ class ProxyServer extends TypedEventEmitter<ProxyServerEvents> {
     }));
     for (const participant of this.getParticipants())
       if (participant.kind === 'client')
-        participant.control.send('sessions', { current: participant.session?.id, sessions });
+        participant.control.send('sessions', {
+          current: participant.session?.id,
+          sessions: participant.guest ? sessions.filter((s) => s.id === participant.session?.id) : sessions,
+        });
   }
 
   #changed(): void {

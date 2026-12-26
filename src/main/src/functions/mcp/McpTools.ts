@@ -223,7 +223,7 @@ export const getPluginSchema = z.object({
 });
 
 export const savePluginSchema = z.object({
-  mode: z.enum(['source', 'schema', 'options', 'extension']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values; extension: turn a UI extension (profileUi) on or off for one profile.'),
+  mode: z.enum(['source', 'schema', 'options', 'extension', 'delete']).describe('source: create or update source and schema; schema: update only the option schema; options: update one profile’s saved option values; extension: turn a UI extension (profileUi) on or off for one profile; delete: remove the plugin (pluginId); confirm with the user first.'),
   name: z.string().trim().min(1).max(PLUGIN_NAME_MAX).optional().describe('Plugin display name. Required to create a plugin; an update keeps the current name.'),
   source: z.string().min(1).max(512 * 1024).optional().describe('Complete JavaScript or TypeScript plugin source. To change an existing plugin, prefer edits.'),
   edits: z.array(z.object({
@@ -250,8 +250,10 @@ export const savePluginSchema = z.object({
     if (value.pluginId && !value.source === !value.edits)
       ctx.addIssue({ code: 'custom', path: ['edits'], message: 'An update needs either source or edits.' });
   }
-  if (value.mode === 'schema') {
+  if (value.mode === 'schema' || value.mode === 'delete') {
     if (!value.pluginId) missingForMode(ctx, value.mode, 'pluginId');
+  }
+  if (value.mode === 'schema') {
     if (value.optionSchema === undefined) missingForMode(ctx, value.mode, 'optionSchema');
   }
   if (value.mode === 'options') {
@@ -498,7 +500,7 @@ export function createMcpTools(manager: McpManager, client: McpClientContext): M
     write(
       'save_plugin',
       'Save plugin',
-      'Create/update a plugin or action (source), option schema only (schema), saved option values/preset (options), or toggle a profileUi extension (extension). Updates keep omitted fields; prefer edits (find/replace) over full source. Validated before saving; undoable with changes.',
+      'Create/update a plugin or action (source), option schema only (schema), saved option values/preset (options), toggle a profileUi extension (extension) or delete a plugin (delete). Updates keep omitted fields; prefer edits (find/replace) over full source. Validated before saving; undoable with changes. Saved plugins are in JNbot at once: no file or import needed.',
       'plugins',
       savePluginSchema,
       (args) => manager.savePlugin(client, args),

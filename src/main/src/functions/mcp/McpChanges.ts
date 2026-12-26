@@ -29,7 +29,7 @@ type Change = {
   summary: string;
   profileKey?: string;
   settings?: SettingsChange[];
-  /** The plugin it saved; `created` when it did not exist before. */
+  /** The plugin it saved or deleted; `created` when it did not exist before. */
   plugin?: { pluginId: string; created: boolean; afterHash: string };
   /** Whole profile data it replaced; the old value is in the snapshot file. */
   snapshot?: { kind: SnapshotKind; afterHash: string };
@@ -148,7 +148,7 @@ export class McpChanges {
     const { result, changes } = await this.plugins.captureSettingsChanges(run);
     const pluginId = meta.plugin && (meta.plugin.pluginId ?? (result as { pluginId?: string } | undefined)?.pluginId);
     const after = pluginId ? this.pluginSnapshot(pluginId) : undefined;
-    const pluginChanged = after && !same(before, after);
+    const pluginChanged = (before || after) && !same(before, after);
     if (!changes.length && !pluginChanged) return result;
     if (pluginChanged && before) fs.writeFileSync(path.join(this.snapshots, `${id}.json`), JSON.stringify(before));
     this.changes.push({

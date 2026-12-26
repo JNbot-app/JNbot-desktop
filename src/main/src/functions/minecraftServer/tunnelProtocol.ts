@@ -1,7 +1,8 @@
 export const TUNNEL_VERSION = 1;
 export const TUNNEL_CHUNK_BYTES = 16 * 1024;
-export const TUNNEL_HIGH_WATER = 1024 * 1024;
-export const TUNNEL_LOW_WATER = 256 * 1024;
+/** Small enough that live packets do not queue behind seconds of chunk data. */
+export const TUNNEL_HIGH_WATER = 256 * 1024;
+export const TUNNEL_LOW_WATER = 64 * 1024;
 
 export const enum TunnelFrameType {
   AUTH = 1,

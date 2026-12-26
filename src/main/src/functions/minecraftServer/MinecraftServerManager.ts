@@ -32,6 +32,7 @@ import type MinecraftBridgeManager from '../minecraft/MinecraftBridgeManager';
 import {
   MinecraftTunnelClient,
   MinecraftTunnelHost,
+  freePort,
   queryMinecraftRoomStatus,
 } from './MinecraftTunnel';
 import {
@@ -93,18 +94,6 @@ const cleanName = (name: string) => name.trim().replace(/[\r\n]/g, ' ').slice(0,
 
 const isStore = (value: StoreShape) =>
   Boolean(value && value.version === 1 && Array.isArray(value.servers));
-
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  return new Promise<number>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
 
 async function canConnect(port: number, timeoutMs = 1000): Promise<boolean> {
   return new Promise<boolean>((resolve) => {

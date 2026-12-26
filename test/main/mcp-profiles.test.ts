@@ -19,6 +19,8 @@ function setup(initial: CustomProfile[] = []) {
     },
     getAltsWithDataForProfile: (key: string) => structuredClone(altData[key] ?? []),
     setAltsForProfile: (key: string, alts: any[]) => { altData[key] = structuredClone(alts); },
+    getAltPassword: (username: string, key: string) =>
+      altData[key]?.find((alt) => alt.username === username)?.data.password,
     getProfileSettings: (key: string) => ({
       altTags: structuredClone(altTags[key] ?? []),
       pluginData: structuredClone(pluginData[key] ?? {}),
@@ -33,8 +35,12 @@ function setup(initial: CustomProfile[] = []) {
       const ranks = settings.JNdata.servers[key] ?? {};
       for (const [mode, rank] of Object.entries(alt.data.ranks))
         if (!(ranks[mode]?.ranks ?? {})[rank as string]) throw new TypeError(`The rank ${rank} is unavailable for ${mode}.`);
-      const rest = (altData[key] ?? []).filter(({ username }) => username !== (originalUsername ?? alt.username));
-      altData[key] = [...rest, alt];
+      const original = originalUsername ?? alt.username;
+      const previous = (altData[key] ?? []).find(({ username }) => username === original);
+      const rest = (altData[key] ?? []).filter(({ username }) => username !== original);
+      // Like the real upsert: no password keeps the stored one.
+      const password = alt.data.password ?? previous?.data.password;
+      altData[key] = [...rest, { ...alt, data: { ...alt.data, ...(password ? { password } : {}) } }];
     },
     deleteAlt: (key: string, { username }: any) => {
       altData[key] = (altData[key] ?? []).filter((alt) => alt.username !== username);

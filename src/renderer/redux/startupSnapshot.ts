@@ -23,20 +23,24 @@ export interface StartupSnapshot {
 const isDesktopClient = (): boolean =>
   typeof window !== 'undefined' && (!window.web || Boolean(window.localBackend));
 
-/** Strip passwords before persisting any alt/settings snapshot to localStorage. */
+/**
+ * Alts never keep passwords. Older snapshots stored them as `''`, which the
+ * backend would now read as "clear the password", so drop the key entirely.
+ */
+const withoutPassword = <T extends { password?: string } | undefined>(info: T): T => {
+  if (!info || !('password' in info)) return info;
+  const { password: _password, ...rest } = info;
+  return rest as T;
+};
+
 const sanitizeAlts = (alts: AltWithData[]): AltWithData[] =>
-  alts.map((alt) =>
-    alt.data?.password
-      ? { ...alt, data: { ...alt.data, password: '' } }
-      : alt,
-  );
+  alts.map((alt) => ({ ...alt, data: withoutPassword(alt.data) }));
 
 const sanitizeSettings = (settings: SettingsObj): SettingsObj => {
   if (!settings.altData) return settings;
   const altData: SettingsObj['altData'] = {};
-  for (const [username, info] of Object.entries(settings.altData)) {
-    altData[username] = info?.password ? { ...info, password: '' } : info;
-  }
+  for (const [username, info] of Object.entries(settings.altData))
+    altData[username] = withoutPassword(info);
   return { ...settings, altData };
 };
 
@@ -66,8 +70,8 @@ export function loadStartupSnapshot(
         ? parsed.customProfiles
         : [],
       appSettings: parsed.appSettings,
-      settings: parsed.settings,
-      alts: Array.isArray(parsed.alts) ? parsed.alts : [],
+      settings: sanitizeSettings(parsed.settings),
+      alts: Array.isArray(parsed.alts) ? sanitizeAlts(parsed.alts) : [],
       stats: parsed.stats ?? ({ alts: {}, scripts: {} } as Stats),
     };
   } catch {

@@ -14,6 +14,7 @@ import type {
   PluginData,
   PluginMetadata,
   SettingsObj,
+  SettingsPatch,
   AppSettings,
 } from '../types';
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
@@ -49,6 +50,7 @@ import type { LlmAskShareInput, LlmCancelInput, LlmConfig, LlmExplainErrorInput,
 import type { LlmBuildInput } from '../../../common/builder/llm';
 import type LlmService from './llm/LlmService';
 import {
+  MANAGE_ALT_PASSWORDS,
   MANAGE_PROFILES,
   USE_ACCOUNTS,
   USE_ACTIVE_BOTS,
@@ -98,6 +100,7 @@ import { createCustomProfile } from '../../../common/createCustomProfile';
 import type { DetectServerInput } from '../../../common/serverDetection';
 import { detectServer } from './ServerDetector';
 import { UiExtensionHost } from './uiExtensions/UiExtensionHost';
+import { proxyShares } from './minecraftServer/ProxyShares';
 import type { UiEventRequest, UiMountRequest } from '../../../common/uiExtension';
 import type { CreateProfileInput } from '../../../common/mobileClientContract';
 import type {
@@ -568,6 +571,8 @@ class ClientEvents_ {
         return this.deleteMacro(runtime, data);
       case 'SET_SETTINGS':
       case 'SETTINGS_UPDATE':
+        if ((Array.isArray(data) ? data : [data]).some(setsAltPassword))
+          this.assertCanManageAltPasswords(originAddress);
         this.settings.updateProfileSettings(runtime.profileKey, data);
         return true;
       case 'SET_APPSETTINGS': {
@@ -593,6 +598,8 @@ class ClientEvents_ {
         return this.settings.updateAppSettings(runtime.profileKey, patches);
       }
       case 'ALT_UPDATE':
+        if (Array.isArray(data?.alts) && data.alts.some((alt: AltWithData) => typeof alt?.data?.password === 'string'))
+          this.assertCanManageAltPasswords(originAddress);
         this.settings.setAltsForProfile(
           runtime.profileKey,
           data?.alts,
@@ -600,7 +607,18 @@ class ClientEvents_ {
         );
         return true;
       case 'ALT_UPSERT':
+        if (typeof data?.alt?.data?.password === 'string')
+          this.assertCanManageAltPasswords(originAddress);
         return this.upsertAlt(runtime.profileKey, data);
+      case 'ALT_PASSWORDS': {
+        const profileKey =
+          typeof data?.profileKey === 'string' ? data.profileKey.trim() : runtime.profileKey;
+        this.accessControl.assertProfile(originAddress, profileKey);
+        const usernames = Array.isArray(data?.usernames)
+          ? data.usernames.filter((username: unknown): username is string => typeof username === 'string')
+          : undefined;
+        return this.settings.getAltPasswords(profileKey, usernames);
+      }
       case 'ALT_DELETE':
         return this.deleteAlt(runtime.profileKey, data);
       case 'UPDATE_PLUGIN_DATA': {
@@ -781,9 +799,10 @@ class ClientEvents_ {
       throw new Error('This alt already exists in this profile.');
 
     const premium = source.data?.premium === true;
-    // Email is shared identity data. Preserve it when a profile switches the
-    // same alt to cracked mode so another profile's premium login survives.
-    const password = source.data?.password?.trim();
+    // A password left out keeps the stored one; an empty one clears it.
+    const password = typeof source.data?.password === 'string'
+      ? source.data.password.trim()
+      : undefined;
     const authenticationError = accountAuthenticationError(
       { premium, password },
       isOnlineMode(this.settings.JNdata.data?.[profileKey]),
@@ -816,7 +835,7 @@ class ClientEvents_ {
     const alt: AltWithData = {
       username,
       UID: original?.UID ?? source.UID,
-      data: { premium, password: password || undefined, ranks, gkits },
+      data: { premium, ...(password === undefined ? {} : { password }), ranks, gkits },
     };
     const next = original
       ? current.map((candidate) => candidate === original ? alt : candidate)
@@ -852,6 +871,11 @@ class ClientEvents_ {
     return this.settings.getAltsWithDataForProfile(profileKey);
   }
 
+  private assertCanManageAltPasswords(originAddress?: Address): void {
+    if (!this.accessControl.hasPermission(originAddress, MANAGE_ALT_PASSWORDS))
+      throw new Error('You do not have permission to change account passwords.');
+  }
+
   private importAltsFromProfile(
     runtime: ProfileRuntime,
     input: { sourceProfileKey?: string; usernames?: string[] },
@@ -872,7 +896,9 @@ class ClientEvents_ {
     );
     if (!requested.size) throw new TypeError('Choose at least one account.');
 
-    const source = this.settings.getAltsWithDataForProfile(sourceProfileKey);
+    const source = this.settings.getAltsWithDataForProfile(sourceProfileKey, {
+      withPasswords: true,
+    });
     const onlineMode = isOnlineMode(
       this.settings.JNdata.data?.[runtime.profileKey],
     );
@@ -908,7 +934,8 @@ class ClientEvents_ {
         UID: alt.UID ?? existing?.UID,
         data: {
           premium: alt.data?.premium === true,
-          password: password || existing?.data?.password,
+          // Without one, an existing alt keeps its own password.
+          ...(password ? { password } : {}),
           ranks: { ...(existing?.data?.ranks ?? {}) },
           gkits: { ...(existing?.data?.gkits ?? {}) },
         },
@@ -1721,6 +1748,18 @@ class ClientEvents_ {
     return this.scriptHandler.minecraftServerManager.shareManualLan(input);
   }
 
+  PROXY_SHARE_JOIN(link: string) {
+    return proxyShares.join(link);
+  }
+
+  PROXY_SHARES_JOINED() {
+    return proxyShares.joined();
+  }
+
+  PROXY_SHARE_LEAVE({ id }: { id: string }) {
+    proxyShares.leave(id);
+  }
+
   MC_SERVER_IMPORT_INVITE(invite: string) {
     return this.scriptHandler.minecraftServerManager.importInvite(invite);
   }
@@ -1906,6 +1945,18 @@ class ClientEvents_ {
   ALTS_OF_PROFILE({ profileKey }: { profileKey: string }) {
     return this.scriptHandler.settings.getAltsWithDataForProfile(profileKey);
   }
+}
+
+/** Whether a profile settings patch writes an alt password. */
+function setsAltPassword(patch: SettingsPatch | undefined): boolean {
+  const path = patch?.path ?? [];
+  if (path[0] !== 'altData' || patch?.remove) return false;
+  if (path.length >= 3) return path[2] === 'password';
+  const value = patch?.value as Record<string, unknown> | undefined;
+  const infos = path.length === 2 ? [value] : Object.values(value ?? {});
+  return infos.some(
+    (info) => typeof (info as { password?: unknown } | undefined)?.password === 'string',
+  );
 }
 
 export default ClientEvents_;

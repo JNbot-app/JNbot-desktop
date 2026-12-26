@@ -92,7 +92,7 @@ export function CliApp({
   const [wizardOpen, setWizardOpen] = useState(false);
   const isWizardActive = !hasValidProfile || wizardOpen;
   const devices = Object.values(runtime.handler.deviceHandler.getDevices());
-  const alts = runtime.handler.settings.getAltsWithDataForProfile(snapshot.profile.id);
+  const alts = runtime.handler.settings.getAltsWithDataForProfile(snapshot.profile.id, { withPasswords: true });
 
   const [profileScripts, setProfileScripts] = useState<RunItem[]>(() =>
     getInitialProfileScriptItems(runtime),

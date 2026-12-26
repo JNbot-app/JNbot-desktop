@@ -60,6 +60,8 @@ const ALT_PREMIUM_MIGRATION_VERSION = 3;
 const SETTINGS_VERSION = 3;
 const SHARED_VERSION = 3;
 
+type AltPasswords = Record<string, string>;
+
 interface StoredAppSettings extends AppSettings {
   lastProfile?: string;
   profileOverrides?: Record<string, Partial<AppSettings>>;
@@ -94,6 +96,12 @@ class Settings_ extends EventEmitter {
     string,
     StorageModule<SettingsObj>
   >();
+  /**
+   * Alt passwords per profile, by username. They are stored inside each
+   * profile file's `altData`, but kept out of the in-memory settings so they
+   * only leave the main process when something asks for them.
+   */
+  private readonly altPasswords = new Map<string, AltPasswords>();
   private closed = false;
   /** User-defined server profiles (custom servers). */
   profiles: Profiles_;
@@ -205,9 +213,12 @@ class Settings_ extends EventEmitter {
   private profileStorage(profileKey: string): StorageModule<SettingsObj> {
     const existing = this.profileStorages.get(profileKey);
     if (existing) return existing;
+    const passwords: AltPasswords = {};
+    this.altPasswords.set(profileKey, passwords);
     const storage = openServerStorage(
       profileKey,
       getServerMeta(this.JNdata, profileKey).defaultGamemode,
+      passwords,
     );
     this.migrateProfileAppSettings(profileKey, storage);
     this.profileStorages.set(profileKey, storage);
@@ -257,9 +268,10 @@ class Settings_ extends EventEmitter {
   ): SettingsObj {
     const storage = this.profileStorage(profileKey);
     const settings = storage.get();
-    for (const patch of Array.isArray(patches) ? patches : [patches]) {
-      applySettingsPatch(settings, patch);
-    }
+    const list = Array.isArray(patches) ? patches : [patches];
+    for (const patch of list) applySettingsPatch(settings, patch);
+    if (list.some((patch) => patch.path[0] === 'altData'))
+      this.takeAltPasswords(profileKey, settings);
     storage.set(settings);
     this.emit(`profile:settings:${profileKey}`, settings);
     return settings;
@@ -270,8 +282,9 @@ class Settings_ extends EventEmitter {
     value: SettingsObj,
   ): SettingsObj {
     const storage = this.profileStorage(profileKey);
-    storage.set(clone(value));
-    const settings = storage.get();
+    const settings = clone(value);
+    this.takeAltPasswords(profileKey, settings);
+    storage.set(settings);
     this.emit(`profile:settings:${profileKey}`, settings);
     return settings;
   }
@@ -575,17 +588,61 @@ class Settings_ extends EventEmitter {
     this.replaceShared(shared);
   }
 
+  private passwordsOf(profileKey: string): AltPasswords {
+    this.profileStorage(profileKey);
+    return this.altPasswords.get(profileKey)!;
+  }
+
   /**
-   * Look up an alt's stored password for an arbitrary server (active or
-   * not). Reads from disk when the server isn't the active one — used by
-   * the Minecraft launcher bridge so it can autologin a player even when
-   * the user is currently viewing a different profile.
+   * Move passwords written into `altData` to the profile's password store:
+   * a string sets it (empty clears it), no password keeps the stored one.
+   * Passwords of alts no longer on the profile are dropped.
    */
+  private takeAltPasswords(profileKey: string, settings: SettingsObj): void {
+    const passwords = this.passwordsOf(profileKey);
+    const altData = (settings.altData ??= {});
+    for (const [username, info] of Object.entries(altData)) {
+      if (!info || !('password' in info)) continue;
+      const { password, ...rest } = info;
+      if (typeof password === 'string') {
+        if (password) passwords[username] = password;
+        else delete passwords[username];
+      }
+      altData[username] = rest;
+    }
+    for (const username of Object.keys(passwords))
+      if (!altData[username]) delete passwords[username];
+  }
+
+  private renameAltPassword(profileKey: string, rename: AltRename): void {
+    const passwords = this.passwordsOf(profileKey);
+    const from = Object.keys(passwords).find(
+      (username) => username.toLowerCase() === rename.from.toLowerCase(),
+    );
+    if (!from || from === rename.to) return;
+    passwords[rename.to] = passwords[from];
+    delete passwords[from];
+  }
+
+  /** An alt's stored password on any profile (active or not). */
   public getAltPassword(
     username: string,
-    serverId: string,
+    profileKey: string,
   ): string | undefined {
-    return this.getProfileSettings(serverId).altData?.[username]?.password;
+    return this.passwordsOf(profileKey)[username];
+  }
+
+  /** Stored passwords of a profile's alts, optionally only the given ones. */
+  public getAltPasswords(
+    profileKey: string,
+    usernames?: string[],
+  ): AltPasswords {
+    const passwords = this.passwordsOf(profileKey);
+    if (!usernames) return { ...passwords };
+    const result: AltPasswords = {};
+    for (const username of usernames)
+      if (passwords[username]) result[username] = passwords[username];
+    return result;
   }
 
   /**
@@ -595,25 +652,32 @@ class Settings_ extends EventEmitter {
    */
   public getAltsWithData(): AltWithData[] {
     this.activateProfile(this.bootstrapProfileKey);
-    const altData =
-      this.getProfileSettings(this.bootstrapProfileKey).altData ?? {};
-    return (this.shared.alts ?? [])
-      .filter((alt) => altData[alt.username])
-      .map((alt) => ({ ...alt, data: altData[alt.username]! }));
+    return this.getAltsWithDataForProfile(this.bootstrapProfileKey);
   }
 
   /**
-   * Same as `getAltsWithData` but for an arbitrary profile. Reads from disk
-   * when the requested profile isn't the active one — used by the import-alts
-   * UI so the user can copy alts (including passwords) across profiles.
+   * A profile's alts, without passwords unless `withPasswords` is set. Reads
+   * from disk when the requested profile isn't open yet.
    */
-  public getAltsWithDataForProfile(serverId: string): AltWithData[] {
-    const altData = this.getProfileSettings(serverId).altData ?? {};
+  public getAltsWithDataForProfile(
+    profileKey: string,
+    { withPasswords = false } = {},
+  ): AltWithData[] {
+    const altData = this.getProfileSettings(profileKey).altData ?? {};
+    const passwords = withPasswords ? this.passwordsOf(profileKey) : {};
     return (this.shared.alts ?? [])
       .filter((a) => altData[a.username])
-      .map((a) => ({ ...a, data: altData[a.username]! }));
+      .map((a) => {
+        const password = passwords[a.username];
+        const data = altData[a.username]!;
+        return { ...a, data: password ? { ...data, password } : data };
+      });
   }
 
+  /**
+   * Replace a profile's alts. An alt's `data.password` sets its password
+   * (empty clears it); leave it out to keep the stored one.
+   */
   public setAltsForProfile(
     profileKey: string,
     alts: AltWithData[],
@@ -640,9 +704,12 @@ class Settings_ extends EventEmitter {
     const altData: Record<string, ServerAltInfo> = {};
     for (const alt of alts) {
       if (!alt.data) continue;
-      alt.data.premium ??= getLegacyPremium(alt) ?? false;
-      altData[alt.username] = alt.data;
+      altData[alt.username] = {
+        ...alt.data,
+        premium: alt.data.premium ?? getLegacyPremium(alt) ?? false,
+      };
     }
+    if (rename) this.renameAltPassword(profileKey, rename);
     this.updateShared({ alts: sharedAlts }, true);
     const renameKey = rename?.from.toLowerCase();
     const settings = this.getProfileSettings(profileKey);
@@ -696,6 +763,7 @@ class Settings_ extends EventEmitter {
           return rename.to;
         }),
       }));
+      if (storedUsername) this.renameAltPassword(profileKey, rename);
       if (storedUsername || tagsChanged) {
         this.updateProfileSettings(profileKey, [
           { path: ['altData'], value: altData },
@@ -785,16 +853,9 @@ class Settings_ extends EventEmitter {
       }
     }
     // Ensure all open in-memory copies win over disk, with passwords properly encoded.
+    if (this.bootstrapProfileKey) this.profileStorage(this.bootstrapProfileKey);
     for (const [id, storage] of this.profileStorages.entries()) {
-      perServer[id] = serverBeforeSave(storage.get());
-    }
-    if (
-      this.bootstrapProfileKey &&
-      !this.profileStorages.has(this.bootstrapProfileKey)
-    ) {
-      perServer[this.bootstrapProfileKey] = serverBeforeSave(
-        this.getProfileSettings(this.bootstrapProfileKey),
-      );
+      perServer[id] = serverBeforeSave(storage.get(), this.passwordsOf(id));
     }
 
     return JSON.stringify({
@@ -880,16 +941,18 @@ class Settings_ extends EventEmitter {
 
       if (data.shared) this.replaceShared(data.shared, true);
       if (data.perServer) {
+        // Close the open profile stores first: closing saves pending edits,
+        // which must not overwrite the restored files.
+        for (const storage of this.profileStorages.values()) storage.close();
+        this.profileStorages.clear();
         for (const [id, perServerSettings] of Object.entries(data.perServer)) {
           const { appSettings, ...settings } =
             perServerSettings as LegacyProfileSettings;
           writeServerFile(id, settings);
           if (appSettings) this.setProfileAppSettings(id, appSettings);
         }
-        // Reload all open profile stores, then notify only the corresponding
-        // profile subscriptions.
-        for (const storage of this.profileStorages.values()) storage.close();
-        this.profileStorages.clear();
+        // Reopen them from the restored files, then notify only the
+        // corresponding profile subscriptions.
         for (const id of Object.keys(data.perServer)) {
           this.emit(`profile:settings:${id}`, this.getProfileSettings(id));
           this.emit(
@@ -1008,23 +1071,31 @@ function applySettingsPatch(settings: SettingsObj, patch: SettingsPatch): void {
 function openServerStorage(
   serverId: string,
   defaultGamemode: string,
+  passwords: AltPasswords,
 ): StorageModule<SettingsObj> {
   return new StorageModule<SettingsObj>(
     path.join(Settings_.serverDir, `${serverId}.json`),
     () => generateServerSettings(defaultGamemode),
     {
       validate: isValidSettings,
-      afterRead: serverAfterRead,
-      beforeSave: serverBeforeSave,
+      afterRead: (settings) => serverAfterRead(settings, passwords),
+      beforeSave: (settings) => serverBeforeSave(settings, passwords),
     },
   );
 }
 
-function serverBeforeSave(settings: SettingsObj): SettingsObj {
+/** Writes the passwords back into `altData`, so the file format is unchanged. */
+function serverBeforeSave(
+  settings: SettingsObj,
+  passwords: AltPasswords = {},
+): SettingsObj {
   const srcAltData = settings.altData ?? {};
   const altData: { [u: string]: ServerAltInfo } = {};
-  for (const username of Object.keys(srcAltData)) {
-    altData[username] = encodeAltDataPassword(srcAltData[username]);
+  for (const [username, info] of Object.entries(srcAltData)) {
+    const password = passwords[username] ?? info?.password;
+    altData[username] = encodeAltDataPassword(
+      password ? { ...info, password } : info,
+    );
   }
   return {
     ...settings,
@@ -1059,7 +1130,10 @@ function generateServerSettings(defaultGamemode: string): SettingsObj {
   };
 }
 
-function serverAfterRead(settings: SettingsObj): SettingsObj {
+function serverAfterRead(
+  settings: SettingsObj,
+  passwords: AltPasswords,
+): SettingsObj {
   const hasPremiumMigration =
     (settings.version ?? 0) >= ALT_PREMIUM_MIGRATION_VERSION;
   settings.scripts ??= {};
@@ -1070,7 +1144,8 @@ function serverAfterRead(settings: SettingsObj): SettingsObj {
   settings.pluginData ??= {};
   settings.version ??= 0;
   for (const [u, info] of Object.entries(settings.altData)) {
-    const decoded = decodeAltDataPassword(info);
+    const { password, ...decoded } = decodeAltDataPassword(info);
+    if (password) passwords[u] = password;
     if (hasPremiumMigration) decoded.premium ??= false;
     settings.altData[u] = decoded;
   }

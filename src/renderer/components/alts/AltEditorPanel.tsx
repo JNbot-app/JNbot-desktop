@@ -24,8 +24,10 @@ import {
 } from '@ant-design/icons';
 import type { AltWithData, ServerAltInfo } from '../../../main/src/types';
 import {
+  requestAltPasswords,
   selectAlts,
   selectAppSettings,
+  selectCanManageAltPasswords,
   selectJNdata,
   saveAlt,
   useSettingsStore,
@@ -53,9 +55,9 @@ const emptyValues = (): AltFormValues => ({
   gkits: {},
 });
 
-const valuesFromAlt = (alt: AltWithData): AltFormValues => ({
+const valuesFromAlt = (alt: AltWithData, password = ''): AltFormValues => ({
   username: alt.username,
-  password: alt.data?.password ?? '',
+  password,
   premium: alt.data?.premium ?? false,
   ranks: { ...(alt.data?.ranks ?? {}) },
   gkits: Object.fromEntries(
@@ -66,12 +68,14 @@ const valuesFromAlt = (alt: AltWithData): AltFormValues => ({
   ),
 });
 
+/** Leaving out the password keeps the stored one; an empty one clears it. */
 const serverDataFromValues = (
   values: AltFormValues,
-  premium = values.premium === true,
+  premium: boolean,
+  includePassword: boolean,
 ): ServerAltInfo => ({
   premium,
-  password: values.password?.trim() || undefined,
+  ...(includePassword ? { password: values.password?.trim() ?? '' } : {}),
   ranks: Object.fromEntries(
     Object.entries(values.ranks ?? {}).filter(([, rank]) => Boolean(rank)),
   ) as Record<string, string>,
@@ -88,6 +92,9 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
   const passwordRef = useRef<InputRef>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const loadedEditorRef = useRef<string | null>(null);
+  /** The stored password once loaded; `null` while unknown. */
+  const [storedPassword, setStoredPassword] = useState<string | null>(null);
+  const canManagePasswords = useSettingsStore(selectCanManageAltPasswords);
   const { setPanel } = usePanelContext();
   const alts = useSettingsStore(selectAlts);
   const profileId = useSettingsStore((state) => state.selectedProfileId);
@@ -116,11 +123,24 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
   );
   const editorKey = `${server}:${data.originalUsername?.toLowerCase() ?? ''}`;
 
+  const showPassword = !onlineMode && canManagePasswords;
+
   useEffect(() => {
     if (loadedEditorRef.current === editorKey) return;
     loadedEditorRef.current = editorKey;
     form.setFieldsValue(editingAlt ? valuesFromAlt(editingAlt) : emptyValues());
-  }, [editorKey, editingAlt, form]);
+    setStoredPassword(editingAlt ? null : '');
+    if (!editingAlt || !showPassword) return;
+    const { username } = editingAlt;
+    requestAltPasswords([username])
+      .then((passwords) => {
+        if (loadedEditorRef.current !== editorKey) return;
+        const password = passwords[username] ?? '';
+        setStoredPassword(password);
+        form.setFieldValue('password', password);
+      })
+      .catch(() => message.error(`Could not load the password of ${username}.`));
+  }, [editorKey, editingAlt, form, showPassword, message]);
 
   const logoutMicrosoft = async () => {
     if (!editingAlt || !profileId || loggingOut) return;
@@ -152,8 +172,13 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
     const alt: AltWithData = {
       username,
       UID: editingAlt?.UID,
-      data: serverDataFromValues(values, onlineMode || values.premium === true),
+      data: serverDataFromValues(
+        values,
+        onlineMode || values.premium === true,
+        showPassword && storedPassword !== null,
+      ),
     };
+    const { password } = alt.data;
 
     saveAlt({ alt, originalUsername: editingAlt?.username });
     message.success(
@@ -168,6 +193,7 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
     }
 
     loadedEditorRef.current = `${server}:${username.toLowerCase()}`;
+    if (password !== undefined) setStoredPassword(password);
     setPanel((panel) => ({
       ...panel,
       data: { originalUsername: username } satisfies AltEditorPanelData,
@@ -284,7 +310,7 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
           const premium = onlineMode || getFieldValue('premium');
           return (
             <>
-              {!onlineMode && (
+              {showPassword && (
                 <Form.Item
                   name="password"
                   label={`${serverMeta.name ?? server} password`}
@@ -307,6 +333,7 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
                     autoComplete="new-password"
                     prefix={<LockOutlined />}
                     placeholder="Password"
+                    disabled={storedPassword === null}
                   />
                 </Form.Item>
               )}
@@ -375,7 +402,9 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
         {isEditing && (
           <Button
             onClick={() =>
-              form.setFieldsValue(valuesFromAlt(editingAlt as AltWithData))
+              form.setFieldsValue(
+                valuesFromAlt(editingAlt as AltWithData, storedPassword ?? ''),
+              )
             }
           >
             Reset
@@ -399,7 +428,7 @@ const AltEditorPanel = ({ data }: { data: AltEditorPanelData }) => {
             description: 'This is the account your bot joins the server with.',
             target: () => usernameRef.current?.input,
           },
-          ...(onlineMode
+          ...(!showPassword
             ? []
             : [
                 {

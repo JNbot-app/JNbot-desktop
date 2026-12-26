@@ -199,12 +199,23 @@ async function* iterate<T>(
   }
 }
 
+/** The chunk limit option is a switch (`true` = 1 chunk) or a radius; anything else means no limit. */
+function chunkLoadLimit(value: unknown): number | null {
+  if (value === true) return 1;
+  return typeof value === 'number' && value > 0 ? value : null;
+}
+
 export function iterateBots(
   alts: AltWithData[],
   scriptOptions: Record<string, any> = {},
   options: IterateAltsOptions = {},
 ): AsyncGenerator<Bot, void, IterateDirective | undefined> {
-  const joinOptions = options.join ?? { login: true };
+  // Plugins, actions and chains all name their gamemode and chunk limit the same way
+  const joinOptions = options.join ?? {
+    gamemode: scriptOptions.gamemode,
+    chunkLoadLimit: chunkLoadLimit(scriptOptions.chunkLoadLimit),
+    login: true,
+  };
   return iterate(alts, scriptOptions, options, async (alt, cursor) => {
     const session = new BotSession({
       profile: { ...options.options, ...alt },

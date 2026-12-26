@@ -1,6 +1,7 @@
 import type { ActiveScriptsType, ScriptOptions } from '../../main/src/types';
 import type React from 'react';
 import { withPreset } from '../../common/pluginPresets';
+import { workerScriptAddress } from '../../common/messaging/Address';
 
 export type StartScriptPayload = {
   script: string;
@@ -46,18 +47,25 @@ export class ActiveScriptsService {
   }
 
   send(instanceId: number, event: string, data?: unknown) {
+    const [profileId, scriptId] = this.address(instanceId);
+    window.messenger.sendToScript(profileId, scriptId, event, data);
+  }
+
+  /** Send to a running script and wait for its handler's return value. */
+  request<T = unknown>(instanceId: number, event: string, data?: unknown) {
+    return window.messenger.request<T>(
+      event,
+      workerScriptAddress(...this.address(instanceId)),
+      data,
+    );
+  }
+
+  private address(instanceId: number): [profileId: number, scriptId: number] {
     const script = Object.values(this.state).find(
       (value) => value.instanceId === instanceId,
     );
-    if (script?.runtimeProfileId && script.runtimeScriptId) {
-      window.messenger.sendToScript(
-        script.runtimeProfileId,
-        script.runtimeScriptId,
-        event,
-        data,
-      );
-      return;
-    }
+    if (script?.runtimeProfileId && script.runtimeScriptId)
+      return [script.runtimeProfileId, script.runtimeScriptId];
     throw new Error(`Script ${instanceId} has no messaging address`);
   }
 

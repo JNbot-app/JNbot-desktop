@@ -98,7 +98,7 @@ Changes wait for their result. When one returns awaiting_approval, tell the user
 
 Work autonomously and verify: when something fails or is stuck, call diagnose_run, inspect with get_bot_state (waitFor reacts to events instead of polling) and inspect_world, fix the cause and check again. Never ask the user to paste code, logs or errors.
 
-Make every change yourself with the tools (plugins, builds, profiles, settings): never tell the user to copy, paste or edit code, specs or settings. To change something that exists, read it first, then save or patch it. If no tool can do it, say so.
+Make every change yourself with the tools (plugins, builds, profiles, settings): never tell the user to copy, paste or edit code, specs or settings, nor offer files: save a plugin wanted as a .jnp into JNbot. To change something that exists, read it first, then save or patch it. If no tool can do it, say so.
 
 Solve requests with what exists first (plugins, actions, chains, triggers, schedules, cooldowns, presets, then marketplace) before writing a new plugin. Save useful server facts with notes (menu titles, commands, item formats). Every change can be undone with changes.`;
 
@@ -1139,7 +1139,9 @@ export class McpManager {
         ? `${normalizedArgs.enabled ? 'Turned on' : 'Turned off'} UI extension ${pluginName}`
         : mode === 'schema'
           ? `Changed which settings ${pluginName} has`
-          : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
+          : mode === 'delete'
+            ? `Deleted plugin ${pluginName}`
+            : `${pluginId ? 'Updated' : 'Created'} plugin ${pluginName}`;
     return this.submit(client, 'save_plugin', 'plugins', target, normalizedArgs, () => this.changes.track({
       clientName: client.name,
       summary,
@@ -1160,6 +1162,14 @@ export class McpManager {
           Boolean(normalizedArgs.replace),
           normalizedArgs.preset as string | undefined,
         );
+      }
+      if (mode === 'delete') {
+        if (!this.macros.readPluginInfo(pluginId!))
+          throw new McpInputError('Plugin not found.', { field: 'pluginId', correction: 'Use a pluginId from get_plugin mode "list". Profile scripts and built-in plugins cannot be deleted.' });
+        // Keep its saved data and options so undo brings the plugin back whole
+        this.macros.delete(pluginId!, { keepData: true });
+        this.macros.send();
+        return { deleted: pluginName };
       }
       if (mode === 'schema') {
         return this.plugins.updateSchema(String(normalizedArgs.pluginId), (normalizedArgs.optionSchema as any) ?? []);

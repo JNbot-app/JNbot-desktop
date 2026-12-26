@@ -143,6 +143,18 @@ describe('McpChanges', () => {
     expect(plugins.get('old')).toEqual({ info: { pluginId: 'old', name: 'Old' }, code: { v: 1 } });
   });
 
+  it('restores a deleted plugin', async () => {
+    const { plugins, create } = setup();
+    const changes = create();
+    plugins.set('old', { info: { pluginId: 'old', name: 'Old' }, code: { v: 1 } });
+    await changes.track({ ...meta, plugin: { pluginId: 'old' } }, async () => {
+      plugins.delete('old');
+    });
+
+    changes.revert(changes.list(['p1'])[0].changeId);
+    expect(plugins.get('old')).toEqual({ info: { pluginId: 'old', name: 'Old' }, code: { v: 1 } });
+  });
+
   it('undoes a created profile by removing it and an edited one by restoring it', async () => {
     const { profiles, create } = setup();
     const changes = create();

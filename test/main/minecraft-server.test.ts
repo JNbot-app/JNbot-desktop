@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
   decodeMinecraftInvite,
+  decodeProxyShareInvite,
   encodeMinecraftInvite,
+  encodeProxyShareInvite,
   randomSecret,
   roomIdFromHostKey,
 } from '../../src/main/src/functions/minecraftServer/invite';
@@ -19,6 +21,28 @@ import {
 } from './helpers';
 
 afterAll(cleanupUserData);
+
+describe('proxy share links', () => {
+  const invite = () => ({
+    v: 1 as const,
+    r: roomIdFromHostKey(randomSecret()),
+    k: randomSecret(),
+    a: 'Account',
+    m: '1.21.11',
+    p: 'watch' as const,
+    x: Date.now() + 60_000,
+  });
+
+  test('round-trips and rejects expired or foreign links', () => {
+    const share = invite();
+    expect(decodeProxyShareInvite(encodeProxyShareInvite(share))).toEqual(share);
+    expect(() =>
+      decodeProxyShareInvite(encodeProxyShareInvite({ ...share, x: Date.now() - 1 })),
+    ).toThrow('expired');
+    expect(() => encodeProxyShareInvite({ ...share, p: 'admin' as never })).toThrow();
+    expect(() => decodeProxyShareInvite('jnbot-mc:v1:e30')).toThrow();
+  });
+});
 
 describe('Minecraft server invites', () => {
   test('round-trips only the public invite fields', () => {
@@ -76,7 +100,7 @@ describe('Minecraft server credential persistence', () => {
   test('stores password-free credentials and reuses them after restart', async () => {
     const directory = freshUserData();
     require('electron').__setUserDataDir(directory);
-    (global as { send?: jest.Mock }).send = jest.fn();
+    (global as unknown as { send?: jest.Mock }).send = jest.fn();
     const bridge = { getMcBridgeServer: () => undefined };
     const first = new MinecraftServerManager(bridge as never);
     const created = await first.createDedicated({

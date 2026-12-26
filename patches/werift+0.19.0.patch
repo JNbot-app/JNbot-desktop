@@ -43,3 +43,29 @@ index 64e831d..8b101ab 100644
          this.thread = new worker_threads_1.default.Worker(lookupEval, {
              eval: true,
          });
+diff --git a/node_modules/werift/lib/sctp/src/sctp.js b/node_modules/werift/lib/sctp/src/sctp.js
+index 4dca3e1..a573d6c 100644
+--- a/node_modules/werift/lib/sctp/src/sctp.js
++++ b/node_modules/werift/lib/sctp/src/sctp.js
+@@ -29,8 +29,10 @@ const SCTP_MAX_ASSOCIATION_RETRANS = 10;
+ const SCTP_MAX_INIT_RETRANS = 8;
+ const SCTP_RTO_ALPHA = 1 / 8;
+ const SCTP_RTO_BETA = 1 / 4;
+-const SCTP_RTO_INITIAL = 3;
+-const SCTP_RTO_MIN = 1;
++// NOTE: patched (patch-package) for interactive traffic (Minecraft tunnels): the
++// RFC 4960 defaults stall an ordered stream for a second or more on one loss.
++const SCTP_RTO_INITIAL = 1;
++const SCTP_RTO_MIN = 0.2;
+ const SCTP_RTO_MAX = 60;
+ const SCTP_TSN_MODULO = 2 ** 32;
+ const RECONFIG_MAX_STREAMS = 135;
+@@ -209,7 +211,7 @@ class SCTP {
+             enumerable: true,
+             configurable: true,
+             writable: true,
+-            value: 3 * USERDATA_MAX_LENGTH
++            value: 10 * USERDATA_MAX_LENGTH // patched: initial window of 10 packets, like TCP (RFC 6928)
+         }); // Congestion Window
+         Object.defineProperty(this, "fastRecoveryExit", {
+             enumerable: true,

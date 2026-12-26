@@ -27,17 +27,11 @@ async function defaultActionRunner(
     return;
   }
 
-  let alts = workerScript.getAlts({ fullAlts: false });
+  let alts = workerScript.getAlts();
   const optionsWithAccount = {
     ...scriptOptions,
     alts: scriptOptions.account || scriptOptions.alts,
   };
-
-  if (typeof scriptOptions.chunkLoadLimit === "boolean" && scriptOptions.chunkLoadLimit) {
-    scriptOptions.chunkLoadLimit = 1
-  } else if (typeof scriptOptions.chunkLoadLimit !== "number"  || scriptOptions.chunkLoadLimit <= 0) {
-    scriptOptions.chunkLoadLimit = null
-  }
 
   if (typeof scriptOptions.alt === 'string') {
     const selectedAlt = alts.find((alt) => alt.username === scriptOptions.alt);
@@ -54,7 +48,6 @@ async function defaultActionRunner(
   for await (const bot of iterateBots(alts, optionsWithAccount, {
     filter: true,
     showProgress: true,
-    join: { gamemode: scriptOptions.gamemode, chunkLoadLimit: scriptOptions.chunkLoadLimit, login: true },
   })) {
     await runOnBot(bot);
   }
